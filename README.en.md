@@ -67,6 +67,19 @@ Live updates and history sync work without Firebase. Configure both Android and 
 
 The app follows the [Firebase installation ID guide](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids) and uses `register()` with `onRegistered`. It registers again after sign-in and skips registration if the server explicitly disables push. Keep service account credentials out of the app. Offline device tests exercise callback dispatch and notification rendering. Test delivery separately.
 
+### Push configuration for official APKs
+
+Stable tags in the official repository use the following GitHub Actions secrets. Select the client matching the package name in the Android configuration downloaded from Firebase. The workflow checks all six APKs after resource shrinking and stops before signing or publishing if client values or messaging components are missing. Branch builds, pull requests and default local builds receive no official configuration.
+
+| GitHub Actions secret | Field in google-services.json |
+| --- | --- |
+| `KERYNEX_FIREBASE_APPLICATION_ID` | `client_info.mobilesdk_app_id` |
+| `KERYNEX_FIREBASE_API_KEY` | `api_key[].current_key` |
+| `KERYNEX_FIREBASE_SENDER_ID` | `project_info.project_number` |
+| `KERYNEX_FIREBASE_PROJECT_ID` | `project_info.project_id` |
+
+All four values are readable in the distributed APK. Use only the Firebase Android client configuration. Only the worker needs service account credentials. Register the SHA-1 and SHA-256 fingerprints of the release certificate in Firebase and retain the same signing key for upgrades. Independent builds can omit all four settings or supply a complete configuration for a separate Firebase project.
+
 ## Run device tests
 
 Use a dedicated, signed-out emulator. Notification tests change device state.
