@@ -105,18 +105,22 @@ class MessageApi @Inject constructor(
         fileId: String,
         width: Int,
         height: Int,
+        sizeBytes: Long = 0,
+        format: String = "",
+        thumbnailFileId: String = "",
         clientMessageId: Long = nextClientMessageId()
     ): Long =
-        send(conversationId, imageBody(fileId, width, height), clientMessageId = clientMessageId)
+        send(conversationId, imageBody(fileId, width, height, sizeBytes, format, thumbnailFileId), clientMessageId = clientMessageId)
 
     suspend fun sendFileMessage(
         conversationId: Long,
         fileId: String,
         name: String,
         size: Long,
+        mimeType: String = "",
         clientMessageId: Long = nextClientMessageId()
     ): Long =
-        send(conversationId, fileBody(fileId, name, size), clientMessageId = clientMessageId)
+        send(conversationId, fileBody(fileId, name, size, mimeType), clientMessageId = clientMessageId)
 
     suspend fun sendAudioMessage(
         conversationId: Long,
@@ -274,7 +278,14 @@ internal fun textBody(text: String, entities: List<TextEntityData> = emptyList()
         )
         .build()
 
-private fun imageBody(fileId: String, width: Int, height: Int): MessageBody =
+internal fun imageBody(
+    fileId: String,
+    width: Int,
+    height: Int,
+    sizeBytes: Long,
+    format: String,
+    thumbnailFileId: String
+): MessageBody =
     MessageBody.newBuilder()
         .setType(MessageType.MESSAGE_TYPE_IMAGE)
         .setImage(
@@ -282,10 +293,13 @@ private fun imageBody(fileId: String, width: Int, height: Int): MessageBody =
                 .setFileId(fileId)
                 .setWidth(width)
                 .setHeight(height)
+                .setSizeBytes(sizeBytes)
+                .setFormat(format)
+                .setThumbnailFileId(thumbnailFileId)
         )
         .build()
 
-private fun fileBody(fileId: String, name: String, size: Long): MessageBody =
+internal fun fileBody(fileId: String, name: String, size: Long, mimeType: String): MessageBody =
     MessageBody.newBuilder()
         .setType(MessageType.MESSAGE_TYPE_FILE)
         .setFile(
@@ -293,6 +307,7 @@ private fun fileBody(fileId: String, name: String, size: Long): MessageBody =
                 .setFileId(fileId)
                 .setFilename(name)
                 .setSizeBytes(size)
+                .setMimeType(mimeType)
         )
         .build()
 

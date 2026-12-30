@@ -429,7 +429,13 @@ class ChatViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(isSending = false)
                 return@launch
             }
-            val localMessage = messageManager.enqueueTextMessage(convId, text, replyToMessageId, entities)
+            val localMessage = if (
+                replyToMessageId == null && entities.isEmpty() && text.startsWith("/md ") && text.drop(4).isNotBlank()
+            ) {
+                messageManager.enqueueMarkdownMessage(convId, text.drop(4))
+            } else {
+                messageManager.enqueueTextMessage(convId, text, replyToMessageId, entities)
+            }
             refreshLocalMessages(isSending = true, error = null)
             try {
                 messageSendScheduler.enqueue(localMessage.clientMessageId)
@@ -700,8 +706,11 @@ class ChatViewModel @Inject constructor(
                     metadata.contentType.startsWith("image/") -> messageManager.enqueueImageMessage(
                         convId,
                         uploaded.fileId,
-                        metadata.width,
-                        metadata.height
+                        uploaded.width.takeIf { it > 0 } ?: metadata.width,
+                        uploaded.height.takeIf { it > 0 } ?: metadata.height,
+                        uploaded.size,
+                        uploaded.contentType.ifBlank { metadata.contentType },
+                        uploaded.thumbnailFileId
                     )
                     metadata.contentType.startsWith("video/") -> messageManager.enqueueVideoMessage(
                         convId,

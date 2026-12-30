@@ -10,6 +10,8 @@
 
 [Quick start](#quick-start) · [Connect your server](#connect-your-server) · [Repository guide](#repository-guide) · [Contributing](CONTRIBUTING.md)
 
+Start a message with `/md ` to send Markdown. Replies and mentions keep their plain-text format.
+
 ## Quick start
 
 **Toolchain** · JDK 21 · Android SDK 36 · Buf CLI

@@ -1686,7 +1686,9 @@ class LocalDataStore @Inject constructor(
         streamErrorMessage: String?
     ): MessageContent = when (contentKind) {
         "text" -> MessageContent.Text(text.orEmpty(), textEntities.decodeTextEntities())
-        "image" -> MessageContent.Image(fileId.orEmpty(), width ?: 0, height ?: 0)
+        "image" -> MessageContent.Image(
+            fileId.orEmpty(), width ?: 0, height ?: 0, fileSize ?: 0L, mimeType.orEmpty(), thumbnailFileId.orEmpty()
+        )
         "audio" -> MessageContent.Audio(fileId.orEmpty(), duration ?: 0, fileSize ?: 0L, transcript)
         "video" -> MessageContent.Video(
             fileId.orEmpty(),
@@ -1717,7 +1719,10 @@ class LocalDataStore @Inject constructor(
             "image" -> MessageContent.Image(
                 fileId = stringOrNull("file_id").orEmpty(),
                 width = intOrNull("width") ?: 0,
-                height = intOrNull("height") ?: 0
+                height = intOrNull("height") ?: 0,
+                sizeBytes = longOrNull("file_size") ?: 0L,
+                format = stringOrNull("mime_type").orEmpty(),
+                thumbnailFileId = stringOrNull("thumbnail_file_id").orEmpty()
             )
             "audio" -> MessageContent.Audio(
                 fileId = stringOrNull("file_id").orEmpty(),
@@ -1796,19 +1801,28 @@ class LocalDataStore @Inject constructor(
     private val MessageContent.fileSizeValue: Long?
         get() = when (this) {
             is MessageContent.File -> size
+            is MessageContent.Image -> sizeBytes
             is MessageContent.Audio -> sizeBytes
             is MessageContent.Video -> sizeBytes
             else -> null
         }
 
     private val MessageContent.thumbnailFileIdValue: String?
-        get() = (this as? MessageContent.Video)?.thumbnailFileId
+        get() = when (this) {
+            is MessageContent.Image -> thumbnailFileId
+            is MessageContent.Video -> thumbnailFileId
+            else -> null
+        }
 
     private val MessageContent.transcriptValue: String?
         get() = (this as? MessageContent.Audio)?.transcript
 
     private val MessageContent.mimeTypeValue: String?
-        get() = if (this is MessageContent.File) mimeType else null
+        get() = when (this) {
+            is MessageContent.Image -> format
+            is MessageContent.File -> mimeType
+            else -> null
+        }
 
     private val MessageContent.widthValue: Int?
         get() = when (this) {

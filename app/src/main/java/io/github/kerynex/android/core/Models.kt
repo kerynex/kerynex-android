@@ -51,7 +51,14 @@ data class ConversationPageData(
 // Messages
 sealed interface MessageContent {
     data class Text(val text: String, val entities: List<TextEntityData> = emptyList()) : MessageContent
-    data class Image(val fileId: String, val width: Int, val height: Int) : MessageContent
+    data class Image(
+        val fileId: String,
+        val width: Int,
+        val height: Int,
+        val sizeBytes: Long = 0,
+        val format: String = "",
+        val thumbnailFileId: String = ""
+    ) : MessageContent
     data class Audio(
         val fileId: String,
         val durationMs: Int,

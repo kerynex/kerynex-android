@@ -81,8 +81,19 @@ class MessageManager @Inject constructor(
         return enqueueMessage(conversationId, MessageContent.Text(text, withDetectedLinks(text, entities)), replyToMessageId)
     }
 
-    fun enqueueImageMessage(conversationId: Long, fileId: String, width: Int, height: Int): LocalMessageData {
-        return enqueueMessage(conversationId, MessageContent.Image(fileId, width, height))
+    fun enqueueImageMessage(
+        conversationId: Long,
+        fileId: String,
+        width: Int,
+        height: Int,
+        sizeBytes: Long = 0,
+        format: String = "",
+        thumbnailFileId: String = ""
+    ): LocalMessageData {
+        return enqueueMessage(
+            conversationId,
+            MessageContent.Image(fileId, width, height, sizeBytes, format, thumbnailFileId)
+        )
     }
 
     fun enqueueFileMessage(
@@ -265,6 +276,9 @@ class MessageManager @Inject constructor(
                 fileId = content.fileId,
                 width = content.width,
                 height = content.height,
+                sizeBytes = content.sizeBytes,
+                format = content.format,
+                thumbnailFileId = content.thumbnailFileId,
                 clientMessageId = message.clientMessageId
             )
             is MessageContent.File -> messageApi.sendFileMessage(
@@ -272,6 +286,7 @@ class MessageManager @Inject constructor(
                 fileId = content.fileId,
                 name = content.name,
                 size = content.size,
+                mimeType = content.mimeType,
                 clientMessageId = message.clientMessageId
             )
             is MessageContent.Audio -> messageApi.sendAudioMessage(

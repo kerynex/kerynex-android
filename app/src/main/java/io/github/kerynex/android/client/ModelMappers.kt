@@ -75,7 +75,9 @@ internal fun MessageBody.toMessageContent(): MessageContent {
 
     return when (contentCase) {
         MessageBody.ContentCase.TEXT -> MessageContent.Text(text.text, text.entitiesList.map { it.toTextEntityData() })
-        MessageBody.ContentCase.IMAGE -> MessageContent.Image(image.fileId, image.width, image.height)
+        MessageBody.ContentCase.IMAGE -> MessageContent.Image(
+            image.fileId, image.width, image.height, image.sizeBytes, image.format, image.thumbnailFileId
+        )
         MessageBody.ContentCase.AUDIO -> MessageContent.Audio(
             fileId = audio.fileId,
             durationMs = audio.durationMs,
