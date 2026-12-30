@@ -1,0 +1,108 @@
+<p align="center">
+  <img src=".github/kerynex.svg" width="88" height="88" alt="Kerynex">
+</p>
+
+<h1 align="center">Kerynex Android</h1>
+
+<p align="center">Chat, manage contacts and join groups on Android. The Kotlin client uses Jetpack Compose for the UI, Room for local storage and WorkManager for background sync.</p>
+
+<p align="center"><a href="README.md">简体中文</a> · English</p>
+
+[Quick start](#quick-start) · [Connect your server](#connect-your-server) · [Repository guide](#repository-guide) · [Contributing](CONTRIBUTING.md)
+
+## Quick start
+
+**Toolchain** · JDK 21 · Android SDK 36 · Buf CLI
+
+Place the protocol repository at `../kerynex-proto/`. Run these commands from `kerynex-android/`.
+
+```sh
+./gradlew generateProtocol
+./gradlew test assembleDebug assembleDebugAndroidTest
+```
+
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Building the instrumentation APK does not run it. The app requires Android 8.0 (API 26) or later. On Windows use `gradlew.bat`.
+
+## Connect your server
+
+The default endpoints are `https://kerynex.codectn.com` and `wss://kerynex.codectn.com/ws`. Sign in with your email and password. When email verification is enabled, you can also register, sign in or recover your password with an emailed code.
+
+To use your own server, add the following properties to `local.properties` beside `settings.gradle.kts`. Preserve existing SDK settings, replace the reserved hosts with reachable addresses and rebuild.
+
+```properties
+kerynex.apiBaseUrl=https://api.example.invalid
+kerynex.wsUrl=wss://gateway.example.invalid/ws
+```
+
+You can also set `KERYNEX_API_BASE_URL` and `KERYNEX_WS_URL`. Gradle properties take precedence over the environment, followed by `local.properties`. On an emulator, `localhost` points to the emulator itself. Keep credentials out of compiled settings.
+
+If sign-in works but live updates fail, check the gateway host, port and `/ws` path from the device. Reinstall the debug build after changing its settings.
+
+## File transfers
+
+If the connection drops or storage returns a rate limit or temporary gateway error, downloads restart from the beginning using the same link. The client retries up to three times during the first minute while the link has more than two seconds left. If it expires, start the download again. Retrying large files uses additional bandwidth.
+
+Uploads back off on HTTP 429. With a create-only signature, the client can also retry a lost connection or HTTP 408, 502, 503 or 504 up to three times. All retries reuse the original link and start at byte zero. The client allows at most eight retries in total, within the first minute and with more than two seconds left on the signature. A storage conflict stops the upload without confirming or sending it.
+
+## Optional offline notifications
+
+Live updates and history sync work without Firebase. Configure both Android and the server to receive system notifications while the app is offline.
+
+1. Register the Android package `io.github.kerynex.android` in Firebase. Set the four build properties below locally and rebuild the app. These values become application resources. Keep service account credentials on the server.
+2. Configure the worker with `fcm.enabled`, `fcm.project_id` and service account credentials for the same project. Match `fcm.package_name` to the app package. The single-host template disables push by default. Once delivery is ready, allow authenticated calls to the three `PushService` methods and remove `push` from `Kerynex-Disabled-Features`.
+3. Sign in on a device with Google Play services and allow notifications. Move the app to the background and send a message from a second account. Check opening, marking as read and replying. Sign out or switch accounts and verify that old notifications and conversation shortcuts disappear.
+
+| Build property | Firebase setting |
+| --- | --- |
+| `kerynex.firebaseApplicationId` | Firebase app ID |
+| `kerynex.firebaseApiKey` | Android client API key |
+| `kerynex.firebaseSenderId` | Sender ID |
+| `kerynex.firebaseProjectId` | Project ID |
+
+The app follows the [Firebase installation ID guide](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids) and uses `register()` with `onRegistered`. It registers again after sign-in and skips registration if the server explicitly disables push. Keep service account credentials out of the app. Offline device tests exercise callback dispatch and notification rendering. Test delivery separately.
+
+## Run device tests
+
+Use a dedicated, signed-out emulator. Notification tests change device state.
+
+```sh
+./gradlew connectedDebugAndroidTest
+```
+
+Run on API 26, 30, 33 and 36 with only the target emulator connected, the default font scale and 420 dpi. Check the report for failures, errors and skipped tests. Language tests check AppCompat and saved preferences below API 33 and system app locales from API 33 onward. Android 8.0 uses a separate visual baseline for message bubbles.
+
+See the [app build script](app/build.gradle.kts) for signing and optional push configuration. Keep signing files, local properties and provider credentials private.
+
+## Check release packages
+
+On Linux or macOS, set `ANDROID_HOME` and install Android SDK Build Tools 36.0.0 and Python 3. These commands check both optimized packages for Protobuf message classes, reflective entry points and fields. Also test a signed release on a device to confirm that login options load, sign-in succeeds and messages travel in both directions.
+
+```sh
+./gradlew :app:assembleRelease :app:bundleRelease
+python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
+```
+
+Search by library name or Maven coordinate under **Settings → About → Third-party notices**. The build matches each runtime archive to the [catalog](app/notices/runtime.tsv) by digest and collects standalone files and indexed notices for offline reading. Some entries only identify terms and link to them. Following those links requires a connection. Follow the [review steps](app/notices/README.md) when updating dependencies.
+
+## Repository guide
+
+| Path | Purpose |
+| --- | --- |
+| [`app/src/main/`](app/src/main/) | Application, UI and resources |
+| [`ui/screens/`](app/src/main/java/io/github/kerynex/android/ui/screens/) | Sign-in, conversations, groups and settings |
+| [`protocol/`](protocol/) | Local code generation and Kotlin bindings |
+| [`app/src/test/`](app/src/test/) | JVM tests |
+| [`app/src/androidTest/`](app/src/androidTest/) | Android instrumentation tests |
+| [`gradle/libs.versions.toml`](gradle/libs.versions.toml) | Dependency versions |
+
+## Community
+
+Project policies and issue forms are in Simplified Chinese.
+
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security reporting](SECURITY.md)
+
+## License
+
+The source code and documentation are licensed under the [Mozilla Public License 2.0](LICENSE) (MPL-2.0). Third-party components retain their own licenses.
+
+The license grants no trademark rights to the Kerynex name or logo. Please identify the publisher of any derivative distribution and avoid implying official endorsement.

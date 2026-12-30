@@ -1,0 +1,54 @@
+name: Verify and package
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: kerynex-android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: kerynex-android
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: kerynex-proto
+          repository: kerynex/kerynex-proto
+          ref: v0.1.0
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: '1.76.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Build release and device tests, run lint and JVM tests
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease :app:bundleRelease
+      - name: Check optimized protocol classes
+        run: |
+          python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        with:
+          if-no-files-found: error
+          retention-days: 7
+          name: android-unsigned
+          path: |
+            kerynex-android/app/build/outputs/apk/release/*.apk
+            kerynex-android/app/build/outputs/bundle/release/*.aab

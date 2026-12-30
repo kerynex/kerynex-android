@@ -1,0 +1,38 @@
+package io.github.kerynex.android.ui.screens.groups
+
+import io.github.kerynex.android.core.GroupData
+import io.github.kerynex.android.core.GroupMemberData
+import com.shared.v1.MemberRole
+
+enum class GroupExitAction {
+    LEAVE,
+    DISSOLVE
+}
+
+object GroupDetailActionPolicy {
+    fun exitAction(group: GroupData?, currentUserId: Int): GroupExitAction {
+        return if (isOwner(group, currentUserId)) {
+            GroupExitAction.DISSOLVE
+        } else {
+            GroupExitAction.LEAVE
+        }
+    }
+
+    fun canInviteMembers(group: GroupData?, currentUserId: Int): Boolean {
+        return isOwner(group, currentUserId)
+    }
+
+    fun canEditGroupInfo(group: GroupData?, currentUserId: Int): Boolean {
+        return isOwner(group, currentUserId)
+    }
+
+    fun canRemoveMember(group: GroupData?, currentUserId: Int, member: GroupMemberData): Boolean {
+        return isOwner(group, currentUserId) &&
+            member.userId != currentUserId &&
+            member.role != MemberRole.MEMBER_ROLE_OWNER
+    }
+
+    private fun isOwner(group: GroupData?, currentUserId: Int): Boolean {
+        return group != null && currentUserId > 0 && group.ownerId == currentUserId
+    }
+}
