@@ -91,9 +91,20 @@ android {
             ),
             "project_id" to kerynexProperty("kerynex.firebaseProjectId", "KERYNEX_FIREBASE_PROJECT_ID")
         )
-        firebaseResources.forEach { (name, value) ->
-            value.orNull?.takeIf { it.isNotBlank() }
-              ?.let { resValue("string", name, it) }
+        val firebase = firebaseResources.mapValues { it.value.orNull.orEmpty().trim() }
+        if (firebase.values.any { it.isNotEmpty() } ||
+            providers.environmentVariable("KERYNEX_REQUIRE_FIREBASE").orNull == "true") {
+            require(firebase.values.all { it.isNotBlank() }) {
+                "Set all four Firebase Android client properties or leave them all unset"
+            }
+            val sender = firebase.getValue("gcm_defaultSenderId")
+            require(sender.all { it in '0'..'9' } &&
+                firebase.getValue("google_app_id").matches(Regex("1:$sender:android:[0-9a-f]+")) &&
+                firebase.getValue("google_api_key").matches(Regex("AIza[0-9A-Za-z_-]{35}")) &&
+                firebase.getValue("project_id").matches(Regex("[a-z][a-z0-9-]{4,28}[a-z0-9]"))) {
+                "Check the Firebase Android app ID, sender ID, API key and project ID"
+            }
+            firebase.forEach { (name, value) -> resValue("string", name, value) }
         }
     }
 

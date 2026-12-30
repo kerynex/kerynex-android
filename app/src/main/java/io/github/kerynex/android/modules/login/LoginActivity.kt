@@ -277,7 +277,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       update = { current ->
         if (input is LoginCodeInput) {
           input.isEnabled = !current.isLoading
-          if (failures != current.codeFailures) {
+          if (current.codeFailures > failures) {
             failures = current.codeFailures
             input.invalid = true
             input.shakeError()

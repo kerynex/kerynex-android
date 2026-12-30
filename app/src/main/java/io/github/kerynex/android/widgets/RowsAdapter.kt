@@ -7,7 +7,9 @@ import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 
-internal class ListRow(val id: String, val content: Any?, val create: () -> View)
+internal class ListRow(val id: String, val content: Any?, val create: () -> View) {
+  fun hasSameContent(other: ListRow) = java.util.Objects.deepEquals(content, other.content)
+}
 
 internal abstract class RowSlots : RecyclerView.Adapter<RowSlots.Holder>() {
   class Holder(val slot: FrameLayout) : RecyclerView.ViewHolder(slot)
@@ -42,7 +44,7 @@ internal abstract class RowSlots : RecyclerView.Adapter<RowSlots.Holder>() {
 internal class RowsAdapter : RowSlots() {
   private object Diff : DiffUtil.ItemCallback<ListRow>() {
     override fun areItemsTheSame(oldItem: ListRow, newItem: ListRow) = oldItem.id == newItem.id
-    override fun areContentsTheSame(oldItem: ListRow, newItem: ListRow) = oldItem.content == newItem.content
+    override fun areContentsTheSame(oldItem: ListRow, newItem: ListRow) = oldItem.hasSameContent(newItem)
   }
 
   private val differ = AsyncListDiffer(this, Diff)

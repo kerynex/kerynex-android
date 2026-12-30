@@ -67,6 +67,19 @@ kerynex.wsUrl=wss://gateway.example.invalid/ws
 
 客户端按 [Firebase 安装 ID 指南](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)使用 `register()` 和 `onRegistered`。登录后会重新注册，服务明确禁用推送时跳过。不要把服务账号凭据放入客户端。设备测试可离线验证回调和通知界面，实际送达需单独测试。
 
+### 官方 APK 的推送配置
+
+官方仓库发布稳定标签时，GitHub Actions 通过下列同名 Secrets 注入客户端配置。按包名从 Firebase 下载的 Android 配置中选择对应的 client。工作流逐一核对六种 APK 在资源压缩后保留的值和消息组件，检查失败时停止签名与发布。普通分支、拉取请求及本地默认构建不注入官方配置。
+
+| GitHub Actions Secret | google-services.json 字段 |
+| --- | --- |
+| `KERYNEX_FIREBASE_APPLICATION_ID` | `client_info.mobilesdk_app_id` |
+| `KERYNEX_FIREBASE_API_KEY` | `api_key[].current_key` |
+| `KERYNEX_FIREBASE_SENDER_ID` | `project_info.project_number` |
+| `KERYNEX_FIREBASE_PROJECT_ID` | `project_info.project_id` |
+
+这四项可从已分发的 APK 中读取。只使用 Firebase Android 客户端配置，服务账号私钥仅由 worker 读取。Firebase 项目设置中登记的是正式 APK 签名证书的 SHA-1 和 SHA-256 指纹。升级时沿用原签名。自行构建可省略全部四项，或在独立 Firebase 项目中注册应用并提供完整配置。
+
 ## 运行设备测试
 
 使用独立且未登录的模拟器。通知测试会写入测试状态并操作通知，请勿在日常使用的设备上执行。

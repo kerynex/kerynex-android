@@ -33,7 +33,8 @@ internal class ChatHistory(
   scope: CoroutineScope
 ) : RecyclerView.OnScrollListener() {
   private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
-    // Only the final viewport from the composer may reposition rows during an IME frame.
+    // Anchor to the final bottom edge. A status row moves the top and changes the height
+    // by opposite amounts, while IME motion moves the bottom along with the composer.
     override fun isAutoMeasureEnabled() = false
   }
   private val arrivals = ChatItemAnimator()

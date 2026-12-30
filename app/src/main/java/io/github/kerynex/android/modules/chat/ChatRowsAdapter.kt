@@ -26,7 +26,7 @@ internal class ChatRowsAdapter(private val scope: CoroutineScope) : RowSlots() {
         notifyItemRangeInserted(0, added)
       }
       for (index in old.indices) {
-        if (old[index].content != rows[index + added].content) {
+        if (!old[index].hasSameContent(rows[index + added])) {
           notifyItemChanged(index + added)
         }
       }
@@ -39,7 +39,7 @@ internal class ChatRowsAdapter(private val scope: CoroutineScope) : RowSlots() {
           override fun getOldListSize() = old.size
           override fun getNewListSize() = rows.size
           override fun areItemsTheSame(before: Int, after: Int) = old[before].id == rows[after].id
-          override fun areContentsTheSame(before: Int, after: Int) = old[before].content == rows[after].content
+          override fun areContentsTheSame(before: Int, after: Int) = old[before].hasSameContent(rows[after])
         })
       }
       currentList = rows

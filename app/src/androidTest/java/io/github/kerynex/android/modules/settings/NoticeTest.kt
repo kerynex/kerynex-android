@@ -26,7 +26,10 @@ class NoticeTest {
       .first()
     onActivity { input(it)
       .setText("missing.library.example") }
-    awaitView("no results") { null != front.text(getString(R.string.notice_empty)) }
+    awaitView("no results") {
+      front.tree().filterIsInstance<androidx.recyclerview.widget.RecyclerView>()
+        .any { it.adapter?.itemCount == 0 && it.contentDescription == getString(R.string.notice_empty) }
+    }
     for ((query, label, body) in listOf(
       Triple("Material Symbols", "Material Symbols Rounded (Google)", "Apache License"),
       Triple("libyuv (CameraX)", "libyuv (CameraX)", "The LibYuv Project Authors"),
