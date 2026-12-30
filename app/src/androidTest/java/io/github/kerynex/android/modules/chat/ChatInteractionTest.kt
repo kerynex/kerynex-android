@@ -186,7 +186,7 @@ class ChatInteractionTest {
       emoji.performClick()
       assertEquals("a😀b", it.input().text
         .toString())
-      it.button(R.string.chat_emoji)
+      it.button(R.string.rec_keyboard)
         .performClick()
     }
     awaitView("keyboard after panel") { ime() }

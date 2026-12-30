@@ -35,7 +35,7 @@ class MessageBubbleScreenshotTest {
         view.draw(canvas)
         assertNotNull(view.text(SampleText))
         val hash = differenceHash(bitmap)
-        val expected = ExpectedPerceptualHash
+        val expected = if (host.resources.displayMetrics.densityDpi == 420) Pixel7Hash else ExpectedPerceptualHash
         val distance = hammingDistance(expected, hash)
         assertTrue("Visual distance $distance, actual=$hash", distance <= MaxHammingDistance)
       } finally {
@@ -78,6 +78,9 @@ class MessageBubbleScreenshotTest {
   private companion object {
     const val SampleText = "Reliable messages survive restarts."
     const val MaxHammingDistance = 8
+    // Reviewed API 36 Pixel 7 rendering at 420 dpi.
+    const val Pixel7Hash =
+      "00000000000000000000000050000000695592000000000000000200000000000000000000000000000000000000000000000000000000000000000000000000"
     // View rendering on the API 36 test device, with the existing eight-bit tolerance.
     const val ExpectedPerceptualHash =
       "00000000000000000000000054988b00556215000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000"

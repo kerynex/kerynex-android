@@ -33,8 +33,11 @@ internal class ChatHistory(
   private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
     private var lastHeight = 0
     private var lastWidth = 0
+    private var lastTop = 0
 
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
+      // The status row can move the history container while the keyboard changes its height.
+      val top = (list.parent as? View)?.top ?: 0
       val resized = 0 < lastHeight && 0 < height && height != lastHeight && width == lastWidth
       if (resized && !state.isPreLayout && !state.didStructureChange() && !closed && ready &&
         !layingOut && !locating && !submitted && latest.isVisible && null == focusedChild &&
@@ -47,7 +50,7 @@ internal class ChatHistory(
           val position = findLastVisibleItemPosition()
           val row = if (0 <= position) findViewByPosition(position) else null
           if (null != row) {
-            scrollToPositionWithOffset(position, height - paddingBottom - getDecoratedBottom(row))
+            scrollToPositionWithOffset(position, height - paddingBottom - getDecoratedBottom(row) + top - lastTop)
           }
         }
       }
@@ -55,6 +58,7 @@ internal class ChatHistory(
       if (!state.isPreLayout) {
         lastHeight = height
         lastWidth = width
+        lastTop = top
       }
     }
   }
