@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    timeout-minutes: 45
+    timeout-minutes: 100
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,12 +35,6 @@ jobs:
         with:
           persist-credentials: false
           path: kerynex-android
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: kerynex-proto
-          repository: kerynex/kerynex-proto
-          ref: v0.1.0
       - name: Set Android version from tag
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: echo "KERYNEX_RELEASE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
@@ -52,13 +46,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build release and device tests, run lint and JVM tests
+      - name: Prepare Rust for Android
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease :app:bundleRelease
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup override set 1.95.0
+          rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Install Android tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - name: Build and test Android packages
+        env:
+          KERYNEX_REQUIRE_FIREBASE: ${{ github.repository == 'kerynex/kerynex-android' && github.event_name == 'push' && github.ref_type == 'tag' }}
+          KERYNEX_FIREBASE_APPLICATION_ID: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.KERYNEX_FIREBASE_APPLICATION_ID || '' }}
+          KERYNEX_FIREBASE_API_KEY: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.KERYNEX_FIREBASE_API_KEY || '' }}
+          KERYNEX_FIREBASE_SENDER_ID: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.KERYNEX_FIREBASE_SENDER_ID || '' }}
+          KERYNEX_FIREBASE_PROJECT_ID: ${{ github.event_name == 'push' && github.ref_type == 'tag' && secrets.KERYNEX_FIREBASE_PROJECT_ID || '' }}
+        run: |
+          ./gradlew --no-daemon :lib_core:testDebugUnitTest :app:testUniversalDebugUnitTest :app:assembleUniversalDebugAndroidTest :lib_core:assembleDebugAndroidTest :app:lintUniversalRelease :app:assembleRelease :app:bundleUniversalRelease
+          if [[ "$KERYNEX_REQUIRE_FIREBASE" == true || -n "$KERYNEX_FIREBASE_APPLICATION_ID" ]]; then
+            python3 scripts/verify-firebase.py app/build/outputs/apk/*/release/*.apk
+          fi
+      - name: Test the native core
+        run: |
+          cargo test --manifest-path lib_core/Cargo.toml --locked -p kerynex-core
       - name: Check optimized protocol classes
         run: |
-          python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
+          python3 scripts/verify-abis.py app/build/outputs/apk
+          python3 scripts/verify-release.py app/build/outputs/apk/universal/release/*.apk app/build/outputs/bundle/universalRelease/*.aab
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         with:
@@ -66,8 +81,8 @@ jobs:
           retention-days: 7
           name: android-unsigned
           path: |
-            kerynex-android/app/build/outputs/apk/release/*.apk
-            kerynex-android/app/build/outputs/bundle/release/*.aab
+            kerynex-android/app/build/outputs/apk/*/release/*.apk
+            kerynex-android/app/build/outputs/bundle/universalRelease/*.aab
 
   sign:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -99,7 +114,7 @@ jobs:
           mkdir signed
           apk="signed/kerynex-android-${GITHUB_REF_NAME#v}.apk"
           "$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned/apk/release/*.apk
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned/apk/universal/release/*.apk
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/certs"
           actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }' "$RUNNER_TEMP/certs")
           test "$actual" = "$(printf '%s' "$SIGNER_SHA256" | tr A-F a-f)"

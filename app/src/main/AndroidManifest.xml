@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -33,7 +36,10 @@
             android:value="true" />
 
         <activity
-            android:name=".MainActivity"
+            android:name=".LauncherActivity"
+            android:configChanges="locale|layoutDirection"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTop"
             android:exported="true"
             android:theme="@style/Theme.Kerynex">
             <intent-filter>
@@ -49,22 +55,16 @@
         </activity>
 
         <activity
-            android:name=".ui.screens.miniapp.MiniAppActivity"
+            android:name=".modules.miniapp.MiniAppActivity"
+            android:windowSoftInputMode="adjustNothing"
             android:exported="false"
             android:theme="@style/Theme.Kerynex" />
 
         <activity
-            android:name=".ui.screens.miniapp.QrScannerActivity"
+            android:name=".modules.miniapp.QrScannerActivity"
+            android:windowSoftInputMode="adjustNothing"
             android:exported="false"
             android:theme="@style/Theme.Kerynex" />
-
-        <service
-            android:name=".service.KerynexFirebaseService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
 
         <receiver android:name=".service.NotificationActionReceiver" android:exported="false" />
 

@@ -1,0 +1,514 @@
+package io.github.kerynex.android
+
+import io.github.kerynex.android.widgets.refreshTranslations
+import android.Manifest
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.ViewTreeObserver
+import android.view.WindowManager
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.setPadding
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.kerynex.android.R
+import io.github.kerynex.android.base.*
+import io.github.kerynex.android.core.KerynexCore
+import io.github.kerynex.android.core.*
+import io.github.kerynex.android.core.managers.AgentManager
+import io.github.kerynex.android.core.managers.UserManager
+import io.github.kerynex.android.ktv.widget.ActivityLayout
+import io.github.kerynex.android.modules.chat.ChatActivity
+import io.github.kerynex.android.modules.friends.FriendRequestsActivity
+import io.github.kerynex.android.modules.groups.*
+import io.github.kerynex.android.modules.intro.IntroActivity
+import io.github.kerynex.android.modules.login.LoginActivity
+import io.github.kerynex.android.modules.main.HomeActivity
+import io.github.kerynex.android.modules.miniapp.MiniAppActivity
+import io.github.kerynex.android.modules.profile.EditProfileActivity
+import io.github.kerynex.android.modules.profile.UserProfileActivity
+import io.github.kerynex.android.modules.search.SearchActivity
+import io.github.kerynex.android.modules.settings.*
+import io.github.kerynex.android.modules.theme.*
+import io.github.kerynex.android.util.NotificationHelper
+import io.github.kerynex.android.widgets.*
+import javax.inject.Inject
+import javax.inject.Provider
+import kotlinx.coroutines.*
+
+@AndroidEntryPoint
+class LauncherActivity : AppCompatActivity() {
+  @Inject lateinit var providers: Providers
+  @Inject lateinit var sync: Provider<SyncManager>
+  @Inject lateinit var agents: Provider<AgentManager>
+  @Inject lateinit var users: Provider<UserManager>
+  @Inject lateinit var client: Provider<KerynexCore>
+  @Inject lateinit var storage: SecureStorage
+  @Inject lateinit var preferences: AppPreferences
+  @Inject lateinit var notifications: Provider<NotificationHelper>
+  @Inject lateinit var events: Provider<AppEventBus>
+
+  private lateinit var pages: ActivityLayout
+  private lateinit var fullscreen: FullscreenWindow
+  private var started = false
+  private var foreground: NotificationHelper? = null
+  private var connected: SyncManager? = null
+  private var pending: NotificationDestination? = null
+  private var session: String? = null
+  private var resultOwner: BaseActivity? = null
+  private var receive: ((Intent?) -> Unit)? = null
+  private var permitted: ((Boolean) -> Unit)? = null
+  private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+    val action = permitted
+    permitted = null
+    if (pages.currentActivity === resultOwner) {
+      action?.invoke(allowed)
+    }
+  }
+  private var photoOwner: BaseActivity? = null
+  private var photoResult: (() -> Unit)? = null
+  private val photoPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val action = photoResult
+    val owner = photoOwner
+    photoOwner = null
+    photoResult = null
+    if (pages.currentActivity === owner) {
+      action?.invoke()
+    }
+  }
+  private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+  private val result = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
+    val action = receive
+    receive = null
+    if (pages.currentActivity === resultOwner) {
+      action?.invoke(if (RESULT_OK == response.resultCode) response.data ?: Intent() else null)
+    }
+  }
+  private val logout: () -> Unit = {
+    runOnUiThread {
+      if (!isDestroyed && !storage.hasTokens()) {
+        authenticate(false)
+      }
+    }
+  }
+
+  internal fun prompt(page: BaseActivity, name: String, callback: (Boolean) -> Unit) {
+    if (pages.currentActivity !== page) {
+      return
+    }
+    if (PackageManager.PERMISSION_GRANTED == checkSelfPermission(name)) {
+      callback(true)
+    } else {
+      resultOwner = page
+      permitted = callback
+      permission.launch(name)
+    }
+  }
+
+  internal fun requestPhotos(page: BaseActivity, permissions: Array<String>, refresh: () -> Unit) {
+    if (pages.currentActivity !== page || null != photoOwner) {
+      return
+    }
+    photoOwner = page
+    photoResult = refresh
+    try {
+      photoPermissions.launch(permissions)
+    } catch (x: Throwable) {
+      photoOwner = null
+      photoResult = null
+      notice(getString(R.string.avatar_album_failed))
+    }
+  }
+
+  internal fun launch(page: BaseActivity, intent: Intent, callback: (Intent?) -> Unit) {
+    if (pages.currentActivity !== page) {
+      return
+    }
+    resultOwner = page
+    receive = callback
+    try {
+      result.launch(intent)
+    } catch (x: Throwable) {
+      release(page)
+      callback(null)
+      notice(getString(R.string.error_unknown))
+    }
+  }
+
+  internal fun release(page: BaseActivity) {
+    fullscreen.release(page)
+    if (page === photoOwner) {
+      photoOwner = null
+      photoResult = null
+    }
+    if (page === resultOwner) {
+      resultOwner = null
+      receive = null
+      permitted = null
+    }
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    pages = ActivityLayout(this)
+    fullscreen = FullscreenWindow(window, pages)
+    pages.setBackgroundColor(colors.background)
+    // Keep the launch window until the account check selects a real page.
+    pages.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        if (null == pages.currentActivity) {
+          return false
+        }
+        pages.viewTreeObserver.removeOnPreDrawListener(this)
+        return true
+      }
+    })
+    setContentView(pages)
+    ViewCompat.setOnApplyWindowInsetsListener(pages) { view, value ->
+      val page = pages.currentActivity as? BaseActivity
+      if (null == page || !page.fullscreen) {
+        val bars = fullscreen.contentInsets(value)
+        val ime = value.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        val bottom = page?.insets(value, bars.bottom, ime) ?: bars.bottom
+        view.setPadding(bars.left, bars.top, bars.right, bottom)
+      }
+      value
+    }
+    pages.onActivityChanged = { page, opening ->
+      fullscreen.select(page as? BaseActivity, opening, started)
+      val adjustment = if (page is BaseActivity && page.resizeForKeyboard) {
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+      } else {
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+      }
+      val mode = window.attributes.softInputMode
+      if (adjustment != (mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)) {
+        window.setSoftInputMode((mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustment)
+      }
+      ViewCompat.requestApplyInsets(pages)
+      false
+    }
+    onBackPressedDispatcher.addCallback(this) {
+      val active = pages.currentActivity as? BaseActivity
+      if (true == active?.interceptBack() || pages.onBackPressed()) {
+        return@addCallback
+      }
+      if (active is LoginActivity) {
+        pages.dismissRoot { finish() }
+      } else {
+        finish()
+      }
+    }
+    pending = NotificationDestination.from(intent)
+    lifecycleScope.launch {
+      val signedIn = withContext(Dispatchers.IO) { storage.hasTokens() && 0 < storage.getUserId() }
+      val previous = savedInstanceState?.takeIf { signedIn && storage.notificationSession() == it.getString("session") }
+      if (!signedIn && !preferences.currentSettings().introCompleted) {
+        pages.bind(IntroActivity(savedInstanceState?.getInt("intro_page") ?: 0), emptyList())
+        if (started) {
+          pages.start()
+        }
+      } else {
+        authenticate(signedIn, previous?.getStringArrayList("stack")
+          ?.drop(1)
+          .orEmpty())
+      }
+      pages.doOnPreDraw {
+        pages.post {
+          if (!isDestroyed) {
+            (application as KerynexApp).contentDrawn()
+            if (signedIn) {
+              // Existing installations must not see the tour after a later sign-out.
+              lifecycleScope.launch {
+                if (!preferences.currentSettings().introCompleted) {
+                  rememberIntro()
+                }
+              }
+            }
+            observeEvents()
+          }
+        }
+      }
+    }
+  }
+
+  private suspend fun rememberIntro() {
+    try {
+      preferences.completeIntro()
+    } catch (x: Throwable) {
+      currentCoroutineContext().ensureActive()
+      if (x !is java.io.IOException) {
+        throw x
+      }
+      // A failed preference write must not prevent sign-in.
+      android.util.Log.w("LauncherActivity", "Could not save intro completion", x)
+    }
+  }
+
+  internal fun finishIntro(page: IntroActivity) {
+    lifecycleScope.launch {
+      rememberIntro()
+      if (pages.currentActivity === page) {
+        authenticate(false)
+      }
+    }
+  }
+
+  private fun observeEvents() {
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        events.get()
+          .cardActionAnswered()
+          .collect { answer ->
+            if (answer.showAlert) {
+              AlertDialog.Builder(this@LauncherActivity)
+                .setMessage(answer.text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            } else {
+              notice(answer.text)
+            }
+          }
+      }
+    }
+  }
+
+  internal fun authenticate(signedIn: Boolean, restored: List<String> = emptyList()) {
+    currentFocus?.hideIme()
+    session = if (signedIn) storage.notificationSession() else null
+    if (!signedIn) {
+      foreground?.isForeground = false
+      foreground = null
+    }
+    val target = if (signedIn) pending?.routeFor(storage) else null
+    pending = null
+    val stack = if (null != target) listOf(target) else restored
+    pages.replaceRoot(if (signedIn) HomeActivity() else LoginActivity(), stack.mapNotNull(::page), started)
+    if (signedIn) {
+      val owner = session
+      lifecycleScope.launch {
+        val manager = withContext(Dispatchers.IO) { sync.get() }
+        if (owner == session) {
+          manager.onForceLogout = logout
+          connected = manager
+        }
+      }
+      markForeground()
+      handleDeepLink(intent)
+      if (33 <= Build.VERSION.SDK_INT && PackageManager.PERMISSION_GRANTED != checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+  }
+
+  internal fun hasPreviousRoute(route: String) = pages.routes.run { getOrNull(lastIndex - 1) == route }
+
+  internal fun navigate(route: String) {
+    (pages.currentActivity as? BaseActivity)?.navigateTo(route)
+  }
+
+  internal fun page(route: String): BaseActivity? = when (route.substringBefore('?')
+    .substringBefore('/')) {
+    "chat"                 -> ChatActivity(route.substringAfter('/')
+      .substringBefore('?'), route.substringAfter("messageId=", "")
+        .toLongOrNull() ?: 0)
+    "group_detail"         -> route.substringAfter('/')
+      .toIntOrNull()
+      ?.let(::GroupDetailActivity)
+    "search"               -> SearchActivity(route.endsWith("=users"))
+    Routes.FRIEND_REQUESTS -> FriendRequestsActivity()
+    Routes.GROUP_CHATS     -> GroupChatsActivity()
+    Routes.CREATE_GROUP    -> CreateGroupActivity()
+    Routes.USER_PROFILE    -> route.substringAfter('/')
+      .toIntOrNull()
+      ?.takeIf { 0 < it }
+      ?.let { UserProfileActivity(it) }
+    Routes.EDIT_PROFILE    -> EditProfileActivity()
+    Routes.DEVICES         -> DevicesActivity()
+    Routes.SETTINGS        -> when (route) {
+      Routes.CACHE                 -> CacheActivity()
+      Routes.ABOUT                 -> AboutActivity()
+      Routes.ACCOUNT_SECURITY      -> AccountSecurityActivity()
+      Routes.NOTIFICATION_SETTINGS -> NotificationSettingsActivity()
+      Routes.BLOCKED_USERS         -> BlockedUsersActivity()
+      Routes.LANGUAGE_SETTINGS     -> LanguageSettingsActivity()
+      else                         -> SettingsActivity()
+    }
+    else                   -> null
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    super.onConfigurationChanged(newConfig)
+    if (::pages.isInitialized) {
+      if (started) {
+        fullscreen.resume()
+      }
+      pages.afterPageMotion {
+        if (!isDestroyed) {
+          pages.refreshTranslations()
+        }
+      }
+    }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    (pages.currentActivity as? IntroActivity)?.let { outState.putInt("intro_page", it.selectedPage) }
+    outState.putString("session", session)
+    outState.putStringArrayList("stack", ArrayList(pages.routes))
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    pending = NotificationDestination.from(intent)
+    if (null != session && null != pending?.routeFor(storage)) {
+      authenticate(true)
+    } else if (null != session) {
+      handleDeepLink(intent)
+    }
+  }
+
+  private fun handleDeepLink(intent: Intent) {
+    val uri = intent.data ?: return
+    if ("kerynex" == uri.scheme && "miniapp" == uri.host) {
+      intent.data = null
+      openMiniAppLink(uri)
+    }
+  }
+
+  internal fun openMiniAppLink(uri: android.net.Uri) {
+    val username = uri.pathSegments.firstOrNull() ?: return
+    val owner = session
+    lifecycleScope.launch {
+      try {
+        val agent = withContext(Dispatchers.IO) { users.get()
+          .resolveUsername(username) }
+        val info = agent?.let { withContext(Dispatchers.IO) { agents.get()
+          .getAgentInfo(it.userId) } }
+        if (owner == session && started) {
+          if (null != agent) {
+            miniApp(agent.userId, agent.nickname, info?.miniAppPermissions ?: 0, 0, uri.getQueryParameter("startparam")
+              .orEmpty())
+          } else {
+            notice(getString(R.string.miniapp_agent_not_found))
+          }
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        notice(getString(R.string.miniapp_open_failed))
+      }
+    }
+  }
+
+  internal fun miniApp(id: Int, name: String, permissions: Int, conversation: Long, start: String = "") {
+    startActivity(Intent(this, MiniAppActivity::class.java)
+      .apply {
+        this.putExtra(MiniAppActivity.EXTRA_AGENT_USER_ID, id)
+        this.putExtra(MiniAppActivity.EXTRA_AGENT_NAME, name)
+        this.putExtra(MiniAppActivity.EXTRA_PERMISSIONS, permissions)
+        this.putExtra(MiniAppActivity.EXTRA_CONVERSATION_ID, conversation)
+        this.putExtra(MiniAppActivity.EXTRA_START_PARAM, start)
+      })
+  }
+
+  override fun onStart() {
+    super.onStart()
+    started = true
+    if (null != pages.currentActivity) {
+      pages.start()
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    fullscreen.resume()
+    markForeground()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && started) {
+      fullscreen.resume()
+    }
+  }
+
+  private fun markForeground() {
+    if (null == session) {
+      return
+    }
+    lifecycleScope.launch {
+      val helper = withContext(Dispatchers.IO) { notifications.get() }
+      if (null != session && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        foreground = helper
+        helper.isForeground = true
+      }
+    }
+  }
+
+  override fun onPause() {
+    foreground?.isForeground = false
+    foreground = null
+    super.onPause()
+  }
+
+  override fun onStop() {
+    started = false
+    pages.stop()
+    fullscreen.restore()
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (connected?.onForceLogout === logout) {
+      connected?.onForceLogout = null
+    }
+    pages.close()
+    super.onDestroy()
+  }
+}
+
+// Keep the original account binding until navigation is actually dispatched.
+internal class NotificationDestination private constructor(
+    private val session: NotificationSession,
+    private val route: String
+) {
+    fun routeFor(storage: SecureStorage): String? = route.takeIf { session.matches(storage) }
+
+    companion object {
+        fun from(intent: Intent): NotificationDestination? {
+            val owner = intent.getStringExtra("recipient_id")
+              ?.toIntOrNull() ?: return null
+            val session = intent.getStringExtra("session")
+              ?.takeIf { it.isNotBlank() } ?: return null
+            val conversation = intent.getStringExtra("conversationId")
+            val route = when {
+                null != conversation -> {
+                    val id = conversation.toLongOrNull()
+                      ?.takeIf { 0 < it } ?: return null
+                    val message = intent.getStringExtra("messageId")
+                      ?.toLongOrNull()
+                      ?.takeIf { 0 < it } ?: return null
+                    Routes.chatRoute(id.toString(), message)
+                }
+                intent.getStringExtra("navigateTo") == "friend_requests" -> Routes.FRIEND_REQUESTS
+                else -> return null
+            }
+            intent.removeExtra("conversationId")
+            intent.removeExtra("messageId")
+            intent.removeExtra("navigateTo")
+            return NotificationDestination(NotificationSession(owner, session), route)
+        }
+    }
+}

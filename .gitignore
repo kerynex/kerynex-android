@@ -46,3 +46,5 @@ secrets.*
 .history/
 keystore.properties
 signing.properties
+
+/lib_core/target/

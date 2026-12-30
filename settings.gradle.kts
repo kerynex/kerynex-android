@@ -17,3 +17,6 @@ dependencyResolutionManagement {
 rootProject.name = "kerynex-android"
 include(":app")
 include(":protocol")
+
+include(":lib_ktv")
+include(":lib_core")

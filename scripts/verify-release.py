@@ -37,7 +37,7 @@ def check_class(name, lines, expected):
 
 
 def verify_notices(bundle, archive):
-    directory = Path("app/build/generated/assets/collectReleaseNotices/third-party")
+    directory = Path("app/build/generated/assets/collectUniversalReleaseNotices/third-party")
     prefix = ("base/" if bundle.suffix == ".aab" else "") + "assets/third-party/"
     index = (directory / "index.tsv").read_bytes()
     if not index or archive.read(prefix + "index.tsv") != index:
@@ -59,22 +59,34 @@ def verify_notices(bundle, archive):
         text.decode("utf-8")
         seen.add(digest)
     sources = Path("app/notices")
+    packaged = set((directory.parent / "runtime-modules.tsv").read_text(encoding="utf-8").splitlines())
+    if not packaged or not packaged.issubset(labels):
+        raise ValueError("Missing runtime notices")
+    if "Material Symbols Rounded (Google)" not in labels:
+        raise ValueError("Missing Material Symbols license")
+    for line in (sources / "native/index.tsv").read_text(encoding="utf-8").splitlines():
+        name, digest = line.split("\t")
+        if digest not in labels.get(name, set()):
+            raise ValueError(f"Missing native notice for {name}")
     catalog = {}
     for line in (sources / "runtime.tsv").read_text(encoding="utf-8").splitlines():
         name, policy, checksum, scope = line.split("\t")
         if name in catalog or not re.fullmatch(r"[a-f0-9]{64}", checksum):
             raise ValueError(f"Invalid catalog entry for {name}")
-        if scope not in {"release", "debug"} or (name in labels) != (scope == "release"):
+        if scope not in {"release", "debug"} or (name in packaged and scope != "release"):
             raise ValueError(f"Unexpected notice scope for {name}")
         catalog[name] = policy
+    if not packaged.issubset(catalog):
+        raise ValueError("Unreviewed runtime archive")
     for filename, expected_digest in (
         ("Apache-2.0.txt", "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
         ("libyuv.txt", "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f"),
+        ("glide.txt", "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa"),
         ("protobuf.txt", "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"),
     ):
         if hashlib.sha256((sources / filename).read_bytes()).hexdigest() != expected_digest:
             raise ValueError(f"Unexpected notice source for {filename}")
-        policy = {"libyuv.txt": "camera", "protobuf.txt": "protobuf", "Apache-2.0.txt": "apache"}[filename]
+        policy = {"glide.txt": "glide", "libyuv.txt": "camera", "protobuf.txt": "protobuf", "Apache-2.0.txt": "apache"}[filename]
         for name, kind in catalog.items():
             if kind == policy and name in labels and expected_digest not in labels[name]:
                 raise ValueError(f"{bundle.name} is missing {filename} for {name}")

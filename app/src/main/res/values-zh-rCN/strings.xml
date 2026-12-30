@@ -62,6 +62,7 @@
     <string name="chat_scroll_to_latest">回到最新消息</string>
     <string name="chat_add_attachment">添加附件</string>
     <string name="chat_send_state_sending">发送中…</string>
+    <string name="chat_send_state_sent">已发送</string>
     <string name="chat_send_state_failed">发送失败</string>
     <string name="chat_send_retry">重试</string>
     <string name="chat_action_copy">复制</string>
@@ -102,6 +103,10 @@
     <string name="voice_recording">正在录制语音</string>
     <string name="voice_cancel">取消录音</string>
     <string name="voice_send">发送语音消息</string>
+    <string name="voice_seconds">%1$d秒</string>
+    <string name="voice_play">播放语音，%1$s</string>
+    <string name="voice_stop">停止播放语音，%1$s</string>
+    <string name="voice_loading">正在加载语音</string>
     <string name="voice_message">语音消息</string>
     <string name="voice_permission_denied">录制语音需要麦克风权限。</string>
 
@@ -134,6 +139,7 @@
 
     <!-- Contacts -->
     <string name="contacts_title">通讯录</string>
+    <string name="contacts_no_signature">这家伙太懒了，什么都没有写~</string>
     <string name="contacts_empty">暂无联系人</string>
     <string name="contacts_empty_desc">搜索用户，添加你的第一个联系人。</string>
     <string name="contacts_groups_empty">暂无群聊</string>
@@ -162,7 +168,6 @@
     <string name="media_gallery">相册</string>
     <string name="media_file">文件</string>
     <string name="media_attachment">附件</string>
-    <string name="media_uploading">正在上传 %1$s…</string>
     <string name="media_send_failed">媒体发送失败：%1$s</string>
     <string name="create_group_title">创建群组</string>
     <string name="create_group_action">创建</string>
@@ -176,7 +181,11 @@
 
     <!-- Search -->
     <string name="search_title">搜索</string>
-    <string name="search_placeholder">搜索消息或用户</string>
+    <string name="search_placeholder">搜索聊天</string>
+    <string name="search_recent">最近</string>
+    <string name="search_clear_all">全部清除</string>
+    <string name="search_private_chat">私聊</string>
+    <string name="search_group_chat">群聊</string>
     <string name="search_clear">清除</string>
     <string name="search_no_results">未找到用户</string>
     <string name="search_no_messages">未找到消息</string>
@@ -281,12 +290,19 @@
     <string name="error_unknown">未知错误</string>
     <string name="loading">加载中…</string>
 
+    <!-- First launch -->
+    <string name="intro_quiet">安静</string>
+    <string name="intro_quiet_body">把热闹的会话设为静音，想看时再看。</string>
+    <string name="intro_reliable">可靠</string>
+    <string name="intro_reliable_body">重新连接后，Kerynex 会同步你错过的消息。</string>
+    <string name="intro_connected">连接</string>
+    <string name="intro_connected_body">和好友私聊，或建个群让大家一起聊。</string>
+    <string name="intro_agents">智能体</string>
+    <string name="intro_agents_body">向智能体提问，和它一起探索新想法。</string>
+    <string name="intro_start">开始体验</string>
+
     <!-- Login -->
     <string name="login_title">登录</string>
-    <string name="login_welcome_title">欢迎来到 Kerynex</string>
-    <string name="login_subtitle">安静、可靠地连接用户、群组与智能体。</string>
-    <string name="login_form_title">登录或创建账号</string>
-    <string name="login_form_desc">选择一种方式继续使用 Kerynex。</string>
     <string name="login_phone_login">手机号</string>
     <string name="login_email_login">邮箱</string>
     <string name="login_phone_desc">使用手机号接收验证码。</string>
@@ -303,9 +319,8 @@
     <string name="login_clear_input">清空输入</string>
     <string name="login_select_country_code">选择国家或地区区号</string>
     <string name="login_with_password">使用密码登录</string>
-    <string name="login_use_password">改用密码登录</string>
-    <string name="login_use_code">改用验证码登录</string>
-    <string name="login_or_code">或使用验证码</string>
+    <string name="login_use_password">密码登录</string>
+    <string name="login_use_code">验证码登录</string>
     <string name="login_loading_config">正在加载登录配置</string>
     <string name="login_try_later">操作过于频繁，请稍后重试。</string>
     <string name="login_limit_today">今日验证码次数已达上限，请明天再试。</string>
@@ -331,8 +346,6 @@
     <string name="login_resend">重新发送 (%d)</string>
     <string name="login_resend_seconds">%d 秒后可重新发送</string>
     <string name="login_resend_now">重新发送</string>
-    <string name="login_auto_create">需要时会自动创建新的 Kerynex 账号。</string>
-    <string name="login_trust_footer">登录凭据会在本机加密保存</string>
     <string name="login_server_address">服务器地址</string>
     <string name="login_server_sheet_desc">这个隐藏设置会覆盖当前设备的打包默认地址。</string>
     <string name="login_api_base_url">API 基础地址</string>
@@ -361,6 +374,10 @@
     <string name="profile_message">发消息</string>
     <string name="profile_add_friend">添加好友</string>
     <string name="profile_block">拉黑</string>
+    <string name="profile_block_confirm">确定要拉黑 %1$s 吗？拉黑后，双方将无法互发消息。</string>
+    <string name="profile_delete_friend">删除好友</string>
+    <string name="profile_delete_friend_confirm">确定要将 %1$s 从通讯录中删除吗？</string>
+    <string name="profile_mute">消息免打扰</string>
     <string name="profile_load_failed">资料加载失败</string>
     <string name="profile_unknown_user">Kerynex 用户</string>
     <string name="profile_username_missing">暂未设置用户名</string>
@@ -406,13 +423,12 @@
     <string name="chat_mention_profile_retry">用户资料加载失败，点击重试</string>
     <string name="service_notice">使用说明与隐私安全</string>
     <string name="qr_title">扫描二维码</string>
-    <string name="qr_privacy">ML Kit 在设备上识别二维码，并向 Google 发送使用情况和性能指标。扫描后，发起请求的小程序会收到二维码中的文字。请只扫描可信的二维码。</string>
+    <string name="qr_privacy">二维码在本机识别，发起扫码的小程序会收到扫码结果。请只扫描可信的二维码。</string>
     <string name="qr_start">开始扫码</string>
     <string name="qr_unavailable">暂时无法使用相机，请检查相机权限后重试。</string>
     <string name="service_privacy">仅使用获授权的账号。请勿骚扰他人或发送敏感资料。服务器处理账号、设备、登录信息、联系人和消息，客户端会在本机缓存聊天记录。消息未使用端到端加密，服务器可读取。使用共享设备后请退出登录。</string>
-    <string name="password_login_desc">请输入账号邮箱和密码。</string>
     <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。</string>
-    <string name="login_forgot">忘记密码？发送验证码</string>
+    <string name="login_forgot">忘记密码</string>
     <string name="login_recover">找回密码</string>
     <string name="login_reset_new">新密码</string>
     <string name="login_reset_again">确认新密码</string>
@@ -427,4 +443,92 @@
     <string name="attachment_space_partial">存储空间不足，可能留下了未保存完整的文件。请检查目标文件夹后重试。</string>
     <string name="attachment_save_partial">附件保存失败，可能留下了未保存完整的文件。请检查目标文件夹。</string>
     <string name="attachment_save_failed">附件保存失败，请重试。</string>
+    <string name="agents_empty">暂无智能体</string>
+    <string name="avatar_edit">更换头像</string>
+    <string name="avatar_view">查看头像大图</string>
+    <string name="avatar_album_title">选择照片</string>
+    <string name="avatar_album_options">照片选项</string>
+    <string name="avatar_capture">拍照</string>
+    <string name="avatar_shutter_hint">轻触拍照</string>
+    <string name="avatar_album_picker">系统选择器</string>
+    <string name="avatar_album_access_title">浏览相册</string>
+    <string name="avatar_album_access_detail">允许访问照片后，可以在这里浏览最近的照片。也可以直接用系统选择器选择一张。</string>
+    <string name="avatar_album_allow">允许访问照片</string>
+    <string name="avatar_album_limited">仅显示已授权的照片</string>
+    <string name="avatar_album_manage">管理授权</string>
+    <string name="avatar_album_empty">暂无可用照片</string>
+    <string name="avatar_album_failed">照片加载失败</string>
+    <string name="avatar_album_more_failed">更多照片加载失败，点击重试</string>
+    <string name="avatar_album_item">第 %1$d 张照片</string>
+    <string name="avatar_crop">裁剪头像</string>
+    <string name="avatar_crop_hint">拖动调整位置，双指缩放</string>
+    <string name="avatar_open_error">无法打开这张图片</string>
+    <string name="avatar_save_error">头像更新失败，请重试</string>
+    <string name="profile_save_failed">资料保存失败</string>
+    <string name="cache_title">缓存管理</string>
+    <string name="cache_desc">已缓存的图片、视频、音频和文件</string>
+    <string name="cache_photos">图片</string>
+    <string name="cache_videos">视频</string>
+    <string name="cache_audio">音频</string>
+    <string name="cache_files">其他文件</string>
+    <string name="cache_measuring">正在计算占用空间…</string>
+    <string name="cache_empty">暂无缓存文件</string>
+    <string name="cache_clear">清理所选缓存</string>
+    <string name="cache_failed">无法访问缓存</string>
+    <string name="cache_warning">清理“%1$s”的缓存？聊天记录和已另存的文件会保留，再次打开附件可能需要联网。</string>
+    <string name="emojis_empty">暂无最近使用的表情</string>
+    <string name="media_duration">▶  %1$s  %2$d 秒</string>
+    <string name="media_timestamp">%1$02d:%2$02d</string>
+    <string name="preview_times">%1$s / %2$s</string>
+    <string name="preview_error">无法打开此附件</string>
+    <string name="preview_play">播放</string>
+    <string name="preview_pause">暂停</string>
+    <string name="preview_position">播放进度</string>
+    <string name="password_required">请输入当前密码</string>
+    <string name="password_success">密码已更新</string>
+    <string name="password_minimum">密码至少需要 8 个字符</string>
+    <string name="password_mismatch">两次输入的密码不一致</string>
+    <string name="server_save_error">无法保存服务器地址</string>
+    <string name="server_reset_error">无法重置服务器地址</string>
+    <string name="card_media_action">▶ %1$s</string>
+    <string name="unread_overflow">99+</string>
+    <string name="chat_reply_summary">%1$s  ×  %2$s</string>
+    <string name="request_error">请求失败，请重试</string>
+    <string name="reaction_count">%1$s %2$d</string>
+    <string name="reactions_empty">暂无回应</string>
+    <string name="chat_month_day_format">M月d日</string>
+    <string name="chat_edit_summary">%1$s  ×</string>
+    <string name="details_pair">%1$s · %2$s</string>
+    <string name="details_separator">\u0020·\u0020</string>
+    <string name="menu_actions">更多操作</string>
+    <string name="menu_close">关闭菜单</string>
+    <string name="menu_scan">扫码</string>
+    <string name="qr_result">扫码结果</string>
+    <string name="qr_open">打开链接</string>
+    <string name="qr_guide">将摄像头对准二维码</string>
+    <string name="qr_no_code">未能识别图片中的二维码</string>
+    <string name="qr_light_on">打开手电筒</string>
+    <string name="qr_light_off">关闭手电筒</string>
+    <string name="user_profile_title">个人资料</string>
+    <string name="chat_clear_search">清空搜索</string>
+    <string name="rec_clock">%1$d:%2$02d.%3$d</string>
+    <string name="rec_slide">向左滑动取消</string>
+    <string name="rec_video_hold">按住录制短视频，轻触切换到语音</string>
+    <string name="rec_audio_hold">按住录制语音，轻触切换到短视频</string>
+    <string name="rec_lock">免按住录制</string>
+    <string name="rec_short">录制时间太短，请再按久一点</string>
+    <string name="rec_video_error">无法录制视频，请检查相机和麦克风</string>
+    <string name="rec_audio_error">无法录制语音，请检查麦克风</string>
+    <string name="rec_keyboard">显示键盘</string>
+    <string name="rec_switch">切换摄像头</string>
+    <string name="rec_flash">开关手电筒</string>
+    <string name="rec_full_frame">视频将保存完整画面</string>
+    <string name="rec_preview_video">预览录制的视频</string>
+    <string name="rec_review">停止录制并预览</string>
+    <string name="rec_camera_permission">请允许使用相机以录制视频</string>
+    <string name="rec_elapsed">录制中  %1$s</string>
+    <string name="rec_finishing">正在处理录制内容…</string>
+    <string name="rec_pause">暂停  %1$s</string>
+    <string name="rec_play">播放  %1$s</string>
+    <string name="rec_upload_failed">发送失败，请点发送重试</string>
 </resources>

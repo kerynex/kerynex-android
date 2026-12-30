@@ -25,62 +25,64 @@ import kotlinx.coroutines.withContext
 
 @Singleton
 class LocaleManager @Inject constructor(
-    private val appPreferences: AppPreferences,
-    @ApplicationContext private val context: Context
+  private val appPreferences: AppPreferences,
+  @ApplicationContext private val context: Context
 ) {
-    companion object {
-        const val SYSTEM = "system"
+  companion object {
+    const val SYSTEM = "system"
+  }
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val changes = Mutex()
+  private val platformSelection = MutableStateFlow(SYSTEM)
+  private val savedLocale = appPreferences.settings.map { it.localeTag }
+    .distinctUntilChanged()
+
+  val selectedLocale: Flow<String> =
+    if (Build.VERSION.SDK_INT >= 33) platformSelection else savedLocale
+
+  @get:RequiresApi(33)
+  private val platform get() = checkNotNull(context.getSystemService(android.app.LocaleManager::class.java))
+
+  fun refreshSelection() {
+    if (Build.VERSION.SDK_INT >= 33) {
+      platformSelection.value = platform.applicationLocales.toLanguageTags()
+        .ifEmpty { SYSTEM }
     }
+  }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val changes = Mutex()
-    private val platformSelection = MutableStateFlow(SYSTEM)
-    private val savedLocale = appPreferences.settings.map { it.localeTag }.distinctUntilChanged()
-
-    val selectedLocale: Flow<String> =
-        if (Build.VERSION.SDK_INT >= 33) platformSelection else savedLocale
-
-    @get:RequiresApi(33)
-    private val platform get() = checkNotNull(context.getSystemService(android.app.LocaleManager::class.java))
-
-    fun refreshSelection() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            platformSelection.value = platform.applicationLocales.toLanguageTags().ifEmpty { SYSTEM }
-        }
+  suspend fun setLocale(localeTag: String) = withContext(Dispatchers.Main.immediate) {
+    changes.withLock {
+      if (Build.VERSION.SDK_INT < 33) appPreferences.setLocale(localeTag)
+      applyLocale(localeTag)
     }
+  }
 
-    suspend fun setLocale(localeTag: String) = withContext(Dispatchers.Main.immediate) {
-        changes.withLock {
-            if (Build.VERSION.SDK_INT < 33) appPreferences.setLocale(localeTag)
-            applyLocale(localeTag)
-        }
+  private fun applyLocale(localeTag: String) {
+    val tags = if (localeTag == SYSTEM) "" else localeTag
+    if (Build.VERSION.SDK_INT >= 33) {
+      platform.applicationLocales = LocaleList.forLanguageTags(tags)
+      refreshSelection()
+    } else {
+      AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
     }
+  }
 
-    private fun applyLocale(localeTag: String) {
-        val tags = if (localeTag == SYSTEM) "" else localeTag
-        if (Build.VERSION.SDK_INT >= 33) {
-            platform.applicationLocales = LocaleList.forLanguageTags(tags)
-            refreshSelection()
+  fun restoreLocale() {
+    scope.launch {
+      changes.withLock {
+        refreshSelection()
+        val saved = savedLocale.first()
+        if (saved == SYSTEM) return@withLock
+        if (Build.VERSION.SDK_INT < 33) {
+          applyLocale(saved)
         } else {
-            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
+          // Migrate once. Subsequent selections belong to Android's app settings.
+          if (platform.applicationLocales.isEmpty) applyLocale(saved)
+          appPreferences.setLocale(SYSTEM)
+          refreshSelection()
         }
+      }
     }
-
-    fun restoreLocale() {
-        scope.launch {
-            changes.withLock {
-                refreshSelection()
-                val saved = savedLocale.first()
-                if (saved == SYSTEM) return@withLock
-                if (Build.VERSION.SDK_INT < 33) {
-                    applyLocale(saved)
-                } else {
-                    // Migrate once. Subsequent selections belong to Android's app settings.
-                    if (platform.applicationLocales.isEmpty) applyLocale(saved)
-                    appPreferences.setLocale(SYSTEM)
-                    refreshSelection()
-                }
-            }
-        }
-    }
+  }
 }
