@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.ImageView
+import androidx.appcompat.widget.AppCompatImageView
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -87,8 +88,7 @@ internal class AvatarAlbumAdapter(private val select: (Uri) -> Unit) : RecyclerV
     holder.image.contentDescription = null
   }
 
-  private class Thumbnail(context: Context, attrs: AttributeSet?, style: Int, res: Int) : ImageView(context, attrs, style, res) {
-    constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
+  private class Thumbnail(context: Context, attrs: AttributeSet?, style: Int) : AppCompatImageView(context, attrs, style) {
     constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
     constructor(context: Context) : this(context, null)
 

@@ -14,7 +14,7 @@ internal class RowsAdapter : ListAdapter<ListRow, RowsAdapter.Holder>(Diff) {
 
   private object Diff : DiffUtil.ItemCallback<ListRow>() {
     override fun areItemsTheSame(oldItem: ListRow, newItem: ListRow) = oldItem.id == newItem.id
-    override fun areContentsTheSame(oldItem: ListRow, newItem: ListRow) = oldItem.content == newItem.content
+    override fun areContentsTheSame(oldItem: ListRow, newItem: ListRow) = java.util.Objects.deepEquals(oldItem.content, newItem.content)
   }
 
   init {
