@@ -1,1 +1,3 @@
-This directory contains the protocol definitions and Buf dependency lock from [kerynex-proto](https://github.com/kerynex/kerynex-proto/tree/3ff64a9a773b035be6fcb3ca9fff4649a9c5b87a/proto), licensed under MPL 2.0. Refresh the API and shared packages together with buf.yaml and buf.lock when updating this revision.
+This directory contains the API definitions, shared types, Buf configuration and dependency lock from [kerynex-proto v0.1.1](https://github.com/kerynex/kerynex-proto/tree/v0.1.1/proto), licensed under MPL 2.0.
+
+When upgrading, refresh `api/`, `shared/`, `buf.yaml`, `buf.lock` and the upstream license together. Update the checkout in the [verification workflow](../../.github/workflows/verify.yml) to match. Local builds use this snapshot and do not require a sibling checkout.
