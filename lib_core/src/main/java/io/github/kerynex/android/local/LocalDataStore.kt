@@ -10,6 +10,7 @@ import io.github.kerynex.android.core.AgentCommandData
 import io.github.kerynex.android.core.AgentInfoData
 import io.github.kerynex.android.core.ConversationData
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.ContactRelationship
 import io.github.kerynex.android.core.MessageContent
 import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.MessageTimelineData
@@ -173,6 +174,26 @@ class LocalDataStore @Inject constructor(
 
   fun observeLocalMessages(conversationId: String) = database.observe { listLocalMessages(conversationId.toLong()) }
   fun observeContacts() = database.observe(::listContacts)
+
+  internal fun observeRelationship(userId: Int, conversationId: Long) = database.observe {
+    // Membership cannot be inferred from a cached public profile or from a nullable alias.
+    val sql = """
+      SELECT EXISTS(SELECT 1 FROM contacts WHERE user_id = ?1) AS is_contact,
+             (SELECT alias FROM contacts WHERE user_id = ?1) AS alias,
+             EXISTS(SELECT 1 FROM blocked_users WHERE user_id = ?1) AS blocked,
+             (SELECT is_muted FROM conversations WHERE conversation_id = ?2) AS muted
+    """.trimIndent()
+    readableDatabase.rawQuery(sql, arrayOf(userId.toString(), conversationId.toString()))
+      .use { row ->
+        check(row.moveToFirst())
+        ContactRelationship(
+          isContact = 0 != row.getInt(0),
+          alias = row.getString(1),
+          blocked = 0 != row.getInt(2),
+          muted = if (row.isNull(3)) null else 0 != row.getInt(3)
+        )
+      }
+  }
   fun observeGroups() = database.observe(::listGroups)
   fun observePendingRequests() = database.observe { listPendingRequests(limit = Int.MAX_VALUE) }
 
@@ -576,13 +597,17 @@ class LocalDataStore @Inject constructor(
 
   fun setBlockedUser(userId: Int, isBlocked: Boolean) {
     if (isBlocked) {
-      writableDatabase.insertWithOnConflict(
-        "blocked_users",
-        null,
-        ContentValues()
-          .apply { put("user_id", userId) },
-        SQLiteDatabase.CONFLICT_REPLACE
-      )
+      writableDatabase.transaction {
+        // Blocking cancels outstanding requests in both directions and preserves the contact.
+        delete("pending_requests", "from_user_id = ? OR to_user_id = ?", arrayOf(userId.toString(), userId.toString()))
+        insertWithOnConflict(
+          "blocked_users",
+          null,
+          ContentValues()
+            .apply { put("user_id", userId) },
+          SQLiteDatabase.CONFLICT_REPLACE
+        )
+      }
     } else {
       writableDatabase.delete("blocked_users", "user_id = ?", arrayOf(userId.toString()))
     }
@@ -927,10 +952,25 @@ class LocalDataStore @Inject constructor(
   fun applyConversationAction(
     conversationId: Long,
     action: ConversationActionType,
-    clearMessages: Boolean
+    clearMessages: Boolean,
+    profilePeer: Int? = null
   ) {
     writableDatabase.transaction {
       ensureConversation(conversationId.toString(), this)
+      // The first mute creates a conversation on the server, even before the first message.
+      // Populate only the empty local stub, leaving any existing synced identity untouched.
+      if (null != profilePeer) {
+        val contact = getPublicProfile(profilePeer)
+        val title = contact?.let { it.alias?.takeIf(String::isNotBlank) ?: it.nickname.ifBlank { it.username } }
+        val values = ContentValues()
+          .apply {
+            put("conversation_type", ConversationType.CONVERSATION_TYPE_PRIVATE.number)
+            put("peer_id", profilePeer)
+            putNullable("display_name", title)
+            putNullable("avatar_url", contact?.avatarURL)
+          }
+        update("conversations", values, "conversation_id = ? AND peer_id = 0", arrayOf(conversationId.toString()))
+      }
       when (action) {
         ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE ->
           updateConversationFlags(conversationId, isMuted = true, deleted = false, db = this)

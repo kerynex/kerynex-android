@@ -13,6 +13,7 @@ import com.api.v1.SendFriendRequestRequest
 import com.api.v1.UnblockUserRequest
 import com.api.v1.UpdateContactAliasRequest
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.PendingRequestData
 import com.shared.v1.ContactItem
 import com.shared.v1.PendingRequestItem
@@ -60,14 +61,14 @@ class ContactApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun deleteContact(userId: Int) {
+  suspend fun deleteContact(userId: Int, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .deleteContact(
         request = DeleteContactRequest.newBuilder()
           .setContactUserId(userId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
@@ -156,34 +157,34 @@ class ContactApi @Inject constructor(
       .map { it.toData() }
   }
 
-  suspend fun blockUser(userId: Int) {
+  suspend fun blockUser(userId: Int, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .blockUser(
         request = BlockUserRequest.newBuilder()
           .setTargetUserId(userId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun unblockUser(userId: Int) {
+  suspend fun unblockUser(userId: Int, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .unblockUser(
         request = UnblockUserRequest.newBuilder()
           .setTargetUserId(userId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun listBlockedUsers(): List<Int> {
+  suspend fun listBlockedUsers(session: NotificationSession? = null): List<Int> {
     return apiClientFactory.createClients()
       .contacts
-      .listBlocked(ListBlockedRequest.getDefaultInstance(), headers.current())
+      .listBlocked(ListBlockedRequest.getDefaultInstance(), headers.forSession(session))
       .requireMessage()
       .blockedList
       .map { it.user.userId }

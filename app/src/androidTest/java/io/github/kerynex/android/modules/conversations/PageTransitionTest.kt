@@ -4,11 +4,13 @@ import android.animation.ValueAnimator
 import android.graphics.Outline
 import android.graphics.Rect
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.awaitView
 import io.github.kerynex.android.ktv.base.VirtualActivity
+import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.main.HomeAdapter
 import io.github.kerynex.android.onHost
@@ -21,6 +23,7 @@ import io.github.kerynex.android.widgets.items
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -32,15 +35,19 @@ class PageTransitionTest {
     var entered = false
     var returned = false
     var destroyed = false
-    var peakZ = 0f
+    var liftError = 0f
     var edgeError = 0f
-    var measuredClip = false
+    var measuredEntrance = false
+    var measuredReturn = false
+    var returnBounds: Rect? = null
+    var localTopError = 0
+    private var originalOutline: ViewOutlineProvider? = null
     private val outline = Outline()
     private val clip = Rect()
-    private val location = IntArray(2)
 
     override fun onCreate(): View {
       page = FrameLayout(context)
+      originalOutline = page.outlineProvider
       if (avatar) {
         val photo = FrameLayout(context)
         photo.addView(View(context))
@@ -53,19 +60,23 @@ class PageTransitionTest {
     override fun onTransitionProgress(progress: Float, opening: Boolean) {
       val active = if (avatar) 0f == sharedElement?.alpha else page.clipToOutline
       if (active && null != clicked) {
-        peakZ = maxOf(peakZ, abs(page.z))
-        if (opening) {
-          // Sample the actual clip on each frame so there is no dependence on the device refresh rate.
-          page.outlineProvider?.getOutline(page, outline)
-          if (outline.getRect(clip)) {
-            measuredClip = true
-            page.getLocationInWindow(location)
-            val top = clicked.top - location[1]
-            val bottom = clicked.bottom - location[1]
-            val expectedTop = top * (1f - progress)
-            val expectedBottom = bottom + (page.height - bottom) * progress
-            edgeError = maxOf(edgeError, abs(clip.top - expectedTop), abs(clip.bottom - expectedBottom))
+        val expectedLift = 1.dpf * minOf(1f, progress * 5f, (1f - progress) * 5f)
+        liftError = maxOf(liftError, abs(page.z - expectedLift))
+        val anchor = if (opening) clicked else returnBounds
+        page.outlineProvider?.getOutline(page, outline)
+        if (null != anchor && outline.getRect(clip)) {
+          if (opening) {
+            measuredEntrance = true
+          } else {
+            measuredReturn = true
           }
+          // The chat rides the top edge. Compare both edges in the stationary pager's coordinates.
+          localTopError = maxOf(localTopError, abs(clip.top))
+          val expectedTop = anchor.top * (1f - progress)
+          val expectedBottom = anchor.bottom + (page.height - anchor.bottom) * progress
+          edgeError = maxOf(edgeError,
+            abs(page.translationY + clip.top - expectedTop),
+            abs(page.translationY + clip.bottom - expectedBottom))
         }
       }
       if (active && opening && 1f == progress) {
@@ -74,6 +85,13 @@ class PageTransitionTest {
       if (active && !opening && 0f == progress) {
         returned = true
       }
+    }
+
+    fun assertRestored() {
+      assertEquals(0f, page.translationY, 0f)
+      assertEquals(0f, page.translationZ, 0f)
+      assertFalse(page.clipToOutline)
+      assertSame(originalOutline, page.outlineProvider)
     }
 
     override fun onDestroy() {
@@ -117,16 +135,21 @@ class PageTransitionTest {
       })
     }
 
+    private fun rowBounds(row: View): Rect {
+      val bounds = Rect()
+      row.getLocalVisibleRect(bounds)
+      pager.offsetDescendantRectToMyCoords(row, bounds)
+      return bounds
+    }
+
     private fun openRow(key: String) {
       val clicked = checkNotNull(rows.attachedRow(list, key))
-      val position = IntArray(2)
-      clicked.getLocationInWindow(position)
-      val bounds = Rect(position[0], position[1], position[0] + clicked.width, position[1] + clicked.height)
-      detail = Detail(false, bounds)
+      detail = Detail(false, rowBounds(clicked))
       detail.originReady = { rows.ready(list) }
       detail.origin = {
         resolvedPosition = rows.currentList.indexOfFirst { it.id == key }
         rows.attachedRow(list, key)
+          ?.also { detail.returnBounds = rowBounds(it) }
       }
       presentActivity(detail, clicked)
     }
@@ -139,7 +162,7 @@ class PageTransitionTest {
   }
 
   @Test
-  fun reattachedTabExpandsImmediatelyWithoutLiftAndReturnsToMovedRow() {
+  fun reattachedTabExpandsImmediatelyWithOneDpLiftAndReturnsToMovedRow() {
     checkRow(listOf("second", "first"), 1)
   }
 
@@ -171,6 +194,8 @@ class PageTransitionTest {
     }
     awaitView("row expansion") { tabs.detail.entered }
     onActivity { host ->
+      assertTrue(tabs.detail.measuredEntrance)
+      tabs.detail.assertRestored()
       if (1 != position) {
         // Reset the layout manager's anchor so the old first item is not kept in view after insertions.
         tabs.rows.submitList(null)
@@ -180,17 +205,19 @@ class PageTransitionTest {
     }
     awaitView("detail destruction") { tabs.detail.destroyed }
     onActivity {
-      assertTrue(tabs.detail.measuredClip)
+      assertEquals(0, tabs.detail.localTopError)
       assertTrue("Both edges must move with the first positive progress", 1f >= tabs.detail.edgeError)
-      assertEquals(0f, tabs.detail.peakZ, 0f)
+      assertEquals(0f, tabs.detail.liftError, 0.0001f)
+      tabs.detail.assertRestored()
       assertEquals(position, tabs.resolvedPosition)
       if (1 == position) {
+        assertTrue(tabs.detail.measuredReturn)
         assertTrue(tabs.detail.returned)
         assertEquals(1f, checkNotNull(tabs.rows.attachedRow(tabs.list, "first")).alpha, 0f)
       } else {
+        assertFalse(tabs.detail.measuredReturn)
         assertFalse(tabs.detail.returned)
       }
-      assertFalse(tabs.detail.page.clipToOutline)
     }
   }
 

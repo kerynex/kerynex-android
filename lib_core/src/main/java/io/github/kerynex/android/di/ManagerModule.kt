@@ -66,9 +66,10 @@ object ManagerModule {
   @Singleton
   fun provideContactManager(
     contactApi: ContactApi,
-    localDataStore: LocalDataStore
+    localDataStore: LocalDataStore,
+    secureStorage: SecureStorage
   ): ContactManager =
-    ContactManager(contactApi, localDataStore)
+    ContactManager(contactApi, localDataStore, secureStorage)
 
   @Provides
   @Singleton

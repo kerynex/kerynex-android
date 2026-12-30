@@ -147,7 +147,8 @@ internal class SearchActivity(
         }
       })
     }
-    val arrow = iconButton(Glyph.BACK, R.string.back, ::back)
+    val toolbar = navigationRow()
+    val arrow = toolbar.putBack(action = ::back)
     val clear = iconButton(Glyph.CLOSE, R.string.search_clear) { search.text.clear() }
     val prompt = searchPillContent()
       .apply {
@@ -156,13 +157,11 @@ internal class SearchActivity(
       }
     val header = FrameLayout(host)
       .apply {
-        addView(row()
-          .apply {
-            pad(8, 0)
-            put(arrow, 46.dpi, 46.dpi)
-            grow(search)
-            put(clear, 46.dpi, 46.dpi)
-          }, MATCH_PARENT, MATCH_PARENT)
+        toolbar.run {
+          grow(search)
+          put(clear, 46.dpi, 46.dpi)
+        }
+        addView(toolbar, MATCH_PARENT, TOP_BAR_HEIGHT.dpi)
         addView(prompt, FrameLayout.LayoutParams(MATCH_PARENT, 54.dpi, Gravity.START or Gravity.CENTER_VERTICAL)
           .apply {
             this.marginStart = 16.dpi + (source?.offset ?: 0)
@@ -190,6 +189,9 @@ internal class SearchActivity(
       } else {
         (prompt.left + prompt.compoundPaddingStart) - (search.left + search.compoundPaddingStart)
       }
+      val vertical = (header.height - toolbar.height) / 2f
+      toolbar.translationY = vertical * (1f - progress)
+      prompt.translationY = -vertical * progress
       val controls = ((progress - 0.08f) / 0.45f).coerceIn(0f, 1f)
       val content = ((progress - 0.28f) / 0.58f).coerceIn(0f, 1f)
       root.setBackgroundColor(ColorUtils.blendARGB(colors.surfaceVariant, colors.background, progress))

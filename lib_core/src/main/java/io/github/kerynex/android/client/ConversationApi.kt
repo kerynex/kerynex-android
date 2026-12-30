@@ -52,14 +52,14 @@ class ConversationApi @Inject constructor(
     )
   }
 
-  suspend fun getConversation(conversationId: Long): ConversationData? {
+  suspend fun getConversation(conversationId: Long, session: NotificationSession? = null): ConversationData? {
     val response = apiClientFactory.createClients()
       .conversations
       .getConversation(
         request = GetConversationRequest.newBuilder()
           .setConversationId(conversationId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
 
@@ -83,12 +83,12 @@ class ConversationApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun muteConversation(conversationId: Long) {
-    updateConversationAction(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE)
+  suspend fun muteConversation(conversationId: Long, session: NotificationSession? = null) {
+    updateConversationAction(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE, session = session)
   }
 
-  suspend fun unmuteConversation(conversationId: Long) {
-    updateConversationAction(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE)
+  suspend fun unmuteConversation(conversationId: Long, session: NotificationSession? = null) {
+    updateConversationAction(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE, session = session)
   }
 
   suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean) {
@@ -102,7 +102,8 @@ class ConversationApi @Inject constructor(
   private suspend fun updateConversationAction(
     conversationId: Long,
     action: ConversationActionType,
-    clearMessages: Boolean = false
+    clearMessages: Boolean = false,
+    session: NotificationSession? = null
   ) {
     apiClientFactory.createClients()
       .conversations
@@ -112,7 +113,7 @@ class ConversationApi @Inject constructor(
           .setAction(action)
           .setClearMessages(clearMessages)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }

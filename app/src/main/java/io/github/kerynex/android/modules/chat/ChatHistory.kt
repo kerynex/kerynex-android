@@ -27,6 +27,7 @@ internal class ChatHistory(
   private val list: RecyclerView,
   private val presenter: ChatPresenter,
   private val latest: View,
+  private val loading: View,
   private val bubbles: MessageBubbles
 ) : RecyclerView.OnScrollListener() {
   private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
@@ -62,6 +63,14 @@ internal class ChatHistory(
   private var previous: ChatUiState? = null
   private var pending: ReadingPosition? = null
   private var ready = false
+  private var restoring = false
+  var shown = false
+    private set
+  private val reveal = MotionClock.Track(160L, { progress ->
+    val opacity = MotionClock.ease.getInterpolation(progress)
+    list.alpha = opacity
+    latest.alpha = opacity
+  })
   private var submitted = false
   private var layingOut = false
   private var locating = false
@@ -78,15 +87,21 @@ internal class ChatHistory(
     list.addOnScrollListener(this)
     latest.setOnClickListener { bottom() }
     list.alpha = 0f
+    latest.alpha = 0f
+  }
+
+  fun showLoading() {
+    loading.isVisible = !shown && !closed
   }
 
   suspend fun start(explicit: Long) {
     val restored = presenter.restore()
+    restoring = 0L == explicit && null != restored
     pending = if (0 < explicit) ReadingPosition(explicit, 0) else restored
     ready = true
     pending?.let {
       locating = true
-      presenter.revealMessage(it.message, restoring = 0L == explicit)
+      presenter.revealMessage(it.message, restoring = restoring)
     }
     render(presenter.uiState.value)
   }
@@ -142,6 +157,10 @@ internal class ChatHistory(
       locating = true
       return
     }
+    // The transient empty adapter has no information about whether this chat is empty.
+    if (null == previous && state.messages.isEmpty() && state.isLoading) {
+      return
+    }
     val target = state.scrollToMessageId
     val previousState = previous
     if (null != target && 0 > ChatMessageIndex.remoteIndexOf(state.messages, target)) {
@@ -181,6 +200,7 @@ internal class ChatHistory(
         is ChatTimelineItem.Message      -> ListRow(row.stableId, bubbles.key(row, state)) { bubbles.create(row, state) }
       }
     }
+    val highlight = target?.takeUnless { restoring }
     val ticket = ++generation
     submitted = true
     adapter.submitList(rows) {
@@ -208,18 +228,19 @@ internal class ChatHistory(
         keep = null
       }
       pending = null
+      restoring = false
       layingOut = rows.isNotEmpty()
-      if (rows.isEmpty()) {
-        list.alpha = 1f
-        latest.isVisible = false
-      }
       list.doOnNextLayout {
         if (!closed && generation == ticket) {
           layingOut = false
-          list.alpha = 1f
           latest.isVisible = list.canScrollVertically(1)
-          if (null != target) {
-            layout.findViewByPosition(ids.indexOf(target))
+          if (!shown) {
+            shown = true
+            loading.isVisible = false
+            reveal.play()
+          }
+          if (null != highlight) {
+            layout.findViewByPosition(ids.indexOf(highlight))
               ?.run {
                 alpha = 0.55f
                 animate()
@@ -266,6 +287,7 @@ internal class ChatHistory(
       presenter.remember(keep)
     }
     closed = true
+    reveal.cancel()
     list.removeOnScrollListener(this)
     list.adapter = null
   }

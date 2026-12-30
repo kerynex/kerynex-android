@@ -5,12 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
+import io.github.kerynex.android.ktv.dpf
 import kotlin.math.roundToInt
 
 private fun View.boundsIn(host: View): Rect {
@@ -23,23 +25,66 @@ private fun View.boundsIn(host: View): Rect {
   return Rect(x, y, x + width, y + height)
 }
 
+// A photo may occupy only part of its view (unknown metadata, rotation, or a tall screenshot).
+private fun ImageView.imageArea(): Rect? {
+  val content = drawable ?: return null
+  val area = RectF(content.bounds)
+  imageMatrix.mapRect(area)
+  area.offset(paddingLeft.toFloat(), paddingTop.toFloat())
+  if (!area.intersect(0f, 0f, width.toFloat(), height.toFloat())) {
+    return null
+  }
+  val pixels = Rect()
+  area.round(pixels)
+  return pixels.takeUnless { it.isEmpty }
+}
+
+private fun ImageView.photoBoundsIn(host: View): Rect {
+  val frame = boundsIn(host)
+  val area = imageArea() ?: return frame
+  // getLocationInWindow already accounts for pan and pivot. Scale only the local offsets.
+  return Rect(
+    frame.left + (area.left * scaleX).roundToInt(),
+    frame.top + (area.top * scaleY).roundToInt(),
+    frame.left + (area.right * scaleX).roundToInt(),
+    frame.top + (area.bottom * scaleY).roundToInt()
+  )
+}
+
+internal class PageSnapshot(val bitmap: Bitmap, val photoBounds: Rect? = null)
+
 internal class PageAnchor private constructor(val view: View, val bounds: Rect, val visible: Rect) {
-  fun snapshotFor(target: View?, opening: Boolean): Bitmap? {
+  fun snapshotFor(target: View?, opening: Boolean): PageSnapshot? {
     if (null != target && (0 >= target.width || 0 >= target.height)) {
       return null
     }
-    val content = when {
-      null == target                                -> view
-      opening || target is TextureView              -> view
-      target is ViewGroup && 0 == target.childCount -> view
-      else                                          -> target
-    }
     // A custom child may contain a hardware bitmap that cannot draw onto a software canvas.
     return runCatching {
-      Bitmap.createBitmap(content.width, content.height, Bitmap.Config.ARGB_8888)
-        .also { content.draw(Canvas(it)) }
+      if (view is ImageView && target is ImageView && ImageView.ScaleType.FIT_CENTER == view.scaleType) {
+        val area = view.imageArea() ?: return null
+        val preview = if (opening) null else target.imageArea()
+        val bitmap = if (null == preview) snapshot(view, area) else snapshot(target, preview)
+        area.offset(bounds.left, bounds.top)
+        PageSnapshot(bitmap, area)
+      } else {
+        val content = when {
+          null == target                                -> view
+          opening || target is TextureView              -> view
+          target is ViewGroup && 0 == target.childCount -> view
+          else                                          -> target
+        }
+        PageSnapshot(snapshot(content, Rect(0, 0, content.width, content.height)))
+      }
     }
       .getOrNull()
+  }
+
+  private fun snapshot(content: View, area: Rect): Bitmap {
+    val bitmap = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.translate(-area.left.toFloat(), -area.top.toFloat())
+    content.draw(canvas)
+    return bitmap
   }
 
   companion object {
@@ -64,7 +109,8 @@ internal class PageTransform(
   anchor: PageAnchor,
   private val target: View?,
   private val opening: Boolean,
-  snapshot: Bitmap?
+  snapshot: PageSnapshot?,
+  private val rowTint: Int?
 ) {
   private val pill = null == snapshot
   private val source = anchor.view
@@ -72,8 +118,12 @@ internal class PageTransform(
   private val targetAlpha = target?.alpha ?: 1f
   private val oldOutline = page.outlineProvider
   private val oldClip = page.clipToOutline
-  private val origin = if (null != target) anchor.bounds else anchor.visible
-  private val destination = target?.boundsIn(host)
+  private val oldTranslationY = page.translationY
+  private val oldTranslationZ = page.translationZ
+  private val rowRadius = 14.dpf
+  private val rowLift = 1.dpf
+  private val origin = snapshot?.photoBounds ?: if (null != target) anchor.bounds else anchor.visible
+  private val destination: Rect?
   private val crop = Rect()
   private var radius = 0f
   private val ghost: ImageView?
@@ -86,20 +136,30 @@ internal class PageTransform(
 
   init {
     if (null != target) {
+      destination = if (target is ImageView && null != snapshot?.photoBounds) {
+        // The thumbnail is an owned copy, safe to display until the full image is decoded.
+        if (opening && null == target.drawable) {
+          target.setImageBitmap(snapshot.bitmap)
+        }
+        target.photoBoundsIn(host)
+      } else {
+        target.boundsIn(host)
+      }
       ghost = ImageView(host.context)
         .apply {
-          setImageBitmap(snapshot)
+          setImageBitmap(snapshot?.bitmap)
           this.scaleType = ImageView.ScaleType.FIT_CENTER
           host.overlay.add(this)
         }
       target.alpha = 0f
     } else {
+      destination = null
       origin.offset(-page.left, -page.top)
       page.run {
         outlineProvider = outline
         clipToOutline = true
       }
-      ghost = snapshot?.let { rowOverlay(anchor.bounds, it) }
+      ghost = snapshot?.let { rowOverlay(anchor.bounds, it.bitmap) }
     }
     source.alpha = 0f
   }
@@ -113,17 +173,21 @@ internal class PageTransform(
       if (null != surface) {
         setBackgroundColor(surface.color)
       }
+      if (null != rowTint) {
+        foreground = ColorDrawable(rowTint)
+          .apply { this.alpha = 0 }
+      }
       scaleType = ImageView.ScaleType.MATRIX
       setImageBitmap(snapshot)
       imageMatrix = Matrix()
-        .apply { setTranslate((bounds.left - page.left).toFloat(), (bounds.top - page.top).toFloat()) }
+        .apply { setTranslate((bounds.left - page.left).toFloat(), (bounds.top - page.top - origin.top).toFloat()) }
       layout(0, 0, page.width, page.height)
     }
     container.overlay.add(image)
     return image
   }
 
-  fun setProgress(t: Float) {
+  fun setProgress(t: Float, closingTime: Float?) {
     val end = destination
     if (null != end) {
       arrived = if (opening) 1f == t else 0f == t
@@ -140,9 +204,30 @@ internal class PageTransform(
       page.width - ((page.width - origin.right) * remaining).roundToInt(),
       page.height - ((page.height - origin.bottom) * remaining).roundToInt()
     )
-    radius = if (pill) remaining * origin.height() / 2f else 0f
+    if (pill) {
+      radius = remaining * origin.height() / 2f
+    } else {
+      // Carry the content with the top edge so both the chat and the returning row travel
+      // toward the tapped position. Keep the outline local to that moving surface.
+      page.translationY = oldTranslationY + crop.top
+      crop.offset(0, -crop.top)
+      page.translationZ = oldTranslationZ + rowLift * (minOf(t, remaining) / 0.2f).coerceIn(0f, 1f)
+      val focus = if (null == closingTime) {
+        minOf(1f, t / 0.06f, remaining / 0.5f)
+      } else {
+        minOf(1f, closingTime / 0.34f, (1f - closingTime) / 0.28f)
+      }
+      radius = rowRadius * focus
+      ghost?.let { image ->
+        // Finish fading the chat before revealing the row, even after its edges have settled.
+        val surface = if (null == closingTime) remaining / 0.66f else closingTime / 0.34f
+        val row = if (null == closingTime) 1f - t / 0.34f else (closingTime - 0.34f) / 0.66f
+        image.foreground?.alpha = (18f * focus).roundToInt()
+        image.imageAlpha = (255f * row.coerceIn(0f, 1f)).roundToInt()
+        image.alpha = surface.coerceIn(0f, 1f)
+      }
+    }
     page.invalidateOutline()
-    ghost?.alpha = (1f - t / 0.58f).coerceAtLeast(0f)
   }
 
   // A newly bound avatar may be waiting for its cached image. Bridge the last frame as it loads.
@@ -163,6 +248,10 @@ internal class PageTransform(
   fun finish() {
     source.alpha = sourceAlpha
     target?.alpha = targetAlpha
+    if (null == target && !pill) {
+      page.translationY = oldTranslationY
+      page.translationZ = oldTranslationZ
+    }
     ghost?.let { image ->
       if (null == target) {
         (page as ViewGroup).overlay.remove(image)

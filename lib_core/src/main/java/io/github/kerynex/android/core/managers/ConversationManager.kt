@@ -72,22 +72,37 @@ class ConversationManager @Inject constructor(
 
   fun getCachedConversation(conversationId: Long): ConversationData? = localDataStore.getConversation(conversationId)
 
-  suspend fun muteConversation(conversationId: Long) {
-    conversationApi.muteConversation(conversationId)
-    localDataStore.applyConversationAction(
-      conversationId = conversationId,
-      action = ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE,
-      clearMessages = false
-    )
+  // The server can return a minimal conversation before the first message. Viewing a profile
+  // must not insert that empty conversation into the user's inbox.
+  suspend fun getMutePreference(conversationId: Long, session: NotificationSession): Boolean? =
+    conversationApi.getConversation(conversationId, session)
+      ?.isMuted
+
+  suspend fun muteConversation(conversationId: Long, session: NotificationSession? = null) {
+    conversationApi.muteConversation(conversationId, session)
+    applyMute(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE, session)
   }
 
-  suspend fun unmuteConversation(conversationId: Long) {
-    conversationApi.unmuteConversation(conversationId)
-    localDataStore.applyConversationAction(
-      conversationId = conversationId,
-      action = ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE,
-      clearMessages = false
-    )
+  suspend fun unmuteConversation(conversationId: Long, session: NotificationSession? = null) {
+    conversationApi.unmuteConversation(conversationId, session)
+    applyMute(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE, session)
+  }
+
+  private fun applyMute(conversationId: Long, action: ConversationActionType, session: NotificationSession?) {
+    if (null == session) {
+      localDataStore.applyConversationAction(conversationId, action, clearMessages = false)
+      return
+    }
+    notifications.withSession(session) {
+      val high = (conversationId ushr 32).toInt()
+      val low = conversationId.toInt()
+      val peer = when (session.owner) {
+        high -> low
+        low  -> high
+        else -> null
+      }
+      localDataStore.applyConversationAction(conversationId, action, clearMessages = false, profilePeer = peer?.takeIf { 0 < it })
+    }
   }
 
   suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean) {

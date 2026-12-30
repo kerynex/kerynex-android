@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.kerynex.android.*
+import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Routes
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.local.*

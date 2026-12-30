@@ -8,6 +8,7 @@ abstract class VirtualActivity {
   abstract val route: String
   var origin: (() -> View?)? = null
   var originReady: (() -> Boolean)? = null
+  open val rowTransitionTint: Int? get() = null
   var pillTransition = false
     protected set
   var sharedElement: View? = null

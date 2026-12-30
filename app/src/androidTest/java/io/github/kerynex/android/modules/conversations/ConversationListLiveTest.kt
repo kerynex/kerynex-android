@@ -5,6 +5,7 @@ import android.widget.TextView
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.core.ConversationType
 import io.github.kerynex.android.*
+import io.github.kerynex.android.R
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.main.HomeActivity

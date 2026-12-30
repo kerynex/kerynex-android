@@ -4,3 +4,8 @@
     <fields>;
     public static *** getDefaultInstance();
 }
+
+# Markwon checks for these optional decoders before registering them.
+-dontwarn com.caverock.androidsvg.SVG
+-dontwarn com.caverock.androidsvg.SVGParseException
+-dontwarn pl.droidsonroids.gif.GifDrawable

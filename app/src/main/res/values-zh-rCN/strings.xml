@@ -102,6 +102,10 @@
     <string name="voice_recording">正在录制语音</string>
     <string name="voice_cancel">取消录音</string>
     <string name="voice_send">发送语音消息</string>
+    <string name="voice_seconds">%1$d秒</string>
+    <string name="voice_play">播放语音，%1$s</string>
+    <string name="voice_stop">停止播放语音，%1$s</string>
+    <string name="voice_loading">正在加载语音</string>
     <string name="voice_message">语音消息</string>
     <string name="voice_permission_denied">录制语音需要麦克风权限。</string>
 
@@ -361,6 +365,10 @@
     <string name="profile_message">发消息</string>
     <string name="profile_add_friend">添加好友</string>
     <string name="profile_block">拉黑</string>
+    <string name="profile_block_confirm">确定要拉黑 %1$s 吗？拉黑后，双方将无法互发消息。</string>
+    <string name="profile_delete_friend">删除好友</string>
+    <string name="profile_delete_friend_confirm">确定要将 %1$s 从通讯录中删除吗？</string>
+    <string name="profile_mute">消息免打扰</string>
     <string name="profile_load_failed">资料加载失败</string>
     <string name="profile_unknown_user">Kerynex 用户</string>
     <string name="profile_username_missing">暂未设置用户名</string>

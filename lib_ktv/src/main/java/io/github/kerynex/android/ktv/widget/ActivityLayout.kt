@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import io.github.kerynex.android.ktv.base.VirtualActivity
@@ -253,6 +254,13 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   ) {
     val opening = null != entrance
     val initial = page.progress
+    // On a full return the card reaches the row in 240 ms. Keep the last 60 ms for
+    // the avatar and text to come into focus. Interrupted openings reverse in place.
+    val collapse = if (!opening && 1f == initial && !page.pillTransition && null == page.sharedElement) {
+      PathInterpolator(0.5f, 0f, 0.14f, 1f)
+    } else {
+      null
+    }
     val motion = ValueAnimator.ofFloat(initial, if (opening) 1f else 0f)
     pageMotion = motion
     var transform: PageTransform? = null
@@ -271,17 +279,17 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
         val target = page.sharedElement
         val snapshot = if (page.pillTransition) null else anchor?.snapshotFor(target, opening)
         if (null != anchor && (page.pillTransition || null != snapshot)) {
-          transform = PageTransform(this@ActivityLayout, view, anchor, target, opening, snapshot)
+          transform = PageTransform(this@ActivityLayout, view, anchor, target, opening, snapshot, page.rowTransitionTint)
           val duration = when {
             page.pillTransition -> if (opening) 300L else 240L
             null != target      -> if (opening) 275L else 240L
-            else                -> if (opening) 320L else 260L
+            else                -> if (opening) 320L else 300L
           }
           motion.duration = if (opening) duration else (duration * initial).toLong()
-          motion.interpolator = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+          motion.interpolator = if (null == collapse) PathInterpolator(0.3f, 0f, 0.2f, 1f) else LinearInterpolator()
         } else {
-          // A removed conversation or a holder outside the viewport uses the ordinary back transition.
-          motion.duration = (220L * initial).toLong()
+          // A pending photo or a row outside the viewport has no usable shared pixels.
+          motion.duration = if (opening) 220L else (220L * initial).toLong()
           motion.interpolator = easing
         }
         motion.start()
@@ -289,13 +297,15 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       }
     }
     motion.addUpdateListener {
-      val progress = it.animatedValue as Float
+      val value = it.animatedValue as Float
       val active = transform
       if (null != active) {
-        active.setProgress(progress)
+        val elapsed = 1f - value
+        val progress = if (null == collapse) value else 1f - collapse.getInterpolation((elapsed / 0.8f).coerceAtMost(1f))
+        active.setProgress(progress, if (null == collapse) null else elapsed)
         page.transition(progress, opening)
       } else {
-        slide(view, underlying, progress)
+        slide(view, underlying, value)
       }
     }
     motion.addListener(object : AnimatorListenerAdapter() {

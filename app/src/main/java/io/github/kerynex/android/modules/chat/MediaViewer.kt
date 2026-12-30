@@ -5,11 +5,14 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.*
 import android.widget.*
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.bumptech.glide.request.transition.Transition
 import io.github.kerynex.android.R
@@ -18,16 +21,27 @@ import io.github.kerynex.android.core.MediaCache
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.widgets.*
 import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 
 internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
-  fun play(url: String) = show(null, true) { url }
+  fun play(url: String, video: Boolean) {
+    if (video) {
+      show(null, true) { url }
+    } else {
+      play { url }
+    }
+  }
+
+  fun play(resolve: suspend () -> String) {
+    open(PreviewPage(PreviewKind.AUDIO, resolve))
+  }
 
   fun show(source: View?, video: Boolean, resolve: suspend () -> String) {
     val reference = WeakReference(source)
     val id = source?.tag
-    val page = PreviewPage(video, resolve)
+    val page = PreviewPage(if (video) PreviewKind.VIDEO else PreviewKind.IMAGE, resolve)
     if (null != source) {
       page.origin = { reference.get()
         ?.takeIf { it.tag == id && it.isAttachedToWindow } }
@@ -36,7 +50,10 @@ internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
   }
 }
 
-private class PreviewPage(private val video: Boolean, private val resolve: suspend () -> String) : BaseActivity("preview") {
+private enum class PreviewKind { IMAGE, VIDEO, AUDIO }
+
+private class PreviewPage(private val kind: PreviewKind, private val resolve: suspend () -> String) : BaseActivity("preview") {
+  override val fullscreen = PreviewKind.AUDIO != kind
   private var player: ExoPlayer? = null
   private var ticker: Job? = null
   private var gesture: ZoomGesture? = null
@@ -49,32 +66,51 @@ private class PreviewPage(private val video: Boolean, private val resolve: suspe
     val area = FrameLayout(host)
     root.addView(area, -1, -1)
     val photo = ImageView(host)
+      .apply { this.scaleType = ImageView.ScaleType.FIT_CENTER }
     val texture = TextureView(host)
-    val content = if (video) texture else photo
+    val hasPlayer = PreviewKind.IMAGE != kind
+    val content = if (hasPlayer) texture else photo
     sharedElement = content
     area.addView(content, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-    fun fit(width: Int, height: Int) {
-      if (0 >= width || 0 >= height) {
+    var mediaWidth = 0
+    var mediaHeight = 0
+    fun resize() {
+      if (0 >= mediaWidth || 0 >= mediaHeight || 0 >= area.width || 0 >= area.height) {
         return
       }
-      area.post {
-        if (area.isAttachedToWindow) {
-          val scale = minOf(area.width.toFloat() / width, area.height.toFloat() / height)
-          content.layoutParams = FrameLayout.LayoutParams((scale * width).toInt(), (scale * height).toInt(), Gravity.CENTER)
-        }
+      val scale = minOf(area.width.toFloat() / mediaWidth, area.height.toFloat() / mediaHeight)
+      val width = (scale * mediaWidth).roundToInt()
+        .coerceAtLeast(1)
+      val height = (scale * mediaHeight).roundToInt()
+        .coerceAtLeast(1)
+      if (content.layoutParams.width != width || content.layoutParams.height != height) {
+        content.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.CENTER)
       }
     }
+    fun fit(width: Int, height: Int) {
+      mediaWidth = width
+      mediaHeight = height
+      resize()
+    }
+    area.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
     val controls = row()
       .apply {
         setBackgroundColor(0x90000000.toInt())
         pad(12, 10)
-        this.isVisible = video
+        this.isVisible = hasPlayer
+        if (PreviewKind.VIDEO == kind) {
+          ViewCompat.setOnApplyWindowInsetsListener(this) { view, value ->
+            val safe = value.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.mandatorySystemGestures())
+            view.setPadding(12.dpi + safe.left, 10.dpi, 12.dpi + safe.right, 10.dpi + safe.bottom)
+            value
+          }
+        }
       }
     root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
     val wait = ProgressBar(host)
     root.addView(wait, FrameLayout.LayoutParams(42.dpi, 42.dpi, Gravity.CENTER))
     gesture = ZoomGesture(area, content) {
-      if (video) {
+      if (hasPlayer) {
         controls.isVisible = !controls.isVisible
       } else {
         back()
@@ -89,9 +125,11 @@ private class PreviewPage(private val video: Boolean, private val resolve: suspe
           Uri.parse(resolved)
         }
         ensureActive()
-        if (!video) {
+        if (!hasPlayer) {
           Glide.with(photo)
             .load(uri)
+            .placeholder(photo.drawable)
+            .transition(DrawableTransitionOptions.withCrossFade(120))
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .disallowHardwareConfig()
             .fitCenter()

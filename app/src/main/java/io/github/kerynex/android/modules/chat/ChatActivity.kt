@@ -28,7 +28,13 @@ import io.github.kerynex.android.widgets.*
 import java.io.File
 import kotlinx.coroutines.*
 
-internal class ChatActivity(private val conversationID: String, private var explicit: Long) : BaseActivity(Routes.chatRoute(conversationID)) {
+internal class ChatActivity(
+  private val conversationID: String,
+  private var explicit: Long,
+  private val initialTitle: String? = null,
+  private val initialAvatarURL: String? = null
+) : BaseActivity(Routes.chatRoute(conversationID)) {
+  override val rowTransitionTint: Int get() = host.colors.primary
   private val presenter by lazy { own(providers.chat.create(conversationID)) }
   private val reactions by lazy { own(providers.reactions.get()) }
   private val recorder by lazy { VoiceRecorder(host.applicationContext) }
@@ -46,6 +52,13 @@ internal class ChatActivity(private val conversationID: String, private var expl
   private lateinit var suggestions: RecyclerView
   private val group = (conversationID.toLongOrNull() ?: 0L) in 1L..Int.MAX_VALUE.toLong()
   private var composer: ChatComposer? = null
+  private val voicePlayback = VoicePlayback(lifetime, { presenter.localMedia(it) }) {
+    if (group) {
+      !recorder.isRecording
+    } else {
+      composer?.prepareVoicePlayback() ?: false
+    }
+  }
   private lateinit var messageBar: View
   private lateinit var searchBar: ChatSearchBar
   private lateinit var face: FrameLayout
@@ -68,12 +81,12 @@ internal class ChatActivity(private val conversationID: String, private var expl
 
   override fun onCreateView(): View = with(host) {
     val root = column()
+      .apply { setBackgroundColor(colors.surfaceVariant) }
     val searchIcon = iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) }
-    val heading = row()
+    val heading = navigationRow()
       .apply {
-        this.minimumHeight = 54.dpi
         setBackgroundColor(colors.surface)
-        put(iconButton(Glyph.BACK, R.string.back) { back() })
+        putBack(action = ::back)
         if (!group) {
           face = put(FrameLayout(host), 40.dpi, 40.dpi)
             .apply {
@@ -109,7 +122,6 @@ internal class ChatActivity(private val conversationID: String, private var expl
         setOnClickListener { presenter.retryLoad() }
       })
     val body = root.grow(FrameLayout(host))
-    body.setBackgroundColor(colors.surfaceVariant)
     val list = items()
     list.emptyState(R.drawable.ic_ms_chat_bubble, R.string.chat_empty, R.string.chat_empty_desc)
     body.addView(list, MATCH_PARENT, MATCH_PARENT)
@@ -124,7 +136,17 @@ internal class ChatActivity(private val conversationID: String, private var expl
         this.marginEnd = 16.dpi
         this.bottomMargin = 14.dpi
       })
-    history = ChatHistory(list, presenter, latest, MessageBubbles(host, lifetime, presenter, reactions, media, ::actions, ::export, ::mini))
+    val loading = label(caption(R.string.loading), 14, colors.primary)
+      .center()
+      .apply { this.isVisible = false }
+    body.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, 48.dpi, Gravity.CENTER))
+    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini)
+    history = ChatHistory(list, presenter, latest, loading, bubbles)
+    list.post {
+      if (list.isAttachedToWindow && !deferUntilTransitionEnds(history::showLoading)) {
+        history.showLoading()
+      }
+    }
     results = items()
       .apply {
         setBackgroundColor(colors.surface)
@@ -164,7 +186,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
         })
     } else {
       val privateBar = ChatComposer(
-        host, presenter, media,
+        host, presenter, media, voicePlayback::stop,
         { permission, reply -> host.prompt(this@ChatActivity, permission, reply) },
         {
           keyboard.close()
@@ -241,7 +263,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
     val peer = state.conversationPeerId
     val user = profile?.takeIf { it.userId == peer }
     val title = user?.displayName() ?: state.conversationTitle.ifBlank {
-      state.senderNames[peer] ?: when {
+      initialTitle ?: state.senderNames[peer] ?: when {
         group    -> getString(R.string.chat_group_fallback, conversationID)
         0 < peer -> getString(R.string.chat_user_fallback, peer)
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
@@ -250,7 +272,8 @@ internal class ChatActivity(private val conversationID: String, private var expl
     chatTitle.text = title
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
-      val url = user?.avatarURL ?: state.conversationAvatarURL?.takeIf { it.isNotBlank() } ?: state.senderAvatarURLs[peer]
+      val url = user?.avatarURL ?: state.conversationAvatarURL?.takeIf { it.isNotBlank() }
+        ?: state.senderAvatarURLs[peer] ?: initialAvatarURL?.takeIf { null == state.conversationAvatarURL }
       if (url != faceURL || title != faceName && url.isNullOrBlank()) {
         faceName = title
         faceURL = url
@@ -265,10 +288,10 @@ internal class ChatActivity(private val conversationID: String, private var expl
     composer?.refresh(allowMedia, null != editing)
     tools.isVisible = null != state.agentInfo || state.agentToolsLoadFailed
     status.text = when {
-      state.isLoading || state.isLocatingMessage -> getString(R.string.loading)
-      null != state.mediaUploadName              -> getString(R.string.media_uploading, state.mediaUploadName)
-      null != state.error                        -> if (state.messages.isEmpty()) getString(R.string.chat_load_failed_desc) else getString(R.string.chat_load_failed)
-      else                                       -> ""
+      state.isLocatingMessage && history.shown -> getString(R.string.loading)
+      null != state.mediaUploadName            -> getString(R.string.media_uploading, state.mediaUploadName)
+      null != state.error                      -> if (state.messages.isEmpty()) getString(R.string.chat_load_failed_desc) else getString(R.string.chat_load_failed)
+      else                                     -> ""
     }
     status.isVisible = status.text.isNotBlank()
     history.render(state)
@@ -547,6 +570,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
         return@prompt
       }
       try {
+        voicePlayback.stop()
         recorder.start()
         voiceDialog = show(
           AlertDialog.Builder(host)
@@ -650,6 +674,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
   }
 
   override fun onStop() {
+    voicePlayback.stop()
     if (!presenter.groupExited.value) {
       history.save()
     }
@@ -668,6 +693,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
   }
 
   override fun onDestroy() {
+    voicePlayback.stop()
     composer?.destroy()
     history.destroy()
     keyboard.destroy()

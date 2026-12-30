@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.modules.chat.recording.RecordPolicy
@@ -51,6 +52,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+// Reuse only local file addresses, scoped to the same login, server, account and chat.
+private val thumbnailSources = LruCache<Pair<String, String>, String>(128)
 
 // A new direct chat can be opened before the first conversation snapshot exists.
 internal fun directPeerId(conversationId: Long, owner: Int): Int? {
@@ -283,10 +287,11 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       messageRepository.observeChatTimeline(conversationId, oldest)
     }
       .onEach { timeline ->
+        val senderId = _uiState.value.currentUserId.takeIf { 0 < it }
+          ?: withContext(Dispatchers.IO) { messageManager.currentUserId() }
         val remoteMessages = timeline.remote
         expandMessageWindow(remoteMessages)
         val merged = outbox.accept(timeline)
-        val senderId = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
         _uiState.update { current ->
           current.copy(
             messages = merged,
@@ -713,6 +718,15 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val resolving = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
   suspend fun localMedia(fileId: String) = mediaManager.localMedia(fileId)
+
+  internal suspend fun thumbnailSource(fileId: String, refresh: Boolean): String {
+    val identity = key?.let { it to fileId } ?: return localMedia(fileId)
+    if (refresh) {
+      thumbnailSources.remove(identity)
+    }
+    return thumbnailSources.get(identity) ?: localMedia(fileId)
+      .also { thumbnailSources.put(identity, it) }
+  }
 
   fun resolveMediaURL(fileId: String) {
     if (fileId.isBlank() || !resolving.add(fileId)) {

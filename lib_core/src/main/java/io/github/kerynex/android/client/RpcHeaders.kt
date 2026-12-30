@@ -13,6 +13,9 @@ class RpcHeaders @Inject constructor(
     if (session.matches(secureStorage)) current() else null
   }
 
+  internal fun forSession(session: NotificationSession?): Map<String, List<String>> =
+    if (null == session) current() else checkNotNull(forNotification(session))
+
   fun current(includeAuth: Boolean = true): Map<String, List<String>> {
     val headers = linkedMapOf<String, List<String>>(
       "x-kerynex-device-id" to listOf(secureStorage.getDeviceId())

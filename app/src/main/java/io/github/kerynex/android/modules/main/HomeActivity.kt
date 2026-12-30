@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.github.kerynex.android.modules.chat.ChatActivity
 import io.github.kerynex.android.modules.chat.openLink
 import io.github.kerynex.android.modules.miniapp.QrScannerActivity
 import android.view.Gravity
@@ -24,6 +25,7 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.modules.conversations.*
+import io.github.kerynex.android.modules.profile.UserProfileActivity
 import io.github.kerynex.android.modules.search.MessageSearchHeader
 import io.github.kerynex.android.modules.search.SearchActivity
 import io.github.kerynex.android.modules.theme.*
@@ -268,9 +270,13 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
         .apply {
           this.tag = conversationId
           press {
-            open(Routes.chatRoute(conversationId), this, { rows.ready(list) }) {
-              rows.attachedRow(list, conversationId)
-            }
+            // Start with the title and avatar already on screen while the local chat opens.
+            val chat = ChatActivity(conversationId, 0L, title, item.avatarURL)
+              .apply {
+                this.originReady = { rows.ready(list) }
+                this.origin = { rows.attachedRow(list, conversationId) }
+              }
+            presentActivity(chat, this)
           }
         }
     }
@@ -279,9 +285,11 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   private inner class Contacts {
     fun create() = with(host) {
       val presenter = own(providers.contacts.get())
+      val rows = RowsAdapter()
       val list = items()
+        .apply { this.adapter = rows }
       watch(presenter.uiState) { state ->
-        list.showRows(buildList {
+        rows.submitRows(buildList {
           add(ListRow("friends", Unit) { entry(caption(R.string.contacts_new_friends), getString(R.string.contacts_new_friends_desc)) { open(Routes.FRIEND_REQUESTS) } })
           add(ListRow("groups", state.groups.size) {
             entry(caption(R.string.contacts_group_chats), getString(R.string.contacts_group_count, state.groups.size)) { open(Routes.GROUP_CHATS) }
@@ -293,10 +301,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
               if (state.isLoading) 0 else R.string.contacts_empty_desc, 3, presenter::refresh)
           }
           state.contacts.forEach { user ->
-            add(ListRow(user.userId.toString(), user) {
-              val title = user.displayName()
-              entry(title, user.username, avatar(title, user.avatarURL)) { contact(user.userId) }
-            })
+            add(contactProfileRow(user, list, rows, ::presentActivity))
           }
         })
       }
@@ -436,5 +441,32 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
             })
         }
     }
+  }
+}
+
+internal fun contactProfileRow(
+  user: ContactData,
+  list: RecyclerListView,
+  rows: RowsAdapter,
+  openProfile: (UserProfileActivity, View) -> Unit
+): ListRow {
+  val key = user.userId.toString()
+  return ListRow(key, user) {
+    val title = user.displayName()
+    val face = list.context.avatar(title, user.avatarURL)
+      .apply { this.tag = user.userId }
+    list.context.entry(title, user.username, face) {
+      val page = UserProfileActivity(user)
+        .apply {
+          // A profile update can rebind or remove the tapped contact before the return trip.
+          this.originReady = { rows.ready(list) }
+          this.origin = {
+            rows.attachedRow(list, key)
+              ?.findViewWithTag<View>(user.userId)
+          }
+        }
+      openProfile(page, face)
+    }
+      .apply { this.tag = key }
   }
 }

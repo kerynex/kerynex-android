@@ -57,6 +57,7 @@ class LauncherActivity : AppCompatActivity() {
   @Inject lateinit var events: Provider<AppEventBus>
 
   private lateinit var pages: ActivityLayout
+  private lateinit var fullscreen: FullscreenWindow
   private var started = false
   private var foreground: NotificationHelper? = null
   private var connected: SyncManager? = null
@@ -143,6 +144,7 @@ class LauncherActivity : AppCompatActivity() {
   }
 
   internal fun release(page: BaseActivity) {
+    fullscreen.release(page)
     if (page === photoOwner) {
       photoOwner = null
       photoResult = null
@@ -158,6 +160,7 @@ class LauncherActivity : AppCompatActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     pages = ActivityLayout(this)
+    fullscreen = FullscreenWindow(window, pages)
     pages.setBackgroundColor(colors.background)
     // Keep the launch window until the account check selects a real page.
     pages.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -171,13 +174,17 @@ class LauncherActivity : AppCompatActivity() {
     })
     setContentView(pages)
     ViewCompat.setOnApplyWindowInsetsListener(pages) { view, value ->
-      val bars = value.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-      val ime = value.getInsets(WindowInsetsCompat.Type.ime()).bottom
-      val bottom = (pages.currentActivity as? BaseActivity)?.insets(value, bars.bottom, ime) ?: bars.bottom
-      view.setPadding(bars.left, bars.top, bars.right, bottom)
+      val page = pages.currentActivity as? BaseActivity
+      if (null == page || !page.fullscreen) {
+        val bars = fullscreen.contentInsets(value)
+        val ime = value.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        val bottom = page?.insets(value, bars.bottom, ime) ?: bars.bottom
+        view.setPadding(bars.left, bars.top, bars.right, bottom)
+      }
       value
     }
-    pages.onActivityChanged = { page, _ ->
+    pages.onActivityChanged = { page, opening ->
+      fullscreen.select(page as? BaseActivity, opening, started)
       val adjustment = if (page is BaseActivity && page.resizeForKeyboard) {
         WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
       } else {
@@ -265,6 +272,8 @@ class LauncherActivity : AppCompatActivity() {
     }
   }
 
+  internal fun hasPreviousRoute(route: String) = pages.routes.run { getOrNull(lastIndex - 1) == route }
+
   internal fun navigate(route: String) {
     (pages.currentActivity as? BaseActivity)?.navigateTo(route)
   }
@@ -302,6 +311,9 @@ class LauncherActivity : AppCompatActivity() {
   override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
     super.onConfigurationChanged(newConfig)
     if (::pages.isInitialized) {
+      if (started) {
+        fullscreen.resume()
+      }
       pages.afterPageMotion {
         if (!isDestroyed) {
           pages.refreshTranslations()
@@ -380,7 +392,15 @@ class LauncherActivity : AppCompatActivity() {
 
   override fun onResume() {
     super.onResume()
+    fullscreen.resume()
     markForeground()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && started) {
+      fullscreen.resume()
+    }
   }
 
   private fun markForeground() {
@@ -405,6 +425,7 @@ class LauncherActivity : AppCompatActivity() {
   override fun onStop() {
     started = false
     pages.stop()
+    fullscreen.restore()
     super.onStop()
   }
 

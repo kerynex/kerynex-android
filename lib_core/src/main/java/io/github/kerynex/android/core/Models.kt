@@ -186,6 +186,13 @@ data class ContactData(
   val signature: String = ""
 )
 
+data class ContactRelationship(
+  val isContact: Boolean,
+  val alias: String?,
+  val blocked: Boolean,
+  val muted: Boolean?
+)
+
 data class PendingRequestData(
   val requestId: Long,
   val fromUserId: Int,

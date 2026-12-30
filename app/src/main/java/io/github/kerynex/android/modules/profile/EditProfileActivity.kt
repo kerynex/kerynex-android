@@ -51,7 +51,7 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
     }
     val compact = 510.dpi >= height
     val edge = if (680.dpi >= height) Gravity.TOP else Gravity.BOTTOM
-    val avatarSize = if (compact) 72 else 108
+    val avatarSize = if (compact) AvatarPanel.SIZE else 108
     val face = FrameLayout(host)
     sharedElement = face
     badge = AvatarEditDrawable(colors.primary, colors.onPrimary)
@@ -68,12 +68,12 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
     val photo = FrameLayout(host)
       .apply {
         if (compact) {
-          this.minimumWidth = 148.dpi
-          this.minimumHeight = 84.dpi
-          setPaddingRelative(0, 0, 48.dpi, 0)
+          this.minimumWidth = (AvatarPanel.SIZE * 2 + 8).dpi
         }
-        addView(face, FrameLayout.LayoutParams(avatarSize.dpi, avatarSize.dpi, Gravity.CENTER))
-        addView(edit, FrameLayout.LayoutParams(AvatarPanel.SIZE.dpi, AvatarPanel.SIZE.dpi, Gravity.END or edge))
+        val avatarGravity = if (compact) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+        val editGravity = Gravity.END or (if (compact) Gravity.CENTER_VERTICAL else edge)
+        addView(face, FrameLayout.LayoutParams(avatarSize.dpi, avatarSize.dpi, avatarGravity))
+        addView(edit, FrameLayout.LayoutParams(AvatarPanel.SIZE.dpi, AvatarPanel.SIZE.dpi, editGravity))
         setOnClickListener { choosePicture() }
         this.contentDescription = getString(R.string.avatar_edit)
       }

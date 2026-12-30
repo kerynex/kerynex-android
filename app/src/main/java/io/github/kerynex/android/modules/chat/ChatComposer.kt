@@ -46,6 +46,7 @@ internal class ChatComposer(
   private val host: LauncherActivity,
   private val presenter: ChatPresenter,
   private val media: MediaViewer,
+  private val stopVoicePlayback: () -> Unit,
   private val permission: (String, (Boolean) -> Unit) -> Unit,
   private val attachMedia: () -> Unit,
   private val sendText: () -> Unit,
@@ -165,7 +166,6 @@ internal class ChatComposer(
   val root: View = host.column()
     .apply {
       this.clipToPadding = false
-      setBackgroundColor(colors.surface)
       val params = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       params.setMargins(12.dpi, 4.dpi, 12.dpi, 8.dpi)
       addView(bar, params)
@@ -173,6 +173,7 @@ internal class ChatComposer(
   private val record = HoldToRecord(send, overlay, camera, host, ::canRecord, ::requestPermission, ::captured)
     .apply {
       this.onStart = {
+        stopVoicePlayback()
         elapsed = 0L
         positionLayers()
       }
@@ -387,11 +388,20 @@ internal class ChatComposer(
     }
   }
 
+  fun prepareVoicePlayback(): Boolean {
+    if (!visible || recording) {
+      return false
+    }
+    releasePlayer()
+    return true
+  }
+
   private fun preview() {
     val item = draft ?: return
     if (busy) {
       return
     }
+    stopVoicePlayback()
     if (item.video) {
       media.show(photo, true) {
         Uri.fromFile(item.file)

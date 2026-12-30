@@ -3,7 +3,6 @@ package io.github.kerynex.android.modules.chat
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.text.Spannable
 import android.text.SpannableString
@@ -14,9 +13,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.view.setPadding
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.request.target.DrawableImageViewTarget
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
@@ -98,6 +94,7 @@ internal class MessageBubbles(
   private val presenter: ChatPresenter,
   private val reactions: ReactionsPresenter,
   private val media: MediaViewer,
+  private val voicePlayback: VoicePlayback,
   private val actions: (ChatMessageItem.Remote) -> Unit,
   private val save: (MessageContent.File) -> Unit,
   private val mini: (Int, String) -> Unit
@@ -131,13 +128,7 @@ internal class MessageBubbles(
 
   fun key(row: ChatTimelineItem.Message, state: ChatUiState): Any {
     val item = row.message
-    val media = when (val content = item.content) {
-      is MessageContent.Image -> state.mediaURLs[content.fileId]
-      is MessageContent.Video -> state.mediaURLs[content.fileId] to state.mediaURLs[content.thumbnailFileId]
-      is MessageContent.Audio -> state.mediaURLs[content.fileId]
-      is MessageContent.Card  -> state.mediaURLs
-      else                    -> null
-    }
+    val media = if (item.content is MessageContent.Card) state.mediaURLs else null
     return listOf(row, item.senderId == state.currentUserId, state.isGroupConversation, state.senderNames[item.senderId],
       state.senderAvatarURLs[item.senderId], media, state.pendingMessageActionId == (item as? ChatMessageItem.Remote)?.data?.messageId)
   }
@@ -180,6 +171,13 @@ internal class MessageBubbles(
     }
     val content = content(item, state)
     bubble.put(content, WRAP_CONTENT, gap = 2)
+    if (content is VoiceMessageView) {
+      // Keep the padding tappable without exposing a second play action to TalkBack.
+      bubble.run {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setOnClickListener { content.callOnClick() }
+      }
+    }
     val tag = bubble.put(row(), gap = 4)
     tag.gravity = Gravity.END or Gravity.CENTER_VERTICAL
     if (item.edited) {
@@ -268,59 +266,26 @@ internal class MessageBubbles(
             put(label(caption(R.string.message_stream_generating), 14, colors.primary))
           }
         }
-      is MessageContent.Image    -> {
-        val source = url(body.fileId)
-        ImageView(host)
-          .apply {
-            this.minimumWidth = 202.dpi
-            this.minimumHeight = (202 * body.height.coerceAtLeast(1) / body.width.coerceAtLeast(1)).dpi.coerceIn(90.dpi, 290.dpi)
-            this.maxHeight = 290.dpi
-            this.adjustViewBounds = true
-            this.contentDescription = getString(R.string.conversations_preview_image)
-            this.tag = item.stableId
-            if (null != source) {
-              Glide.with(this)
-                .load(source)
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
-                .disallowHardwareConfig()
-                .fitCenter()
-                .into(object : DrawableImageViewTarget(this) {
-                  override fun onLoadFailed(errorDrawable: Drawable?) {
-                    super.onLoadFailed(errorDrawable)
-                    presenter.resolveMediaURL(body.fileId)
-                  }
-                })
-                .clearOnDetach()
-            }
-            setOnClickListener { media.show(it, false) { presenter.localMedia(body.fileId) } }
-          }
-      }
-      is MessageContent.Audio    -> column()
+      is MessageContent.Image    -> MessageThumbnail(host)
         .apply {
-          put(action(getString(R.string.media_duration, getString(R.string.voice_message), body.durationMs / 1000)) {
-            media.show(null, true) { presenter.localMedia(body.fileId) }
-          })
-          body.transcript?.let { put(label(it, 14)) }
+          this.tag = item.stableId
+          this.contentDescription = getString(R.string.conversations_preview_image)
+          photo(body.width, body.height)
+          load(scope, presenter, body.fileId)
+          setOnClickListener { media.show(it, false) { presenter.localMedia(body.fileId) } }
         }
+      is MessageContent.Audio    -> VoiceMessageView(host)
+        .also { voicePlayback.bind(it, body) }
       is MessageContent.Video    -> column()
         .apply {
-          val poster = put(ImageView(host)
+          val poster = put(MessageThumbnail(host)
             .apply {
               this.tag = item.stableId
               this.scaleType = ImageView.ScaleType.CENTER_CROP
               this.contentDescription = getString(R.string.conversations_preview_video)
               this.background = box(colors.surfaceVariant)
               if (body.thumbnailFileId.isNotBlank()) {
-                url(body.thumbnailFileId)
-                  ?.let { thumbnail ->
-                    Glide.with(this)
-                      .load(thumbnail)
-                      .diskCacheStrategy(DiskCacheStrategy.NONE)
-                      .disallowHardwareConfig()
-                      .centerCrop()
-                      .into(this)
-                      .clearOnDetach()
-                  }
+                load(scope, presenter, body.thumbnailFileId)
               } else {
                 this.scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(symbol(Glyph.PLAY))

@@ -2,6 +2,8 @@ package io.github.kerynex.android.core.managers
 
 import io.github.kerynex.android.client.ContactApi
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.core.PendingRequestData
 import io.github.kerynex.android.local.LocalDataStore
 import kotlinx.coroutines.flow.Flow
@@ -11,9 +13,19 @@ import javax.inject.Singleton
 @Singleton
 class ContactManager @Inject constructor(
   private val contactApi: ContactApi,
-  private val localDataStore: LocalDataStore
+  private val localDataStore: LocalDataStore,
+  private val storage: SecureStorage
 ) {
   fun observeContacts(): Flow<List<ContactData>> = localDataStore.observeContacts()
+
+  fun observeRelationship(userId: Int, conversationId: Long) = localDataStore.observeRelationship(userId, conversationId)
+
+  private fun commit(session: NotificationSession, action: () -> Unit) {
+    synchronized(storage) {
+      check(session.matches(storage))
+      action()
+    }
+  }
 
   fun observePendingRequests(): Flow<List<PendingRequestData>> =
     localDataStore.observePendingRequests()
@@ -31,9 +43,9 @@ class ContactManager @Inject constructor(
       .also { localDataStore.upsertContacts(it) }
   }
 
-  suspend fun deleteContact(userId: Int) {
-    contactApi.deleteContact(userId)
-    localDataStore.deleteContact(userId)
+  suspend fun deleteContact(userId: Int, session: NotificationSession = checkNotNull(NotificationSession.current(storage))) {
+    contactApi.deleteContact(userId, session)
+    commit(session) { localDataStore.deleteContact(userId) }
   }
 
   suspend fun addContact(targetUserId: Int) {
@@ -74,14 +86,25 @@ class ContactManager @Inject constructor(
       .also { localDataStore.upsertPendingRequests(it) }
   }
 
-  suspend fun blockUser(userId: Int) {
-    contactApi.blockUser(userId)
-    localDataStore.setBlockedUser(userId, true)
+  suspend fun blockUser(userId: Int, session: NotificationSession = checkNotNull(NotificationSession.current(storage))) {
+    contactApi.blockUser(userId, session)
+    commit(session) { localDataStore.setBlockedUser(userId, true) }
   }
 
-  suspend fun unblockUser(userId: Int) {
-    contactApi.unblockUser(userId)
-    localDataStore.setBlockedUser(userId, false)
+  suspend fun unblockUser(userId: Int, session: NotificationSession = checkNotNull(NotificationSession.current(storage))) {
+    contactApi.unblockUser(userId, session)
+    commit(session) { localDataStore.setBlockedUser(userId, false) }
+  }
+
+  suspend fun refreshBlockedUsers(session: NotificationSession) {
+    val before = localDataStore.listBlockedUsers()
+    val current = contactApi.listBlockedUsers(session)
+    commit(session) {
+      // A sync event arriving during the request is newer than the fetched snapshot.
+      if (before == localDataStore.listBlockedUsers() && before.toSet() != current.toSet()) {
+        localDataStore.replaceBlockedUsers(current)
+      }
+    }
   }
 
   suspend fun getBlockedUsers(): List<Int> {

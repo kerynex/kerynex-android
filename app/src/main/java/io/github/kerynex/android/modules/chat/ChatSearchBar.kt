@@ -45,11 +45,11 @@ internal class ChatSearchBar(
         }
       }
     }
-  private val layer = context.row()
+  private val layer = context.navigationRow()
     .apply {
       this.visibility = View.INVISIBLE
       this.isClickable = true
-      put(context.iconButton(Glyph.BACK, R.string.chat_close_search, close))
+      putBack(R.string.chat_close_search, close)
       grow(query)
       put(context.iconButton(Glyph.CLOSE, R.string.chat_clear_search) {
         query.text.clear()

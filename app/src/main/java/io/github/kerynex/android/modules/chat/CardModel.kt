@@ -23,7 +23,7 @@ internal class CardModel(val source: String) {
     context: Context,
     fallback: String,
     resolve: (String) -> String?,
-    play: (String) -> Unit,
+    play: (String, Boolean) -> Unit,
     mini: (Int, String) -> Unit,
     submit: (String, String) -> Unit
   ): View {
@@ -42,7 +42,7 @@ private class CardRenderer(
   private val card: JSONObject,
   private val state: CardRenderState,
   private val resolve: (String) -> String?,
-  private val play: (String) -> Unit,
+  private val play: (String, Boolean) -> Unit,
   private val mini: (Int, String) -> Unit,
   private val submit: (String, String) -> Unit
 ) {
@@ -122,11 +122,12 @@ private class CardRenderer(
           loadCached(link(item.optString("url")))
         }
       "Media"                            -> action(getString(R.string.card_media_action, item.optString("altText"))) {
-        item.optJSONArray("sources")
-          ?.optJSONObject(0)
-          ?.optString("url")
-          ?.let(::link)
-          ?.let(play)
+        val source = item.optJSONArray("sources")
+          ?.optJSONObject(0) ?: return@action
+        val url = link(source.optString("url")) ?: return@action
+        val audio = source.optString("mimeType")
+          .startsWith("audio/", ignoreCase = true)
+        play(url, !audio)
       }
       "ImageSet"                         -> column()
         .apply { children(this, item.optJSONArray("images")) }

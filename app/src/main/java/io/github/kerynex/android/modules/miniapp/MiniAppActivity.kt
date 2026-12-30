@@ -69,7 +69,8 @@ class MiniAppActivity : AppCompatActivity() {
     }
     val name = intent.getStringExtra(EXTRA_AGENT_NAME)
       .orEmpty()
-    val back = iconButton(Glyph.BACK, R.string.back) { bridge?.dispatchEvent("back_button_pressed") }
+    val heading = navigationRow()
+    val back = heading.putBack { bridge?.dispatchEvent("back_button_pressed") }
     val button = action("", true) { bridge?.dispatchEvent("main_button_pressed") }
     val loading = label(caption(R.string.loading))
       .center()
@@ -79,9 +80,8 @@ class MiniAppActivity : AppCompatActivity() {
     val activity = this
     content(column()
       .apply {
-        put(row()
+        put(heading
           .apply {
-            put(back)
             grow(label(name, 18, bold = true)
               .single()
               .apply { pad(16, 8) })

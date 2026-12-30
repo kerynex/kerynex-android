@@ -42,17 +42,11 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     }
   }
 
-  protected fun open(
-    route: String,
-    clicked: View? = null,
-    originReady: (() -> Boolean)? = null,
-    origin: (() -> View?)? = null
-  ) {
+  protected fun open(route: String, origin: (() -> View?)? = null) {
     host.page(route)
       ?.let {
         it.origin = origin
-        it.originReady = originReady
-        presentActivity(it, clicked)
+        presentActivity(it)
       }
   }
 
@@ -106,6 +100,7 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
 
   open fun interceptBack() = false
   open val resizeForKeyboard: Boolean get() = false
+  open val fullscreen: Boolean get() = false
 
   open fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int =
     if (resizeForKeyboard) maxOf(bars, keyboard) else bars

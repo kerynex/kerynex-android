@@ -18,9 +18,10 @@ class MessageBubbleScreenshotTest {
       val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
       val presenter = host.providers.chat.create("920001000009")
       val reactions = host.providers.reactions.get()
-      val media = MediaViewer(host)
+      val media = MediaViewer {}
       try {
-        val renderer = MessageBubbles(host, scope, presenter, reactions, media, {}, {}, { _, _ -> })
+        val voice = VoicePlayback(scope, presenter::localMedia) { true }
+        val renderer = MessageBubbles(host, scope, presenter, reactions, media, voice, {}, {}, { _, _ -> })
         val message = MessageData("920001000009", 42, 7, MessageContent.Text(SampleText), null, null, 1700000000000, false, false)
         val row = ChatTimelineItem.Message(ChatMessageItem.Remote(message), true)
         val view = renderer.create(row, ChatUiState(currentUserId = 1))
@@ -41,7 +42,6 @@ class MessageBubbleScreenshotTest {
         scope.cancel()
         presenter.close()
         reactions.close()
-        media.close()
       }
     }
   }

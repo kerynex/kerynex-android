@@ -231,13 +231,38 @@ internal fun Context.entry(
     }
   }
 
-internal fun Context.top(title: CharSequence, back: (() -> Unit)? = null, vararg actions: View) = row()
+internal const val TOP_BAR_HEIGHT = 58
+
+internal fun Context.navigationRow() = row()
   .apply {
-    this.minimumHeight = 58.dpi
+    this.minimumHeight = TOP_BAR_HEIGHT.dpi
+    setPaddingRelative(0, 0, 8.dpi, 0)
+  }
+
+internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -> Unit): ImageButton {
+  val arrow = context.iconButton(Glyph.BACK, description, action)
+    .apply {
+      this.scaleType = ImageView.ScaleType.CENTER
+      pad(0, 0)
+    }
+  val touch = 48.dpi
+  // Align the drawable itself. Taller actions must not move the back arrow.
+  addView(arrow, LinearLayout.LayoutParams(touch, touch)
+    .apply {
+      this.gravity = Gravity.TOP
+      this.marginStart = 24.dpi - (touch - arrow.drawable.intrinsicWidth) / 2
+      this.topMargin = (TOP_BAR_HEIGHT.dpi - touch) / 2
+    })
+  return arrow
+}
+
+internal fun Context.top(title: CharSequence, back: (() -> Unit)? = null, vararg actions: View) = navigationRow()
+  .apply {
     setBackgroundColor(colors.surface)
-    pad(8, 4)
-    if (null != back) {
-      put(iconButton(Glyph.BACK, R.string.back, back))
+    if (null == back) {
+      pad(8, 4)
+    } else {
+      putBack(action = back)
     }
     grow(label(title, if (null == back) 24 else 20, colors.onSurface, true)
       .single()
