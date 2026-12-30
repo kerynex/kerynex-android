@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Cancel stale checks without interrupting a tag publication.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
+
 jobs:
   check:
     timeout-minutes: 45
@@ -18,6 +23,14 @@ jobs:
         shell: bash
         working-directory: kerynex-android
     steps:
+      - name: Validate stable release tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        working-directory: .
+        run: |
+          part='(0|[1-9][0-9]*)'
+          [[ "$GITHUB_REF_NAME" =~ ^v${part}\.${part}\.${part}$ && "$GITHUB_REF_NAME" != v0.0.0 ]] ||
+            { echo "::error::Expected a stable vMAJOR.MINOR.PATCH tag"; exit 1; }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -28,6 +41,9 @@ jobs:
           path: kerynex-proto
           repository: kerynex/kerynex-proto
           ref: v0.1.0
+      - name: Set Android version from tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: echo "KERYNEX_RELEASE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - uses: bufbuild/buf-setup-action@v1
         with:
           version: '1.76.0'
@@ -52,3 +68,127 @@ jobs:
           path: |
             kerynex-android/app/build/outputs/apk/release/*.apk
             kerynex-android/app/build/outputs/bundle/release/*.aab
+
+  sign:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign and verify the release APK
+        env:
+          STORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${STORE_BASE64:?Missing Android keystore}" "${SIGNER_SHA256:?Missing signer fingerprint}"
+          store="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$STORE_BASE64" | base64 --decode > "$store"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir signed
+          apk="signed/kerynex-android-${GITHUB_REF_NAME#v}.apk"
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned/apk/release/*.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/certs"
+          actual=$(awk '/^Signer #1 certificate SHA-256 digest:/ { print $NF }' "$RUNNER_TEMP/certs")
+          test "$actual" = "$(printf '%s' "$SIGNER_SHA256" | tr A-F a-f)"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          if-no-files-found: error
+          retention-days: 7
+          name: android-signed
+          path: signed/*.apk
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: publish-stable
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check release order and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          test "$ref" = "$GITHUB_SHA"
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.prerelease == false) | .tag_name' > versions
+          python3 - <<'PYTHON'
+          import os, re
+          def version(tag):
+              return tuple(map(int, tag[1:].split(".")))
+          tag = os.environ["TAG"]
+          for old in open("versions").read().splitlines():
+              if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", old) and version(old) >= version(tag):
+                  raise SystemExit(f"Release {old} already exists or is newer")
+          PYTHON
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-signed
+          path: assets
+          merge-multiple: true
+      - name: Check release files
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import datetime, hashlib, json, os, pathlib
+          tag = os.environ["TAG"]
+          name = "kerynex-android-" + tag[1:] + ".apk"
+          path = pathlib.Path(name)
+          asset = dict(platform="android", arch="universal", available=True,
+                       download_url=f"https://github.com/{os.environ['GH_REPO']}/releases/download/{tag}/{name}",
+                       checksum_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), size_bytes=path.stat().st_size)
+          manifest = dict(version=tag[1:], release_date=datetime.date.today().isoformat(), assets=[asset])
+          pathlib.Path("android.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PYTHON
+          sha256sum *.apk android.json > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: assets/*
+          create-storage-record: false
+      - name: Publish verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --draft --generate-notes --title "Kerynex Android $TAG" \
+            --notes '已使用 Kerynex Android 专用密钥签名。Signed universal APK for Android 8.0 and later. Check SHA256SUMS and GitHub build provenance.'
+          gh release upload "$TAG" assets/*
+          gh release view "$TAG" --json assets > uploaded.json
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          local = {}
+          for file in pathlib.Path("assets").iterdir():
+              with file.open("rb") as stream:
+                  digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+              local[file.name] = (file.stat().st_size, digest)
+          uploaded = json.load(open("uploaded.json"))["assets"]
+          remote = {a["name"]: (a["size"], a["digest"]) for a in uploaded if a["state"] == "uploaded"}
+          if not local or len(local) != len(uploaded) or local != remote:
+              raise SystemExit("Incomplete draft release")
+          PYTHON
+          gh release edit "$TAG" --draft=false --latest --verify-tag

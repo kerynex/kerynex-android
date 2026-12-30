@@ -95,6 +95,16 @@ python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/
 | [`app/src/androidTest/`](app/src/androidTest/) | Android 设备测试 |
 | [`gradle/libs.versions.toml`](gradle/libs.versions.toml) | 依赖版本 |
 
+## 版本发布
+
+维护者推送新的稳定标签 `vMAJOR.MINOR.PATCH` 后，[工作流](.github/workflows/verify.yml)会在检查通过后创建 [GitHub Release](https://github.com/kerynex/kerynex-android/releases)。只公开验签通过的通用 APK 和 `android.json`。维护者须先配置 GitHub Actions 密钥 `ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 以及变量 `ANDROID_SIGNER_SHA256`（签名证书的 SHA-256 十六进制值，不含冒号）。请离线备份密钥库，后续版本沿用同一证书。版本号按主版本 × 1,000,000 + 次版本 × 1,000 + 补丁号生成 versionCode，次版本和补丁号均小于 1,000。
+
+下载后可对照 `SHA256SUMS` 检查文件，或用下面的命令验证构建来源。
+
+```sh
+gh attestation verify ./FILE --repo kerynex/kerynex-android
+```
+
 ## 参与项目
 
 [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全报告](SECURITY.md)

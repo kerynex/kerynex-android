@@ -95,6 +95,16 @@ Search by library name or Maven coordinate under **Settings → About → Third-
 | [`app/src/androidTest/`](app/src/androidTest/) | Android instrumentation tests |
 | [`gradle/libs.versions.toml`](gradle/libs.versions.toml) | Dependency versions |
 
+## Releases
+
+Push a new stable `vMAJOR.MINOR.PATCH` tag to publish a [GitHub Release](https://github.com/kerynex/kerynex-android/releases) after the [workflow](.github/workflows/verify.yml) passes. Only the verified universal APK and `android.json` are public. Configure GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` and variable `ANDROID_SIGNER_SHA256` (hex certificate digest without colons). Keep an offline backup and reuse the same signing certificate for upgrades. The version code is major × 1,000,000 + minor × 1,000 + patch. Minor and patch must each be below 1,000.
+
+Check the downloaded file against `SHA256SUMS` or verify its build provenance with the GitHub CLI.
+
+```sh
+gh attestation verify ./FILE --repo kerynex/kerynex-android
+```
+
 ## Community
 
 Project policies and issue forms are in Simplified Chinese.

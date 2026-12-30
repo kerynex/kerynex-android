@@ -49,8 +49,15 @@ android {
         applicationId = "io.github.kerynex.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        val releaseVersion = providers.environmentVariable("KERYNEX_RELEASE_VERSION").orElse("0.1.0").get()
+        val parts = releaseVersion.split(".").map { it.toInt() }
+        require(parts.size == 3 && parts[0] in 0..2099 && parts.drop(1).all { it in 0..999 }) {
+            "Use a numeric release version with minor and patch below 1000"
+        }
+        val releaseCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+        require(releaseCode > 0)
+        versionCode = releaseCode
+        versionName = releaseVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
