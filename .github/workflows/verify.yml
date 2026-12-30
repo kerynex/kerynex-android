@@ -31,14 +31,14 @@ jobs:
       - uses: bufbuild/buf-setup-action@v1
         with:
           version: '1.76.0'
+          github_token: ${{ github.token }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: Build release and device tests, run lint and JVM tests
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease :app:bundleRelease
       - name: Check optimized protocol classes
         run: |
