@@ -140,6 +140,15 @@ class LoginPresenter @Inject constructor(
 
   fun requestCode(identityValue: String) = sendCode(identityValue, false)
 
+  fun beginReset() {
+    val state = _uiState.value
+    if (!state.emailEnabled || state.isLoading || LoginStep.INPUT_IDENTITY != state.step) {
+      return
+    }
+    // A phone number cannot be used as the password recovery destination.
+    _uiState.value = state.copy(useEmail = true, resetting = true, resetEmail = "", error = null)
+  }
+
   fun requestReset(email: String) = sendCode(email, true)
 
   private fun sendCode(identity: String, resetting: Boolean) {

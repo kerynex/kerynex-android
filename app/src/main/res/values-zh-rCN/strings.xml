@@ -285,12 +285,19 @@
     <string name="error_unknown">未知错误</string>
     <string name="loading">加载中…</string>
 
+    <!-- First launch -->
+    <string name="intro_quiet">安静</string>
+    <string name="intro_quiet_body">把热闹的会话设为静音，想看时再看。</string>
+    <string name="intro_reliable">可靠</string>
+    <string name="intro_reliable_body">重新连接后，Kerynex 会同步你错过的消息。</string>
+    <string name="intro_connected">连接</string>
+    <string name="intro_connected_body">和好友私聊，或建个群让大家一起聊。</string>
+    <string name="intro_agents">智能体</string>
+    <string name="intro_agents_body">向智能体提问，和它一起探索新想法。</string>
+    <string name="intro_start">开始体验</string>
+
     <!-- Login -->
     <string name="login_title">登录</string>
-    <string name="login_welcome_title">欢迎来到 Kerynex</string>
-    <string name="login_subtitle">安静、可靠地连接用户、群组与智能体。</string>
-    <string name="login_form_title">登录或创建账号</string>
-    <string name="login_form_desc">选择一种方式继续使用 Kerynex。</string>
     <string name="login_phone_login">手机号</string>
     <string name="login_email_login">邮箱</string>
     <string name="login_phone_desc">使用手机号接收验证码。</string>
@@ -307,9 +314,8 @@
     <string name="login_clear_input">清空输入</string>
     <string name="login_select_country_code">选择国家或地区区号</string>
     <string name="login_with_password">使用密码登录</string>
-    <string name="login_use_password">改用密码登录</string>
-    <string name="login_use_code">改用验证码登录</string>
-    <string name="login_or_code">或使用验证码</string>
+    <string name="login_use_password">密码登录</string>
+    <string name="login_use_code">验证码登录</string>
     <string name="login_loading_config">正在加载登录配置</string>
     <string name="login_try_later">操作过于频繁，请稍后重试。</string>
     <string name="login_limit_today">今日验证码次数已达上限，请明天再试。</string>
@@ -335,8 +341,6 @@
     <string name="login_resend">重新发送 (%d)</string>
     <string name="login_resend_seconds">%d 秒后可重新发送</string>
     <string name="login_resend_now">重新发送</string>
-    <string name="login_auto_create">需要时会自动创建新的 Kerynex 账号。</string>
-    <string name="login_trust_footer">登录凭据会在本机加密保存</string>
     <string name="login_server_address">服务器地址</string>
     <string name="login_server_sheet_desc">这个隐藏设置会覆盖当前设备的打包默认地址。</string>
     <string name="login_api_base_url">API 基础地址</string>
@@ -418,9 +422,8 @@
     <string name="qr_start">开始扫码</string>
     <string name="qr_unavailable">暂时无法使用相机，请检查相机权限后重试。</string>
     <string name="service_privacy">仅使用获授权的账号。请勿骚扰他人或发送敏感资料。服务器处理账号、设备、登录信息、联系人和消息，客户端会在本机缓存聊天记录。消息未使用端到端加密，服务器可读取。使用共享设备后请退出登录。</string>
-    <string name="password_login_desc">请输入账号邮箱和密码。</string>
     <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。</string>
-    <string name="login_forgot">忘记密码？发送验证码</string>
+    <string name="login_forgot">忘记密码</string>
     <string name="login_recover">找回密码</string>
     <string name="login_reset_new">新密码</string>
     <string name="login_reset_again">确认新密码</string>

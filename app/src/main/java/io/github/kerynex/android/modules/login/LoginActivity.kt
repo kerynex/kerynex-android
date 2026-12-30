@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -39,7 +40,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
   override fun onCreateView(): View = with(host) {
     val content = column()
       .apply {
-        this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        this.gravity = Gravity.CENTER
         this.clipToPadding = false
         pad(22, 24)
         put(ImageView(host)
@@ -61,10 +62,6 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             }
             pad(10, 10)
           }, 82.dpi, 82.dpi)
-        put(label(caption(R.string.login_welcome_title), 28, bold = true)
-          .center(), gap = 18)
-        put(label(caption(R.string.login_subtitle), 14, colors.onSurfaceVariant)
-          .center(), gap = 8)
         val width = minOf(430.dpi, resources.displayMetrics.widthPixels - 44.dpi)
         panel = put(column()
           .apply {
@@ -72,8 +69,6 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             this.elevation = 4.dpf
             pad(20, 20)
           }, width, gap = 26)
-        put(label(caption(R.string.login_trust_footer), 12, colors.onSurfaceVariant)
-          .center(), gap = 18)
         put(action(caption(R.string.service_notice)) {
           show(
             AlertDialog.Builder(host)
@@ -94,12 +89,10 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
         watch(client.get().features) {
           val available = it?.verification ?: false
           if (verification != available) {
-            verification = available
-            last = null
-            render(presenter.uiState.value)
+            render(presenter.uiState.value, available)
           }
         }
-        watch(presenter.uiState, ::render)
+        watch(presenter.uiState) { render(it) }
       }
     }
     scroll(content)
@@ -108,7 +101,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       }
   }
 
-  internal fun render(state: LoginUiState): Unit = with(host) {
+  internal fun render(state: LoginUiState, canVerify: Boolean = verification): Unit = with(host) {
     if (state.isLoggedIn) {
       panel.post {
         if (lifetime.isActive) {
@@ -152,7 +145,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
     }
     state.serverConfigError?.let { notice(getString(it)) }
     val shape = state.copy(codeFailures = 0, isLoading = false, error = null, countdown = 0, showServerConfig = false, serverConfigError = null)
-    if (last != shape) {
+    if (last != shape || verification != canVerify) {
+      verification = canVerify
       last = shape
       panel.removeAllViews()
       update = {}
@@ -177,24 +171,19 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
   private fun form(state: LoginUiState): Unit = with(host) {
     val identity = LoginStep.INPUT_IDENTITY == state.step
     val code = LoginStep.INPUT_CODE == state.step
-    val title = when {
-      identity -> R.string.login_form_title
-      code     -> R.string.login_code_title
-      else     -> R.string.login_reset_new
-    }
-    panel.put(label(getString(title), 22, bold = true))
-    val description = when {
-      code          -> getString(R.string.login_code_sent_to, state.codeDestination)
-      !identity     -> getString(R.string.login_reset_policy)
-      !verification -> getString(R.string.password_login_desc)
-      else          -> getString(R.string.login_form_desc)
-    }
-    panel.put(label(description, 14, colors.onSurfaceVariant), gap = 8)
-    if (identity && state.resetEmail.isNotBlank()) {
+    val recovering = identity && state.resetting && state.useEmail && verification
+    if (!identity) {
+      val title = if (code) R.string.login_code_title else R.string.login_reset_new
+      val description = if (code) getString(R.string.login_code_sent_to, state.codeDestination) else caption(R.string.login_reset_policy)
+      panel.put(label(caption(title), 22, bold = true))
+      panel.put(label(description, 14, colors.onSurfaceVariant), gap = 8)
+    } else if (recovering) {
+      panel.put(label(caption(R.string.login_recover), 22, bold = true))
+    } else if (state.resetEmail.isNotBlank()) {
       email = state.resetEmail
-      panel.put(label(caption(R.string.login_reset_done), 14, colors.primary), gap = 8)
+      panel.put(label(caption(R.string.login_reset_done), 14, colors.primary))
     }
-    val controls = panel.put(row(), gap = 16)
+    val controls = panel.put(row(), gap = if (0 == panel.childCount) 0 else 16)
     if (identity && !state.useEmail) {
       controls.put(action(country) {
         choose(R.string.login_select_country_code, listOf("+86", "+1", "+44", "+81", "+82", "+65", "+61")
@@ -245,19 +234,31 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
         when {
           code        -> presenter.verifyCode(input.text.toString())
           !identity   -> presenter.confirmReset(input.text.toString())
+          recovering  -> presenter.requestReset(address())
           usePassword -> presenter.loginWithPassword(address(), password.text.toString())
           else        -> presenter.requestCode(address())
         }
       }, gap = 14)
       val resend = section.put(action("", click = presenter::resendCode))
       resend.isVisible = code
-      val forgot = section.put(action(caption(R.string.login_forgot)) { presenter.requestReset(address()) })
-      forgot.isVisible = identity && state.useEmail && verification && usePassword
-      if (identity) {
+      var forgot: TextView? = null
+      if (identity && !recovering) {
         if (verification) {
-          section.put(action(getString(if (usePassword) R.string.login_use_code else R.string.login_use_password)) {
+          val methods = section.put(row(), gap = 4)
+          if (usePassword && state.emailEnabled) {
+            forgot = methods.grow(loginLink(R.string.login_forgot, Gravity.START) {
+              if (state.useEmail && valid()) {
+                presenter.requestReset(address())
+              } else {
+                presenter.beginReset()
+              }
+            })
+            methods.put(Space(host), width = 8.dpi)
+          }
+          val method = if (usePassword) R.string.login_use_code else R.string.login_use_password
+          methods.grow(loginLink(method, Gravity.END) {
             if (presenter.uiState.value.isLoading) {
-              return@action
+              return@loginLink
             }
             passwordMode = !usePassword
             if (password.hasFocus()) {
@@ -265,13 +266,9 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             }
             showOptions(passwordMode)
           })
-          if (!usePassword) {
-            section.put(label(caption(R.string.login_auto_create), 14, colors.onSurfaceVariant)
-              .center())
-          }
         }
         if (state.phoneEnabled && state.emailEnabled) {
-          section.put(action(getString(if (state.useEmail) R.string.login_use_phone else R.string.login_use_email), click = presenter::toggleLoginMethod))
+          section.put(action(caption(if (state.useEmail) R.string.login_use_phone else R.string.login_use_email), click = presenter::toggleLoginMethod))
         }
       } else {
         section.put(action(caption(R.string.back)) { interceptBack() })
@@ -301,7 +298,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           usePassword       -> R.string.login_with_password
           else              -> R.string.login_send_code
         })
-        forgot.isEnabled = valid() && !current.isLoading
+        forgot?.isEnabled = !current.isLoading
         resend.isEnabled = !current.isLoading && 0 == current.countdown
         resend.text = if (0 < current.countdown) getString(R.string.login_resend_seconds, current.countdown) else getString(R.string.login_resend_now)
       }
@@ -316,7 +313,18 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       update(presenter.uiState.value)
       options.replace(section, usePassword)
     }
-    showOptions(passwordMode || !verification)
+    showOptions(!recovering && (passwordMode || !verification))
+  }
+
+  private fun loginLink(title: Int, edge: Int, click: () -> Unit) = with(host) {
+    action(caption(title), click = click)
+      .apply {
+        this.gravity = edge or Gravity.CENTER_VERTICAL
+        this.minHeight = 48.dpi
+        this.maxLines = 1
+        pad(0, 0)
+        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 2, TypedValue.COMPLEX_UNIT_SP)
+      }
   }
 
   private fun passwordRow(editor: EditText): FrameLayout = with(host) {
@@ -354,7 +362,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
 
   override fun interceptBack(): Boolean {
     val state = login?.uiState?.value ?: return false
-    if (LoginStep.INPUT_IDENTITY == state.step) {
+    if (LoginStep.INPUT_IDENTITY == state.step && !state.resetting) {
       return false
     }
     if (!state.isLoading) {

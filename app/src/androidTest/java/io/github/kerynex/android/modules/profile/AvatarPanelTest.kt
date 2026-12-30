@@ -71,6 +71,11 @@ class AvatarPanelTest {
     onActivity {
       assertFalse(panel.ready)
       assertEquals(0f, drawable.morph, 0f)
+      panel.show()
+      panel.dismiss(immediate = true)
+      assertFalse(panel.showing)
+      assertEquals(1f, drawable.iconScale, 0f)
+      assertSame(drawable, pencil.drawable)
       panel.destroy()
     }
   }

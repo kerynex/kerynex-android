@@ -31,6 +31,7 @@ import io.github.kerynex.android.ktv.widget.ActivityLayout
 import io.github.kerynex.android.modules.chat.ChatActivity
 import io.github.kerynex.android.modules.friends.FriendRequestsActivity
 import io.github.kerynex.android.modules.groups.*
+import io.github.kerynex.android.modules.intro.IntroActivity
 import io.github.kerynex.android.modules.login.LoginActivity
 import io.github.kerynex.android.modules.main.HomeActivity
 import io.github.kerynex.android.modules.miniapp.MiniAppActivity
@@ -53,6 +54,7 @@ class LauncherActivity : AppCompatActivity() {
   @Inject lateinit var users: Provider<UserManager>
   @Inject lateinit var client: Provider<KerynexCore>
   @Inject lateinit var storage: SecureStorage
+  @Inject lateinit var preferences: AppPreferences
   @Inject lateinit var notifications: Provider<NotificationHelper>
   @Inject lateinit var events: Provider<AppEventBus>
 
@@ -207,16 +209,53 @@ class LauncherActivity : AppCompatActivity() {
     lifecycleScope.launch {
       val signedIn = withContext(Dispatchers.IO) { storage.hasTokens() && 0 < storage.getUserId() }
       val previous = savedInstanceState?.takeIf { signedIn && storage.notificationSession() == it.getString("session") }
-      authenticate(signedIn, previous?.getStringArrayList("stack")
-        ?.drop(1)
-        .orEmpty())
+      if (!signedIn && !preferences.currentSettings().introCompleted) {
+        pages.bind(IntroActivity(savedInstanceState?.getInt("intro_page") ?: 0), emptyList())
+        if (started) {
+          pages.start()
+        }
+      } else {
+        authenticate(signedIn, previous?.getStringArrayList("stack")
+          ?.drop(1)
+          .orEmpty())
+      }
       pages.doOnPreDraw {
         pages.post {
           if (!isDestroyed) {
             (application as KerynexApp).contentDrawn()
+            if (signedIn) {
+              // Existing installations must not see the tour after a later sign-out.
+              lifecycleScope.launch {
+                if (!preferences.currentSettings().introCompleted) {
+                  rememberIntro()
+                }
+              }
+            }
             observeEvents()
           }
         }
+      }
+    }
+  }
+
+  private suspend fun rememberIntro() {
+    try {
+      preferences.completeIntro()
+    } catch (x: Throwable) {
+      currentCoroutineContext().ensureActive()
+      if (x !is java.io.IOException) {
+        throw x
+      }
+      // A failed preference write must not prevent sign-in.
+      android.util.Log.w("LauncherActivity", "Could not save intro completion", x)
+    }
+  }
+
+  internal fun finishIntro(page: IntroActivity) {
+    lifecycleScope.launch {
+      rememberIntro()
+      if (pages.currentActivity === page) {
+        authenticate(false)
       }
     }
   }
@@ -324,6 +363,7 @@ class LauncherActivity : AppCompatActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    (pages.currentActivity as? IntroActivity)?.let { outState.putInt("intro_page", it.selectedPage) }
     outState.putString("session", session)
     outState.putStringArrayList("stack", ArrayList(pages.routes))
   }

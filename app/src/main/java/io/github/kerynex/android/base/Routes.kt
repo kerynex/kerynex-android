@@ -1,6 +1,7 @@
 package io.github.kerynex.android.base
 
 object Routes {
+  const val INTRO = "intro"
   const val LOGIN = "login"
   const val MAIN = "main"
   const val CHAT = "chat/{conversationId}?messageId={messageId}"

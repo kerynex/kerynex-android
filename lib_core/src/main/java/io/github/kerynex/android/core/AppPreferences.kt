@@ -22,7 +22,8 @@ data class AppSettings(
   val notificationSound: Boolean = true,
   val notificationPreview: Boolean = true,
   val notificationFriends: Boolean = true,
-  val notificationReactions: Boolean = false
+  val notificationReactions: Boolean = false,
+  val introCompleted: Boolean = false
 )
 
 @Singleton
@@ -31,6 +32,7 @@ class AppPreferences @Inject constructor(
 ) {
   private companion object {
     val LocaleTag = stringPreferencesKey("app_locale")
+    val IntroCompleted = booleanPreferencesKey("intro_completed")
     val NotificationAlerts = booleanPreferencesKey("notification_alerts")
     val NotificationSound = booleanPreferencesKey("notification_sound")
     val NotificationPreview = booleanPreferencesKey("notification_preview")
@@ -50,7 +52,8 @@ class AppPreferences @Inject constructor(
         notificationSound = preferences[NotificationSound] ?: true,
         notificationPreview = preferences[NotificationPreview] ?: true,
         notificationFriends = preferences[NotificationFriends] ?: true,
-        notificationReactions = preferences[NotificationReactions] ?: false
+        notificationReactions = preferences[NotificationReactions] ?: false,
+        introCompleted = preferences[IntroCompleted] ?: false
       )
     }
 
@@ -67,6 +70,10 @@ class AppPreferences @Inject constructor(
   }
 
   suspend fun currentSettings(): AppSettings = settings.first()
+
+  suspend fun completeIntro() {
+    context.appPreferencesDataStore.edit { it[IntroCompleted] = true }
+  }
 
   suspend fun setNotificationPreview(enabled: Boolean) { context.appPreferencesDataStore.edit { it[NotificationPreview] = enabled } }
   suspend fun setNotificationFriends(enabled: Boolean) { context.appPreferencesDataStore.edit { it[NotificationFriends] = enabled } }

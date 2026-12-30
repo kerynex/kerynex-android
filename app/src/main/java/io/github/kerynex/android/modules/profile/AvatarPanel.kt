@@ -87,8 +87,10 @@ internal class AvatarPanel(
   private var fraction = 0f
   private var closing = false
   private val originalAccessibility = content.importantForAccessibility
+  private var bounce: MotionClock.Track? = null
   private val motion = MotionClock.Track(340L, { tick ->
     fraction = MotionClock.ease.getInterpolation(tick)
+    badge.morph = tick
     render()
   }, ::settle)
   val showing get() = View.VISIBLE == root.visibility
@@ -114,7 +116,23 @@ internal class AvatarPanel(
     shutter.isEnabled = false
     root.visibility = View.VISIBLE
     album.start()
-    motion.play()
+    play(true)
+  }
+
+  private fun play(open: Boolean) {
+    // The same drawable can change hosts while its last rebound is still running.
+    bounce?.cancel()
+    if (!open && 0f == badge.morph) {
+      badge.iconScale = 1f
+      motion.play(false)
+      return
+    }
+    val curve = if (open) AvatarBounce.OPEN else AvatarBounce.CLOSE
+    val initial = badge.iconScale
+    bounce = MotionClock.Track(curve.duration, { tick ->
+      badge.iconScale = curve.scale(tick, initial)
+    }).also { it.play() }
+    motion.play(open)
   }
 
   private fun render() {
@@ -132,7 +150,6 @@ internal class AvatarPanel(
       translationX = startX + (endX - startX) * fraction - left - width / 2f
       translationY = startY + (endY - startY) * fraction - top - height / 2f
     }
-    badge.morph = fraction
     shade.alpha = fraction
     surface.translationY = (root.height - surface.top) * (1f - fraction)
   }
@@ -157,10 +174,13 @@ internal class AvatarPanel(
       closing = true
       shutter.isEnabled = false
       album.stop()
-      motion.play(false)
+      play(false)
     }
-    if (immediate && motion.active) {
-      motion.finish()
+    if (immediate) {
+      if (motion.active) {
+        motion.finish()
+      }
+      bounce?.finish()
     }
   }
 
@@ -174,11 +194,13 @@ internal class AvatarPanel(
     if (motion.active) {
       motion.finish()
     }
+    bounce?.finish()
     album.stop()
   }
 
   fun destroy() {
     motion.cancel()
+    bounce?.cancel()
     album.destroy()
   }
 }

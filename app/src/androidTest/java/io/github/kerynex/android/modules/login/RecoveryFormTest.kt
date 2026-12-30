@@ -5,15 +5,52 @@ import android.view.Gravity
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import androidx.test.core.app.ActivityScenario
 import io.github.kerynex.android.*
 import io.github.kerynex.android.widgets.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryFormTest {
-  @Test
-  fun onlyIdentityFloatsAndPasswordTogglePreservesSelection() = onHost {
+  private fun onLogin(block: ActivityScenario<LauncherActivity>.() -> Unit) = onHost {
+    onActivity { host ->
+      if (host.stack.currentActivity !is LoginActivity) {
+        host.authenticate(false)
+      }
+    }
     awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
+    block()
+  }
+
+  @Test
+  fun recoveryAndCodeShareOneRowWhenAvailable() = onLogin {
+    onActivity { host ->
+      val page = host.stack.currentActivity as LoginActivity
+      val form = LoginUiState(configLoading = false, configLoaded = true, emailEnabled = true, phoneEnabled = true)
+      for (email in listOf(false, true)) {
+        page.render(form.copy(useEmail = email), canVerify = true)
+        val forgot = checkNotNull(host.front.text(host.getString(R.string.login_forgot)))
+        val code = checkNotNull(host.front.text(host.getString(R.string.login_use_code)))
+        val row = forgot.parent as LinearLayout
+        assertSame(row, code.parent)
+        assertEquals(LinearLayout.HORIZONTAL, row.orientation)
+        assertTrue(row.indexOfChild(forgot) < row.indexOfChild(code))
+        assertEquals(1, forgot.maxLines)
+        assertEquals(1, code.maxLines)
+      }
+      page.render(form.copy(useEmail = true, resetting = true), canVerify = true)
+      assertNotNull(host.front.text(host.getString(R.string.login_recover)))
+      assertEquals(1, host.front.tree().filterIsInstance<EditText>().count())
+      assertNotNull(host.front.text(host.getString(R.string.login_send_code)))
+      page.render(form, canVerify = false)
+      assertNull(host.front.text(host.getString(R.string.login_forgot)))
+      assertNull(host.front.text(host.getString(R.string.login_use_code)))
+    }
+  }
+
+  @Test
+  fun onlyIdentityFloatsAndPasswordTogglePreservesSelection() = onLogin {
     onActivity { host ->
       val page = host.stack.currentActivity as LoginActivity
       val form = LoginUiState(configLoading = false, configLoaded = true, phoneEnabled = true, emailEnabled = true)
@@ -51,8 +88,7 @@ class RecoveryFormTest {
   }
 
   @Test
-  fun verifyInputAndProgressSurviveStateChanges() = onHost {
-    awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
+  fun verifyInputAndProgressSurviveStateChanges() = onLogin {
     onActivity { host ->
       val page = host.stack.currentActivity as LoginActivity
       val form = LoginUiState(configLoading = false, configLoaded = true, emailEnabled = true, useEmail = true, step = LoginStep.INPUT_CODE)
@@ -84,8 +120,7 @@ class RecoveryFormTest {
   }
 
   @Test
-  fun configurationFailureDisabledMethodsAndNewPasswordValidation() = onHost {
-    awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
+  fun configurationFailureDisabledMethodsAndNewPasswordValidation() = onLogin {
     onActivity { host ->
       val page = host.stack.currentActivity as LoginActivity
       page.render(LoginUiState(configLoading = false))

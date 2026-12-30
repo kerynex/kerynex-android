@@ -30,17 +30,34 @@ class AvatarEditDrawableTest {
     assertEquals(Color.WHITE, ink(480, 480))
     assertEquals(Color.BLACK, ink(160, 300))
 
-    frame(.5f)
-    assertEquals(Color.WHITE, ink(592, 389))
-    assertEquals(Color.BLACK, ink(662, 389))
-    assertEquals(Color.WHITE, ink(704, 256))
+    // At the middle of the fold the cap has swung left and the lens is already visible.
+    frame(.58f)
+    val folded = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    assertEquals(Color.WHITE, ink(396, 364))
+    assertEquals(Color.BLACK, ink(362, 364))
+    assertEquals(Color.WHITE, ink(320, 364))
 
     frame(1f)
     assertEquals(Color.WHITE, ink(160, 300))
     assertEquals(Color.WHITE, ink(480, 523))
     assertEquals(Color.BLACK, ink(620, 523))
     assertEquals(Color.WHITE, ink(680, 523))
+    frame(.58f)
+    assertTrue(bitmap.sameAs(folded))
     frame(0f)
     assertTrue(bitmap.sameAs(pencil))
+  }
+
+  @Test
+  fun bounceStartsAtTheInterruptedScaleAndSettlesInBothDirections() {
+    val open = AvatarBounce.OPEN
+    val close = AvatarBounce.CLOSE
+    assertEquals(.90f, open.scale(6f / 47f, 1f), .001f)
+    val peak = open.scale(23f / 47f, 1f)
+    assertEquals(1.06f, peak, .001f)
+    assertEquals(peak, close.scale(0f, peak), .001f)
+    assertEquals(.92f, close.scale(22f / 36f, peak), .001f)
+    assertEquals(1f, open.scale(1f, 1f), 0f)
+    assertEquals(1f, close.scale(1f, peak), 0f)
   }
 }

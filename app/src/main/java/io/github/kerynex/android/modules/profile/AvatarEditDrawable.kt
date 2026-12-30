@@ -7,6 +7,34 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.view.animation.PathInterpolator
+
+// The icon keeps bouncing after the sheet has landed. Frame counts are relative to 60 Hz.
+internal enum class AvatarBounce(private val frames: IntArray, private val scales: FloatArray) {
+  OPEN(intArrayOf(0, 6, 23, 33, 38, 43, 47), floatArrayOf(1f, .90f, 1.06f, .90f, 1.03f, .98f, 1f)),
+  CLOSE(intArrayOf(0, 7, 15, 22, 31, 36), floatArrayOf(1f, .90f, 1.06f, .92f, 1.02f, 1f));
+
+  private val easeOut = PathInterpolator(0f, 0f, .58f, 1f)
+  private val easeBoth = PathInterpolator(.42f, 0f, .58f, 1f)
+  private val easeIn = PathInterpolator(.42f, 0f, 1f, 1f)
+  val duration = frames.last() * 1000L / 60
+
+  fun scale(tick: Float, initial: Float): Float {
+    val frame = tick * frames.last()
+    var end = 1
+    while (end < frames.lastIndex && frame > frames[end]) {
+      ++end
+    }
+    val easing = when (end) {
+      1                -> easeOut
+      frames.lastIndex -> easeIn
+      else             -> easeBoth
+    }
+    val start = if (1 == end) initial else scales[end - 1]
+    val t = (frame - frames[end - 1]) / (frames[end] - frames[end - 1])
+    return start + (scales[end] - start) * easing.getInterpolation(t)
+  }
+}
 
 internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
   private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -18,6 +46,15 @@ internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
   private val outline = PathMeasure()
   private val trace = Path()
   private var opacity = 255
+  private var shape = 0f
+  private var angle = 0f
+  private var lift = 0f
+
+  var iconScale = 1f
+    set(value) {
+      field = value
+      invalidateSelf()
+    }
 
   var progress = 0f
     set(value) {
@@ -30,7 +67,16 @@ internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
       val next = value.coerceIn(0f, 1f)
       if (field != next) {
         field = next
-        updateGlyph()
+        // Keep the pose a function of travel so a back press retraces the same arc.
+        val tuck = smooth(.16f, .52f)
+        val release = smooth(.52f, .86f)
+        angle = 14f * smooth(0f, .16f) - 154f * tuck + 148f * release - 8f * smooth(.86f, 1f)
+        lift = 96f * (tuck - release)
+        val target = smooth(.32f, .84f)
+        if (shape != target) {
+          shape = target
+          updateGlyph()
+        }
         invalidateSelf()
       }
     }
@@ -41,7 +87,12 @@ internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
     outline.setPath(Path(glyph), false)
   }
 
-  private fun mix(from: Float, to: Float) = from + (to - from) * morph
+  private fun smooth(start: Float, end: Float): Float {
+    val t = ((morph - start) / (end - start)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+  }
+
+  private fun mix(from: Float, to: Float) = from + (to - from) * shape
 
   private fun line(x: Float, y: Float, cameraX: Float, cameraY: Float) {
     glyph.lineTo(mix(x, cameraX), mix(y, cameraY))
@@ -108,7 +159,6 @@ internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
     curve(662f, 270f, 676f, 284f, 310f, 595f, 358.5f, 644f)
     curve(690f, 298f, 704f, 312f, 407f, 693f, 479.5f, 693f)
     glyph.close()
-    glyph.addCircle(mix(704f, 479.5f), mix(256f, 522.5f), 110f * morph * morph, Path.Direction.CW)
   }
 
   override fun draw(canvas: Canvas) {
@@ -141,7 +191,21 @@ internal class AvatarEditDrawable(fill: Int, ink: Int) : Drawable() {
         style = Paint.Style.FILL
         alpha = (opacity * fill).toInt()
       }
+      // Only the ink moves. The touch target, circular background and ripple stay aligned.
+      val fold = 4f * shape * (1f - shape)
+      val squash = shape * (iconScale - 1f)
+      canvas.translate(0f, -lift)
+      canvas.rotate(angle, 480f, 480f)
+      canvas.scale(iconScale - .36f * fold, iconScale - .46f * fold - .8f * squash, 480f, 480f)
       canvas.drawPath(glyph, pen)
+      if (0f < shape) {
+        val x = mix(704f, 479.5f)
+        val y = mix(256f, 522.5f) + 200f * squash
+        val radiusLens = 110f * shape * shape
+        val rx = radiusLens * (1f + squash)
+        val ry = radiusLens * (1f - squash)
+        canvas.drawOval(x - rx, y - ry, x + rx, y + ry, pen)
+      }
     }
     canvas.restoreToCount(checkpoint)
   }
