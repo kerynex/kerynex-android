@@ -14,7 +14,6 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.core.view.isVisible
-import androidx.core.view.setPadding
 import androidx.core.widget.doAfterTextChanged
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
@@ -23,6 +22,7 @@ import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
 internal class LoginActivity : BaseActivity(Routes.LOGIN) {
+  override val resizeForKeyboard = true
   private var login: LoginPresenter? = null
   private val presenter get() = checkNotNull(login)
   private val taps = ArrayDeque<Long>()
@@ -61,8 +61,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             }
             pad(10, 10)
           }, 82.dpi, 82.dpi)
-        put(label(caption(R.string.login_welcome_title), 27, bold = true)
-          .center(), gap = 17)
+        put(label(caption(R.string.login_welcome_title), 28, bold = true)
+          .center(), gap = 18)
         put(label(caption(R.string.login_subtitle), 14, colors.onSurfaceVariant)
           .center(), gap = 8)
         val width = minOf(430.dpi, resources.displayMetrics.widthPixels - 44.dpi)
@@ -125,8 +125,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           pad(22, 12)
           put(label(caption(R.string.login_server_sheet_desc)))
           put(address, gap = 12)
-          put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 13), gap = 10)
-          put(label(caption(R.string.login_ws_derived), 13), gap = 6)
+          put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 14), gap = 10)
+          put(label(caption(R.string.login_ws_derived), 14), gap = 6)
         }
       config = show(
         AlertDialog.Builder(host)
@@ -182,14 +182,14 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       code     -> R.string.login_code_title
       else     -> R.string.login_reset_new
     }
-    panel.put(label(getString(title), 21, bold = true))
+    panel.put(label(getString(title), 22, bold = true))
     val description = when {
       code          -> getString(R.string.login_code_sent_to, state.codeDestination)
       !identity     -> getString(R.string.login_reset_policy)
       !verification -> getString(R.string.password_login_desc)
       else          -> getString(R.string.login_form_desc)
     }
-    panel.put(label(description, 14, colors.onSurfaceVariant), gap = 7)
+    panel.put(label(description, 14, colors.onSurfaceVariant), gap = 8)
     if (identity && state.resetEmail.isNotBlank()) {
       email = state.resetEmail
       panel.put(label(caption(R.string.login_reset_done), 14, colors.primary), gap = 8)
@@ -206,12 +206,13 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           })
       })
     }
-    val input = controls.grow(when {
+    val input = when {
       code           -> LoginCodeInput(host)
       !identity      -> field(R.string.login_reset_new, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-      state.useEmail -> field(R.string.login_email_placeholder, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-      else           -> field(R.string.login_phone_placeholder, InputType.TYPE_CLASS_PHONE)
-    })
+      state.useEmail -> field(R.string.login_email_placeholder, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, floating = true)
+      else           -> field(R.string.login_phone_placeholder, InputType.TYPE_CLASS_PHONE, floating = true)
+    }
+    controls.grow(if (identity || code) input else passwordRow(input))
     if (identity) {
       input.setText(if (state.useEmail) email else phone)
     }
@@ -233,18 +234,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
       val needsSecret = !code && (!identity || usePassword)
       if (needsSecret) {
-        section.put(FrameLayout(host)
-          .apply {
-            password.setPadding(16.dpi, 18.dpi, 54.dpi, 9.dpi)
-            addView(password, MATCH_PARENT, WRAP_CONTENT)
-            val eye = iconButton(Glyph.EYE, R.string.login_show_password) {
-              val showing = null == password.transformationMethod
-              password.transformationMethod = if (showing) PasswordTransformationMethod.getInstance() else null
-              password.setSelection(password.length())
-              getChildAt(1).contentDescription = getString(if (showing) R.string.login_show_password else R.string.login_hide_password)
-            }
-            addView(eye, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL))
-          }, gap = 12)
+        section.put(passwordRow(password), gap = 12)
       }
       fun valid() = if (state.useEmail) isValidEmailIdentity(email) else isValidPhoneIdentity(phone)
       fun address() = if (state.useEmail) email.trim() else country + phone.trim()
@@ -276,7 +266,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             showOptions(passwordMode)
           })
           if (!usePassword) {
-            section.put(label(caption(R.string.login_auto_create), 13, colors.onSurfaceVariant)
+            section.put(label(caption(R.string.login_auto_create), 14, colors.onSurfaceVariant)
               .center())
           }
         }
@@ -327,6 +317,39 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       options.replace(section, usePassword)
     }
     showOptions(passwordMode || !verification)
+  }
+
+  private fun passwordRow(editor: EditText): FrameLayout = with(host) {
+    val glyph = PasswordVisibilityDrawable(colors.onSurfaceVariant)
+    val toggle = ImageButton(host)
+    fun refresh() {
+      val masked = null != editor.transformationMethod
+      val description = if (masked) R.string.login_show_password else R.string.login_hide_password
+      toggle.contentDescription = getString(description)
+      toggle.setTag(R.id.localized_description, description)
+      glyph.setMasked(masked)
+    }
+    toggle.run {
+      scaleType = ImageView.ScaleType.CENTER
+      setImageDrawable(glyph)
+      press(radius = 24) {
+        val start = editor.selectionStart
+        val end = editor.selectionEnd
+        editor.transformationMethod = if (null == editor.transformationMethod) PasswordTransformationMethod.getInstance() else null
+        if (0 <= start && 0 <= end) {
+          editor.setSelection(start, end)
+        }
+        refresh()
+      }
+      pad(0, 0)
+    }
+    refresh()
+    editor.setPaddingRelative(16.dpi, editor.paddingTop, 54.dpi, editor.paddingBottom)
+    FrameLayout(host)
+      .apply {
+        addView(editor, MATCH_PARENT, WRAP_CONTENT)
+        addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL))
+      }
   }
 
   override fun interceptBack(): Boolean {

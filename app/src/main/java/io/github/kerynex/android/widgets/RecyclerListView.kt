@@ -7,10 +7,8 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
-import androidx.core.animation.doOnEnd
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import io.github.kerynex.android.R
@@ -132,16 +130,16 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
 // One timeline drives all visible cells in reading order, regardless of the size of the data set.
 internal object CardClock {
   private var active: RecyclerListView? = null
-  private var clock: ValueAnimator? = null
+  private var clock: MotionClock.Track? = null
 
   fun stop(list: RecyclerListView) {
     if (list === active) {
-      clock?.end()
+      clock?.finish()
     }
   }
 
   fun play(list: RecyclerListView) {
-    clock?.end()
+    clock?.finish()
     val cells = list.children.sortedBy { list.getChildAdapterPosition(it) }
       .toList()
     if (cells.isEmpty() || !list.isShown || !ValueAnimator.areAnimatorsEnabled()) {
@@ -149,30 +147,24 @@ internal object CardClock {
     }
     active = list
     val length = 160L + (cells.size - 1) * 10L
-    val motion = ValueAnimator.ofInt(0, length.toInt())
-    clock = motion
-    motion.run {
-      duration = length
-      interpolator = LinearInterpolator()
-      addUpdateListener { frame ->
-        val time = frame.animatedValue as Int
-        cells.forEachIndexed { index, view ->
-          val t = (time - index * 10).coerceIn(0, 160)
-          val fraction = (1f - t / 96f).coerceAtLeast(0f)
-          val size = if (96 >= t) 1.2f * (1f - fraction * fraction) else 1f + 0.2f * (160 - t) / 64f
-          view.scaleX = size
-          view.scaleY = size
-        }
+    val motion = MotionClock.Track(length, { progress ->
+      val time = (progress * length).toInt()
+      cells.forEachIndexed { index, view ->
+        val t = (time - index * 10).coerceIn(0, 160)
+        val fraction = (1f - t / 96f).coerceAtLeast(0f)
+        val size = if (96 >= t) 1.2f * (1f - fraction * fraction) else 1f + 0.2f * (160 - t) / 64f
+        view.scaleX = size
+        view.scaleY = size
       }
-      doOnEnd {
-        cells.forEach {
-          it.scaleX = 1f
-          it.scaleY = 1f
-        }
-        active = null
-        clock = null
+    }) {
+      cells.forEach {
+        it.scaleX = 1f
+        it.scaleY = 1f
       }
-      start()
+      active = null
+      clock = null
     }
+    clock = motion
+    motion.play()
   }
 }

@@ -70,7 +70,7 @@ internal class FloatingField(context: Context, attrs: AttributeSet?, style: Int)
       .toFloat(), TextUtils.TruncateAt.END)
     val length = caption.measureText(visible, 0, visible.length)
     val x = if (direction) width - paddingRight - length else paddingLeft.toFloat()
-    val top = maxOf(9.dpf, textSize * 0.48f)
+    val top = maxOf(10.dpf, textSize * 0.48f)
     val y = (height + top) / 2 * (1f - progress) + top * progress
     border.color = outline
     border.strokeWidth = if (hasFocus()) 2.dpf else 1.dpf

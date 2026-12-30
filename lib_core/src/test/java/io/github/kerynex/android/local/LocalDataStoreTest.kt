@@ -532,6 +532,23 @@ class LocalDataStoreTest {
   }
 
   @Test
+  fun publicProfileUsesLatestSignatureAndKeepsAliasLocal() {
+    val contact = ContactData(17, "taylor", "Taylor", "first.png", "T", "Hello")
+    store.upsertContacts(listOf(contact))
+    assertEquals(contact, store.getPublicProfile(17))
+    val refreshed = contact.copy(alias = null, signature = "Updated", avatarURL = "second.png")
+    store.upsertUser(refreshed)
+    store.close()
+    store = LocalDataStore(context)
+    assertEquals(refreshed.copy(alias = "T"), store.getPublicProfile(17))
+    assertEquals(refreshed, store.getUser(17))
+    store.deleteContact(17)
+    assertEquals(refreshed, store.getPublicProfile(17))
+    store.deleteUserCache(17)
+    assertNull(store.getPublicProfile(17))
+  }
+
+  @Test
   fun `profile and user cache round trip`() {
     store.upsertMyProfile(
       ProfileData(

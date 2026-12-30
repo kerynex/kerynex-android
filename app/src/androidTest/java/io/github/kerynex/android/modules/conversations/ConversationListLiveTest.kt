@@ -1,11 +1,14 @@
 package io.github.kerynex.android.modules.conversations
 
+import android.view.View
 import android.widget.TextView
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.core.ConversationType
 import io.github.kerynex.android.*
 import io.github.kerynex.android.core.*
+import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.main.HomeActivity
+import io.github.kerynex.android.modules.search.MessageSearchHeader
 import io.github.kerynex.android.widgets.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,6 +29,35 @@ class ConversationListLiveTest {
         .localizedPreviewText(context))
     assertEquals(context.getString(R.string.conversations_draft, "draft"), chat.copy(draft = "draft")
       .localizedPreviewText(context))
+  }
+
+  @Test
+  fun searchHeaderKeepsPillAlignedWhileTheNameFades() = onMain { context ->
+    val header = MessageSearchHeader(context)
+    val brand = checkNotNull(header.root.text(context.getString(R.string.app_name)))
+    for (width in listOf(320.dpi, 412.dpi)) {
+      header.root.run {
+        measure(
+          View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        layout(0, 0, measuredWidth, measuredHeight)
+      }
+      val pill = header.pill
+      val left = pill.left
+      assertEquals(brand.width + 12.dpi, header.offset)
+      assertEquals(54.dpi, pill.height)
+      assertEquals(brand.top + brand.height / 2f, pill.top + pill.height / 2f, 1f)
+      header.setExpansion(.125f)
+      assertEquals(.5f, brand.alpha, .001f)
+      assertTrue(0f > brand.translationX)
+      assertEquals(left, pill.left)
+      header.setExpansion(1f)
+      assertEquals(0f, brand.alpha, 0f)
+      header.setExpansion(0f)
+      assertEquals(0f, brand.translationX, 0f)
+      assertEquals(1f, brand.alpha, 0f)
+    }
   }
 
   @Test

@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -17,6 +18,9 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.setPadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -83,7 +87,20 @@ internal fun Context.scroll(body: View) = ScrollView(this)
     addView(body, MATCH_PARENT, WRAP_CONTENT)
   }
 
-internal fun Context.label(value: CharSequence = "", size: Int = 15, color: Int = colors.onSurface, bold: Boolean = false) =
+// Keep the viewport fixed. Only extend the manual scroll range for controls behind the keyboard.
+internal fun Context.scrollForm(body: View) = scroll(body)
+  .also { scroll ->
+    val bottom = body.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+      val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+      val extra = (ime.bottom - safe.bottom).coerceAtLeast(0)
+      body.setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, bottom + extra)
+      insets
+    }
+  }
+
+internal fun Context.label(value: CharSequence = "", size: Int = 16, color: Int = colors.onSurface, bold: Boolean = false) =
   TextView(this)
     .apply {
       if (value is Caption) {
@@ -107,7 +124,7 @@ internal fun TextView.center(): TextView = apply { this.gravity = Gravity.CENTER
 
 internal fun Context.action(text: CharSequence, primary: Boolean = false, click: () -> Unit): TextView {
   val ink = if (primary) colors.onPrimary else colors.primary
-  return label(text, 15, ink, true)
+  return label(text, 16, ink, true)
     .center()
     .apply {
       this.minHeight = 46.dpi
@@ -117,17 +134,36 @@ internal fun Context.action(text: CharSequence, primary: Boolean = false, click:
     }
 }
 
-internal fun Context.field(hintId: Int, kind: Int = InputType.TYPE_CLASS_TEXT): EditText = FloatingField(this)
-  .apply {
+internal fun Context.field(hintId: Int, kind: Int = InputType.TYPE_CLASS_TEXT, floating: Boolean = false): EditText {
+  val editor = if (floating) {
+    FloatingField(this)
+      .apply { setPadding(16.dpi, 18.dpi, 16.dpi, 10.dpi) }
+  } else {
+    val palette = colors
+    AppCompatEditText(this)
+      .apply {
+        this.background = StateListDrawable()
+          .apply {
+            addState(intArrayOf(android.R.attr.state_focused), box(Color.TRANSPARENT)
+              .apply { setStroke(2.dpi, palette.primary) })
+            addState(intArrayOf(), box(Color.TRANSPARENT, stroke = palette.outline))
+          }
+        setTextColor(palette.onSurface)
+        setHintTextColor(palette.onSurfaceVariant)
+        pad(16, 12)
+      }
+  }
+  return editor.apply {
+    this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
     this.isSingleLine = true
     this.inputType = kind
     this.textSize = 16f
-    this.minHeight = 62.dpi
+    this.minHeight = if (floating) 62.dpi else 52.dpi
     this.imeOptions = EditorInfo.IME_ACTION_NEXT
     setHint(hintId)
     setTag(R.id.localized_hint, hintId)
-    setPadding(16.dpi, 18.dpi, 16.dpi, 9.dpi)
   }
+}
 
 internal fun View.hideIme() {
   context.getSystemService(InputMethodManager::class.java)
@@ -149,7 +185,9 @@ internal fun Context.avatar(title: String, url: String?, size: Int = 46): View {
     ?.let { it.substring(0, it.offsetByCodePoints(0, 1))
       .uppercase() }
     .orEmpty()
-  face.addView(label(letter, size * 2 / 5, colors.primary, true)
+  // Round the initial to the nearest pair of sp before Android applies the user's font scale.
+  val initialSize = ((size + 2) / 5) * 2
+  face.addView(label(letter, initialSize, colors.primary, true)
     .center()
     .apply {
       this.background = box(colors.primaryContainer, size)
@@ -201,7 +239,7 @@ internal fun Context.top(title: CharSequence, back: (() -> Unit)? = null, vararg
     if (null != back) {
       put(iconButton(Glyph.BACK, R.string.back, back))
     }
-    grow(label(title, if (null == back) 24 else 19, colors.onSurface, true)
+    grow(label(title, if (null == back) 24 else 20, colors.onSurface, true)
       .single()
       .apply { pad(8, 4) })
     actions.forEach { put(it) }

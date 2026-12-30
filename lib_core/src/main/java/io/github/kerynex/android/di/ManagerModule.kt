@@ -106,9 +106,10 @@ object ManagerModule {
   @Singleton
   fun provideUserManager(
     userApi: UserApi,
-    localDataStore: LocalDataStore
+    localDataStore: LocalDataStore,
+    secureStorage: SecureStorage
   ): UserManager =
-    UserManager(userApi, localDataStore)
+    UserManager(userApi, localDataStore, secureStorage)
 
   @Provides
   @Singleton

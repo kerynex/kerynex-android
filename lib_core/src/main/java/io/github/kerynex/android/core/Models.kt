@@ -182,7 +182,8 @@ data class ContactData(
   val username: String,
   val nickname: String,
   val avatarURL: String,
-  val alias: String?
+  val alias: String?,
+  val signature: String = ""
 )
 
 data class PendingRequestData(

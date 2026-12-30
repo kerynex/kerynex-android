@@ -5,8 +5,10 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import io.github.kerynex.android.ktv.base.VirtualActivity
@@ -101,9 +103,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   }
 
   // Ignore callbacks from a covered activity, including late results after navigation.
-  internal fun present(source: VirtualActivity, activity: VirtualActivity) {
+  internal fun present(source: VirtualActivity, activity: VirtualActivity, clicked: View?) {
     if (started && source === activities.lastOrNull()?.activity) {
-      push(activity)
+      push(activity, clicked)
     } else if (started && source === companionPage?.activity) {
       pageMotion?.end()
       activities.last().activity
@@ -114,13 +116,19 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
         outgoing.activity.destroy()
       }
       companionPage = null
-      push(activity, previousStopped = true)
+      push(activity, clicked, previousStopped = true)
     }
   }
 
-  private fun push(activity: VirtualActivity, previousStopped: Boolean = false) {
+  private fun push(activity: VirtualActivity, clicked: View? = null, previousStopped: Boolean = false) {
     pageMotion?.end()
     val underlying = activities.lastOrNull()?.view
+    // ViewPager can reattach a cached tab without another layout. Take its position before onStop or GONE.
+    val anchor = if (started && null != underlying && (null != clicked || null != activity.origin)) {
+      PageAnchor.capture(this, clicked ?: activity.origin?.invoke())
+    } else {
+      null
+    }
     activities.lastOrNull()
       ?.let {
         if (started && !previousStopped) {
@@ -128,7 +136,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
         }
         it.view.let { previous ->
           previous.clearFocus()
-          previous.visibility = View.GONE
+          if (null == anchor) {
+            previous.visibility = View.GONE
+          }
         }
       }
     val view = activity.attach(this)
@@ -138,10 +148,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       activity.start()
       val handled = onActivityChanged?.invoke(activity, true) ?: false
       if (!handled && canAnimatePage(activity)) {
-        if (null != underlying && null != activity.origin) {
-          underlying.visibility = View.VISIBLE
-          activity.progress = 0f
-          animateFromOrigin(activity, view, true) {
+        if (null != underlying && null != anchor) {
+          activity.transition(0f, true)
+          animateFromOrigin(activity, view, underlying, anchor) {
             if (underlying !== companionPage?.view) {
               underlying.visibility = View.GONE
             }
@@ -149,6 +158,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
         } else {
           animatePage(view)
         }
+      }
+      if (null != anchor && null == pageMotion && underlying !== companionPage?.view) {
+        underlying?.visibility = View.GONE
       }
     }
   }
@@ -199,7 +211,13 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       return false
     }
     // Reverse an interrupted entrance from its current opacity and position.
-    pageMotion?.cancel()
+    pageMotion?.let { motion ->
+      if (!motion.isStarted) {
+        // Dispatch cancellation to deferred callbacks even before the first draw.
+        motion.start()
+      }
+      motion.cancel()
+    }
     val outgoing = activities.removeAt(activities.lastIndex)
     val view = outgoing.view
     outgoing.activity.stop()
@@ -216,7 +234,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     }
     if (!handled && canAnimatePage(previous.activity) && view.isLaidOut && 0f < view.alpha) {
       if (null != source.origin) {
-        animateFromOrigin(source, view, false, ::complete)
+        animateFromOrigin(source, view, previous.view, null, ::complete)
       } else {
         animatePage(view, previous.view, ::complete)
       }
@@ -226,32 +244,78 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     return true
   }
 
-  private fun animateFromOrigin(page: VirtualActivity, view: View, opening: Boolean, complete: () -> Unit) {
-    val source = page.origin?.invoke()
-      ?.takeIf { it.isShown && it.isLaidOut && 0 < it.width }
-    val transform = PageTransform(this, view, source, page.sharedElement, opening)
-    val start = page.progress
-    val motion = ValueAnimator.ofFloat(start, if (opening) 1f else 0f)
+  private fun animateFromOrigin(
+    page: VirtualActivity,
+    view: View,
+    underlying: View,
+    entrance: PageAnchor?,
+    complete: () -> Unit
+  ) {
+    val opening = null != entrance
+    val initial = page.progress
+    val motion = ValueAnimator.ofFloat(initial, if (opening) 1f else 0f)
     pageMotion = motion
-    transform.setProgress(start)
-    motion.run {
-      duration = if (opening) 275L else (240L * start).toLong()
-      interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-      addUpdateListener {
-        page.progress = it.animatedValue as Float
-        transform.setProgress(page.progress)
-      }
-      addListener(object : AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: Animator) {
-          if (pageMotion === animation) {
-            pageMotion = null
-            transform.finish()
-            complete()
-          }
+    var transform: PageTransform? = null
+    val observer = viewTreeObserver
+    val deadline = SystemClock.uptimeMillis() + 96L
+    val prepare = object : ViewTreeObserver.OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        // The previous page just resumed. Let its list commit the latest diff and lay out the new holder.
+        val ready = opening || (page.originReady?.invoke() ?: true)
+        if (!ready && SystemClock.uptimeMillis() < deadline) {
+          postInvalidateOnAnimation()
+          return true
         }
-      })
-      start()
+        observer.removeOnPreDrawListener(this)
+        val anchor = entrance ?: if (ready) PageAnchor.capture(this@ActivityLayout, page.origin?.invoke()) else null
+        val target = page.sharedElement
+        val snapshot = if (page.pillTransition) null else anchor?.snapshotFor(target, opening)
+        if (null != anchor && (page.pillTransition || null != snapshot)) {
+          transform = PageTransform(this@ActivityLayout, view, anchor, target, opening, snapshot)
+          val duration = when {
+            page.pillTransition -> if (opening) 300L else 240L
+            null != target      -> if (opening) 275L else 240L
+            else                -> if (opening) 320L else 260L
+          }
+          motion.duration = if (opening) duration else (duration * initial).toLong()
+          motion.interpolator = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+        } else {
+          // A removed conversation or a holder outside the viewport uses the ordinary back transition.
+          motion.duration = (220L * initial).toLong()
+          motion.interpolator = easing
+        }
+        motion.start()
+        return true
+      }
     }
+    motion.addUpdateListener {
+      val progress = it.animatedValue as Float
+      val active = transform
+      if (null != active) {
+        active.setProgress(progress)
+        page.transition(progress, opening)
+      } else {
+        slide(view, underlying, progress)
+      }
+    }
+    motion.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        if (observer.isAlive) {
+          observer.removeOnPreDrawListener(prepare)
+        }
+        if (pageMotion === animation) {
+          pageMotion = null
+          transform?.finish()
+          underlying.alpha = 1f
+          if (opening && null == transform) {
+            page.transition(1f, true)
+          }
+          complete()
+        }
+      }
+    })
+    observer.addOnPreDrawListener(prepare)
+    postInvalidateOnAnimation()
   }
 
   private fun canAnimatePage(activity: VirtualActivity) = started && activity === currentActivity && isAttachedToWindow && isLaidOut && 0 < width &&
@@ -259,20 +323,13 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   private fun animatePage(view: View, revealed: View? = null, complete: () -> Unit = {}) {
     val forward = null == revealed
-    val offset = width * if (View.LAYOUT_DIRECTION_RTL == layoutDirection) { -0.1f } else { 0.1f }
     val motion = if (forward) { ValueAnimator.ofFloat(0f, 1f) } else { ValueAnimator.ofFloat(view.alpha, 0f) }
     pageMotion = motion
     motion.run {
       duration = if (forward) { 220L } else { (220L * view.alpha).toLong() }
       interpolator = easing
       addUpdateListener {
-        val alpha = it.animatedValue as Float
-        view.let { page ->
-          page.alpha = alpha
-          page.translationX = offset * (1f - alpha)
-        }
-        // Some pages have transparent roots and rely on the stack's background.
-        revealed?.alpha = 1f - alpha
+        slide(view, revealed, it.animatedValue as Float)
       }
       addListener(object : AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: Animator) {
@@ -285,5 +342,15 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       })
       start()
     }
+  }
+
+  private fun slide(view: View, revealed: View?, progress: Float) {
+    val offset = width * if (View.LAYOUT_DIRECTION_RTL == layoutDirection) { -0.1f } else { 0.1f }
+    view.run {
+      alpha = progress
+      translationX = offset * (1f - progress)
+    }
+    // Some pages have transparent roots and rely on the stack's background.
+    revealed?.alpha = 1f - progress
   }
 }

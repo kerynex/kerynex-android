@@ -65,7 +65,7 @@ internal class CacheActivity : BaseActivity(Routes.CACHE) {
               .apply {
                 this.minimumWidth = 14.dpi
                 this.minimumHeight = 14.dpi
-                this.background = box(color, 7)
+                this.background = box(color, 8)
               }
             entry(getString(names.getValue(kind)), Formatter.formatFileSize(host, bytes), dot, check) { presenter.toggle(kind) }
           }

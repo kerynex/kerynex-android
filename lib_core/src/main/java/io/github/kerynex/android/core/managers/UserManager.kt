@@ -2,7 +2,11 @@ package io.github.kerynex.android.core.managers
 
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.DeviceData
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.ProfileData
+import io.github.kerynex.android.core.SecureStorage
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import io.github.kerynex.android.client.UserApi
 import io.github.kerynex.android.local.LocalDataStore
 import javax.inject.Inject
@@ -11,7 +15,8 @@ import javax.inject.Singleton
 @Singleton
 class UserManager @Inject constructor(
   private val userApi: UserApi,
-  private val localDataStore: LocalDataStore
+  private val localDataStore: LocalDataStore,
+  private val storage: SecureStorage
 ) {
   fun getCachedMyProfile(): ProfileData? = localDataStore.getMyProfile()
 
@@ -40,6 +45,21 @@ class UserManager @Inject constructor(
     return localDataStore.getUserByUsername(username)
       ?: userApi.resolveUsername(username)
         ?.also { localDataStore.upsertUser(it) }
+  }
+
+  fun getCachedPublicProfile(userId: Int): ContactData? = localDataStore.getPublicProfile(userId)
+
+  suspend fun refreshPublicProfile(userId: Int): ContactData {
+    val session = checkNotNull(NotificationSession.current(storage))
+    val user = userApi.batchGetUserInfo(listOf(userId))
+      .single { it.userId == userId }
+    currentCoroutineContext()
+      .ensureActive()
+    return synchronized(storage) {
+      check(session.matches(storage))
+      localDataStore.upsertUser(user)
+      localDataStore.getPublicProfile(userId) ?: user
+    }
   }
 
   suspend fun batchGetUserInfo(userIds: List<Int>): List<ContactData> {

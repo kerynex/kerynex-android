@@ -7,9 +7,13 @@ import io.github.kerynex.android.ktv.widget.ActivityLayout
 abstract class VirtualActivity {
   abstract val route: String
   var origin: (() -> View?)? = null
+  var originReady: (() -> Boolean)? = null
+  var pillTransition = false
+    protected set
   var sharedElement: View? = null
     protected set
   internal var progress = 1f
+    private set
 
   private lateinit var owner: ActivityLayout
   protected val context: Context get() = owner.context
@@ -18,8 +22,14 @@ abstract class VirtualActivity {
   protected open fun onStart() {}
   protected open fun onStop() {}
   protected open fun onDestroy() {}
+  protected open fun onTransitionProgress(progress: Float, opening: Boolean) {}
 
-  protected fun presentActivity(activity: VirtualActivity) = owner.present(this, activity)
+  internal fun transition(value: Float, opening: Boolean) {
+    progress = value
+    onTransitionProgress(value, opening)
+  }
+
+  protected fun presentActivity(activity: VirtualActivity, clicked: View? = null) = owner.present(this, activity, clicked)
   protected fun deferUntilTransitionEnds(action: () -> Unit) = owner.deferUntilTransitionEnds(this, action)
   protected fun finish() = owner.pop(this)
 

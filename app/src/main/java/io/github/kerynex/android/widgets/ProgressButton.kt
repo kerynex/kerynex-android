@@ -22,7 +22,7 @@ internal class ProgressButton(context: Context, attrs: AttributeSet?, style: Int
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
-  private val caption = context.label(size = 15, color = context.colors.onPrimary, bold = true)
+  private val caption = context.label(size = 16, color = context.colors.onPrimary, bold = true)
     .center()
   private val spinner = ProgressBar(context)
     .apply {

@@ -29,7 +29,34 @@ internal class ChatHistory(
   private val latest: View,
   private val bubbles: MessageBubbles
 ) : RecyclerView.OnScrollListener() {
-  private val layout = LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true)
+  private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
+    private var lastHeight = 0
+    private var lastWidth = 0
+
+    override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
+      val resized = 0 < lastHeight && 0 < height && height != lastHeight && width == lastWidth
+      if (resized && !state.isPreLayout && !state.didStructureChange() && !closed && ready &&
+        !layingOut && !locating && !submitted && latest.isVisible && null == focusedChild &&
+        RecyclerView.SCROLL_STATE_IDLE == list.scrollState
+      ) {
+        // Reverse layout normally moves every row with the lower edge. While reading, keep the
+        // uppermost visible row at its old Y using the actual viewport after IME and tray insets.
+        val newest = findViewByPosition(0)
+        if (null == newest || getDecoratedBottom(newest) > lastHeight - paddingBottom) {
+          val position = findLastVisibleItemPosition()
+          val row = if (0 <= position) findViewByPosition(position) else null
+          if (null != row) {
+            scrollToPositionWithOffset(position, height - paddingBottom - getDecoratedBottom(row))
+          }
+        }
+      }
+      super.onLayoutChildren(recycler, state)
+      if (!state.isPreLayout) {
+        lastHeight = height
+        lastWidth = width
+      }
+    }
+  }
   private val adapter = RowsAdapter()
   private var ids = emptyList<Long?>()
   private var previous: ChatUiState? = null

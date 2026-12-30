@@ -51,7 +51,7 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
     })
     adapter.submitList(values.mapIndexed { position, emoji ->
       ListRow("$position-$emoji", emoji) {
-        label(emoji, 23)
+        label(emoji, 24)
           .center()
           .apply {
             this.minHeight = 46.dpi

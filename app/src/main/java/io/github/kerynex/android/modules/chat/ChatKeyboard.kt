@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.R
+import io.github.kerynex.android.modules.chat.recording.EmojiKeyboardDrawable
 import io.github.kerynex.android.ktv.dpi
 import android.animation.ValueAnimator
 import androidx.core.animation.doOnEnd
@@ -69,7 +71,7 @@ internal class ChatKeyboard(
     }
     switching = false
     if (0 == target) {
-      toggle.setImageDrawable(context.symbol(Glyph.KEYBOARD))
+      showToggle(true)
       emoji = true
       fillTray()
     }
@@ -180,6 +182,18 @@ internal class ChatKeyboard(
       }
   }
 
+  private fun showToggle(keyboard: Boolean) {
+    val icon = toggle.drawable
+    if (icon is EmojiKeyboardDrawable) {
+      icon.transition.change(keyboard, toggle.isShown)
+    } else {
+      toggle.setImageDrawable(context.symbol(if (keyboard) Glyph.KEYBOARD else Glyph.EMOJI))
+    }
+    val description = if (keyboard) R.string.rec_keyboard else R.string.chat_emoji
+    toggle.setTag(R.id.localized_description, description)
+    toggle.contentDescription = context.getString(description)
+  }
+
   private fun showEmoji() {
     tray.removeCallbacks(cancelSwitch)
     switching = false
@@ -187,7 +201,7 @@ internal class ChatKeyboard(
     if (0 < target) {
       measured = target
     }
-    toggle.setImageDrawable(context.symbol(Glyph.KEYBOARD))
+    showToggle(true)
     tray.getChildAt(0)?.isVisible = true
     if (0 == target && !animating) {
       animatePanel(measured.takeIf { 0 < it } ?: fallback())
@@ -209,7 +223,7 @@ internal class ChatKeyboard(
     emoji = false
     stopTray()
     switching = true
-    toggle.setImageDrawable(context.symbol(Glyph.EMOJI))
+    showToggle(false)
     input.requestFocus()
     controller.show(ime)
     tray.postDelayed(cancelSwitch, 650)
@@ -221,7 +235,7 @@ internal class ChatKeyboard(
     emoji = false
     stopTray()
     switching = false
-    toggle.setImageDrawable(context.symbol(Glyph.EMOJI))
+    showToggle(false)
     input.hideIme()
     if (handled && 0 == target) {
       animatePanel(0)
@@ -236,6 +250,7 @@ internal class ChatKeyboard(
     stopTray()
     motion?.cancel()
     tray.removeCallbacks(cancelSwitch)
+    (toggle.drawable as? EmojiKeyboardDrawable)?.transition?.finish()
     ViewCompat.setWindowInsetsAnimationCallback(root, null)
   }
 }

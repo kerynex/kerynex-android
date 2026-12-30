@@ -21,6 +21,25 @@ internal class RowsAdapter : ListAdapter<ListRow, RowsAdapter.Holder>(Diff) {
     stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
   }
 
+  private var committing = false
+
+  fun submitRows(rows: List<ListRow>) {
+    committing = true
+    submitList(rows) { committing = false }
+  }
+
+  fun ready(list: RecyclerView) = !committing && !list.hasPendingAdapterUpdates() && !list.isComputingLayout
+
+  fun attachedRow(list: RecyclerView, id: String): View? {
+    val position = currentList.indexOfFirst { it.id == id }
+    if (0 > position) {
+      return null
+    }
+    val holder = list.findViewHolderForAdapterPosition(position) as? Holder ?: return null
+    return holder.slot.getChildAt(0)
+      ?.takeIf { id == it.tag && holder.bindingAdapterPosition == position }
+  }
+
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context)
     .apply {
       val horizontal = (parent as? RecyclerView)?.layoutManager?.canScrollHorizontally() ?: false

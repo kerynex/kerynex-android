@@ -13,6 +13,7 @@ import android.view.Gravity
 import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.view.isVisible
@@ -23,6 +24,8 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.modules.conversations.*
+import io.github.kerynex.android.modules.search.MessageSearchHeader
+import io.github.kerynex.android.modules.search.SearchActivity
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import java.time.ZoneId
@@ -34,6 +37,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   private var selected = 0
   private lateinit var stage: FrameLayout
   private var menu: FloatingMenu? = null
+  private var searchHeader: MessageSearchHeader? = null
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
   private var profile: io.github.kerynex.android.modules.profile.ProfilePresenter? = null
@@ -48,7 +52,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
         .apply {
           press { switchTo(index) }
           setCompoundDrawablesWithIntrinsicBounds(null, symbol(icons[index]), null, null)
-          pad(4, 9)
+          pad(4, 10)
           this.compoundDrawablePadding = 4.dpi
         })
     }
@@ -125,6 +129,8 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   }
 
   override fun onStart() {
+    // Back may skip the shared transition when animations have been disabled.
+    searchHeader?.setExpansion(0f)
     super.onStart()
     profile?.loadProfile()
   }
@@ -163,11 +169,14 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   }
 
   private inner class Chats {
+    private val rows = RowsAdapter()
+
     fun create() = with(host) {
       val presenter = own(providers.conversationList.get())
-      val status = label("", 13, colors.onSurfaceVariant)
+      val status = label(size = 14, color = colors.onSurfaceVariant)
         .center()
       val list = items()
+        .apply { this.adapter = rows }
       val refresh = SwipeRefreshLayout(host)
         .apply {
           setColorSchemeColors(colors.primary)
@@ -198,7 +207,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
             }
           }
         }
-        list.showRows(buildList {
+        rows.submitRows(buildList {
           if (null != state.error && state.conversations.isNotEmpty()) {
             add(ListRow("retry", state.error) { action(caption(R.string.conversations_refresh_failed), click = presenter::refresh) })
           }
@@ -216,24 +225,15 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           }
         })
       }
-      val search = label(caption(R.string.search_placeholder), 16, colors.onSurfaceVariant)
-        .apply {
-          this.gravity = Gravity.CENTER_VERTICAL
-          this.compoundDrawablePadding = 14.dpi
-          setCompoundDrawablesRelativeWithIntrinsicBounds(symbol(Glyph.SEARCH, colors.onSurfaceVariant), null, null, null)
-          press(colors.surfaceVariant, 30) {
-            open(Routes.searchRoute()) { this }
-          }
-          pad(18, 8)
-        }
+      val header = MessageSearchHeader(host)
+      searchHeader = header
+      header.pill.press(colors.surfaceVariant, 30) {
+        presentActivity(SearchActivity(usersFirst = false, source = header))
+      }
       list.setPadding(0, 0, 0, 88.dpi)
       column()
         .apply {
-          put(column()
-            .apply {
-              pad(16, 8)
-              put(search, height = 54.dpi)
-            })
+          put(header.root)
           put(status)
           grow(FrameLayout(host)
             .apply {
@@ -243,7 +243,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
         }
     }
 
-    private fun conversation(item: ConversationData, list: View) = with(host) {
+    private fun conversation(item: ConversationData, list: RecyclerListView) = with(host) {
       val title = item.displayTitle(host)
       val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
       val end = column()
@@ -256,17 +256,23 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
               .center()
               .apply {
                 this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
-                this.minWidth = 21.dpi
-                pad(5, 3)
-              }, WRAP_CONTENT, gap = 5)
+                this.minWidth = 22.dpi
+                pad(6, 4)
+              }, WRAP_CONTENT, gap = 4)
           } else if (item.isMuted) {
-            put(label(caption(R.string.conversations_muted), 11, colors.secondary), gap = 4)
+            put(label(caption(R.string.conversations_muted), 12, colors.secondary), gap = 4)
           }
         }
-      entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end) {
-        open(Routes.chatRoute(item.conversationId)) { list.findViewWithTag<View>(item.conversationId) }
-      }
-        .also { it.tag = item.conversationId }
+      val conversationId = item.conversationId
+      entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end)
+        .apply {
+          this.tag = conversationId
+          press {
+            open(Routes.chatRoute(conversationId), this, { rows.ready(list) }) {
+              rows.attachedRow(list, conversationId)
+            }
+          }
+        }
     }
   }
 
@@ -352,6 +358,11 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           put(top(caption(R.string.agents_title)))
           put(field(R.string.agents_search)
             .apply { doAfterTextChanged { presenter.search(it.toString()) } })
+            .layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+              .apply {
+                this.marginStart = 16.dpi
+                this.marginEnd = 16.dpi
+              }
           grow(list)
         }
     }
@@ -362,21 +373,50 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       val presenter = own(providers.profile.get())
       profile = presenter
       val header = FrameLayout(host)
-      var face: View? = null
+      val face = FrameLayout(host)
+      val name = label(size = 16, bold = true)
+        .single()
+      val details = label(size = 14, color = colors.onSurfaceVariant)
+        .single()
       fun edit() {
         open(Routes.EDIT_PROFILE) { face }
       }
+      val account = row()
+        .apply {
+          press(action = ::edit)
+          pad(16, 10)
+          put(face, 70.dpi, 70.dpi)
+          grow(column()
+            .apply {
+              setPaddingRelative(12.dpi, 0, 8.dpi, 0)
+              put(name)
+              put(details, gap = 4)
+            })
+        }
+      var avatarKey: Pair<String?, String>? = null
       watch(presenter.uiState) { state ->
-        header.removeAllViews()
         val user = state.profile
-        if (null != user) {
-          header.addView(entry(user.nickname, listOf(user.username, user.signature)
-            .filter(String::isNotBlank)
-            .joinToString(getString(R.string.details_separator)),
-            avatar(user.nickname, user.avatarURL, 70)
-              .also { face = it }) { edit() })
-        } else {
-          header.addView(action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadProfile))
+        if (null == user) {
+          if (null == account.parent) {
+            header.removeAllViews()
+            header.addView(action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadProfile))
+          }
+          return@watch
+        }
+        if (null == account.parent) {
+          header.removeAllViews()
+          header.addView(account)
+        }
+        name.text = user.nickname
+        details.text = listOf(user.username, user.signature)
+          .filter(String::isNotBlank)
+          .joinToString(getString(R.string.details_separator))
+        details.isVisible = details.text.isNotBlank()
+        val key = user.nickname.takeIf { user.avatarURL.isBlank() } to user.avatarURL
+        if (avatarKey != key) {
+          avatarKey = key
+          face.removeAllViews()
+          face.addView(avatar(user.nickname, user.avatarURL, 70), MATCH_PARENT, MATCH_PARENT)
         }
       }
       column()

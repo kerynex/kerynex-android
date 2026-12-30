@@ -17,12 +17,13 @@ import com.shared.v1.MessageEnvelope
 import com.shared.v1.MessageType
 import com.shared.v1.UserInfo
 
-internal fun UserInfo.toRelatedContactData(): ContactData = ContactData(
+internal fun UserInfo.toRelatedContactData(alias: String? = null): ContactData = ContactData(
   userId = userId,
   username = username,
   nickname = nickname,
   avatarURL = avatarUrl,
-  alias = null
+  alias = alias,
+  signature = signature
 )
 
 internal fun ConversationInfo.toConversationData(

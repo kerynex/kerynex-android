@@ -80,7 +80,7 @@ internal class ScanGuide(context: Context, attrs: AttributeSet?, style: Int) : V
     }
     canvas.drawPath(overlay, mask)
     val length = minOf(20.dpf, frame.width() / 4f)
-    ink.strokeWidth = 3.dpf
+    ink.strokeWidth = 4.dpf
     val checkpoint = canvas.save()
     repeat(4) {
       canvas.drawLine(frame.left, frame.top, frame.left + length, frame.top, ink)
@@ -90,7 +90,8 @@ internal class ScanGuide(context: Context, attrs: AttributeSet?, style: Int) : V
     canvas.restoreToCount(checkpoint)
     if (sweep.isStarted) {
       ink.strokeWidth = 2.dpf
-      val y = frame.top + 5.dpf + (frame.height() - 10.dpf) * sweep.animatedFraction
+      val inset = minOf(6.dpf, frame.height() / 2f)
+      val y = frame.top + inset + (frame.height() - 2f * inset) * sweep.animatedFraction
       canvas.drawLine(frame.left, y, frame.right, y, ink)
     }
   }

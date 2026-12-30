@@ -2,6 +2,7 @@ package io.github.kerynex.android.base
 
 import android.app.AlertDialog
 import android.view.View
+import android.view.WindowManager
 import androidx.core.view.WindowInsetsCompat
 import io.github.kerynex.android.LauncherActivity
 import io.github.kerynex.android.R
@@ -41,11 +42,17 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     }
   }
 
-  protected fun open(route: String, origin: (() -> View?)? = null) {
+  protected fun open(
+    route: String,
+    clicked: View? = null,
+    originReady: (() -> Boolean)? = null,
+    origin: (() -> View?)? = null
+  ) {
     host.page(route)
       ?.let {
         it.origin = origin
-        presentActivity(it)
+        it.originReady = originReady
+        presentActivity(it, clicked)
       }
   }
 
@@ -60,8 +67,14 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
 
   protected fun show(builder: AlertDialog.Builder): AlertDialog {
     dialog?.dismiss()
-    return builder.show()
-      .also { dialog = it }
+    return builder.create()
+      .also {
+        dialog = it
+        if (!resizeForKeyboard) {
+          it.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
+        it.show()
+      }
   }
 
   protected fun confirm(title: Int, message: String, yes: () -> Unit) {
@@ -92,7 +105,10 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
   }
 
   open fun interceptBack() = false
-  open fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int = maxOf(bars, keyboard)
+  open val resizeForKeyboard: Boolean get() = false
+
+  open fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int =
+    if (resizeForKeyboard) maxOf(bars, keyboard) else bars
 
   final override fun onCreate(): View = onCreateView()
     .also { view ->

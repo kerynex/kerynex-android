@@ -132,7 +132,7 @@ private class PreviewPage(private val video: Boolean, private val resolve: suspe
             this.scaleType = ImageView.ScaleType.FIT_CENTER
           }, 48.dpi, 48.dpi)
         val bar = controls.grow(SeekBar(host))
-        val time = controls.put(label(size = 13, color = Color.WHITE))
+        val time = controls.put(label(size = 14, color = Color.WHITE))
         bar.max = 1000
         bar.contentDescription = getString(R.string.preview_position)
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {

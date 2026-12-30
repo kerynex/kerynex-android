@@ -57,7 +57,7 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
         .center(), gap = 16)
       root.put(label(getString(R.string.about_version, BuildConfig.VERSION_NAME))
         .center(), gap = 10)
-      root.put(label(caption(R.string.about_copyright), 13, colors.secondary)
+      root.put(label(caption(R.string.about_copyright), 14, colors.secondary)
         .center(), gap = 10)
       root.put(action(caption(R.string.about_notices)) {
         browser = true
@@ -103,7 +103,7 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
                   .toList() }
             }
         }
-        list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 13)
+        list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 14)
           .apply { pad(14, 4) } } })
       }
     }

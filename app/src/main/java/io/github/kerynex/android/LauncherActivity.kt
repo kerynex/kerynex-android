@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import io.github.kerynex.android.modules.login.LoginActivity
 import io.github.kerynex.android.modules.main.HomeActivity
 import io.github.kerynex.android.modules.miniapp.MiniAppActivity
 import io.github.kerynex.android.modules.profile.EditProfileActivity
+import io.github.kerynex.android.modules.profile.UserProfileActivity
 import io.github.kerynex.android.modules.search.SearchActivity
 import io.github.kerynex.android.modules.settings.*
 import io.github.kerynex.android.modules.theme.*
@@ -70,6 +72,17 @@ class LauncherActivity : AppCompatActivity() {
       action?.invoke(allowed)
     }
   }
+  private var photoOwner: BaseActivity? = null
+  private var photoResult: (() -> Unit)? = null
+  private val photoPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val action = photoResult
+    val owner = photoOwner
+    photoOwner = null
+    photoResult = null
+    if (pages.currentActivity === owner) {
+      action?.invoke()
+    }
+  }
   private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
   private val result = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
     val action = receive
@@ -99,6 +112,21 @@ class LauncherActivity : AppCompatActivity() {
     }
   }
 
+  internal fun requestPhotos(page: BaseActivity, permissions: Array<String>, refresh: () -> Unit) {
+    if (pages.currentActivity !== page || null != photoOwner) {
+      return
+    }
+    photoOwner = page
+    photoResult = refresh
+    try {
+      photoPermissions.launch(permissions)
+    } catch (x: Throwable) {
+      photoOwner = null
+      photoResult = null
+      notice(getString(R.string.avatar_album_failed))
+    }
+  }
+
   internal fun launch(page: BaseActivity, intent: Intent, callback: (Intent?) -> Unit) {
     if (pages.currentActivity !== page) {
       return
@@ -109,11 +137,16 @@ class LauncherActivity : AppCompatActivity() {
       result.launch(intent)
     } catch (x: Throwable) {
       release(page)
+      callback(null)
       notice(getString(R.string.error_unknown))
     }
   }
 
   internal fun release(page: BaseActivity) {
+    if (page === photoOwner) {
+      photoOwner = null
+      photoResult = null
+    }
     if (page === resultOwner) {
       resultOwner = null
       receive = null
@@ -144,7 +177,16 @@ class LauncherActivity : AppCompatActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bottom)
       value
     }
-    pages.onActivityChanged = { _, _ ->
+    pages.onActivityChanged = { page, _ ->
+      val adjustment = if (page is BaseActivity && page.resizeForKeyboard) {
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+      } else {
+        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+      }
+      val mode = window.attributes.softInputMode
+      if (adjustment != (mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)) {
+        window.setSoftInputMode((mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustment)
+      }
       ViewCompat.requestApplyInsets(pages)
       false
     }
@@ -239,6 +281,10 @@ class LauncherActivity : AppCompatActivity() {
     Routes.FRIEND_REQUESTS -> FriendRequestsActivity()
     Routes.GROUP_CHATS     -> GroupChatsActivity()
     Routes.CREATE_GROUP    -> CreateGroupActivity()
+    Routes.USER_PROFILE    -> route.substringAfter('/')
+      .toIntOrNull()
+      ?.takeIf { 0 < it }
+      ?.let { UserProfileActivity(it) }
     Routes.EDIT_PROFILE    -> EditProfileActivity()
     Routes.DEVICES         -> DevicesActivity()
     Routes.SETTINGS        -> when (route) {

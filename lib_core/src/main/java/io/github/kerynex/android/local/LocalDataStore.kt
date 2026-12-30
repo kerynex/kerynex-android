@@ -236,6 +236,12 @@ class LocalDataStore @Inject constructor(
           contact.toContentValues(),
           SQLiteDatabase.CONFLICT_REPLACE
         )
+        insertWithOnConflict(
+          "users_cache",
+          null,
+          contact.toUserCacheContentValues(),
+          SQLiteDatabase.CONFLICT_REPLACE
+        )
       }
     }
   }
@@ -330,6 +336,19 @@ class LocalDataStore @Inject constructor(
       .use { cursor ->
         if (cursor.moveToFirst()) cursor.toUserCacheContactData() else null
       }
+  }
+
+  fun getPublicProfile(userId: Int): ContactData? {
+    // Only the local contact record owns the viewer's alias.
+    val contact = readableDatabase.rawQuery(
+      "SELECT * FROM contacts WHERE user_id = ?",
+      arrayOf(userId.toString())
+    )
+      .use { cursor ->
+        if (cursor.moveToFirst()) cursor.toContactData() else null
+      }
+    return getUser(userId)
+      ?.copy(alias = contact?.alias) ?: contact
   }
 
   fun getUserByUsername(username: String): ContactData? {
@@ -1360,7 +1379,7 @@ class LocalDataStore @Inject constructor(
         put("username", username)
         put("nickname", nickname)
         put("avatar_url", avatarURL)
-        put("signature", "")
+        put("signature", signature)
         put("updated_at", nextChangeVersion())
       }
   }
@@ -1494,7 +1513,8 @@ class LocalDataStore @Inject constructor(
       username = getString(getColumnIndexOrThrow("username")),
       nickname = getString(getColumnIndexOrThrow("nickname")),
       avatarURL = getString(getColumnIndexOrThrow("avatar_url")),
-      alias = null
+      alias = null,
+      signature = getString(getColumnIndexOrThrow("signature"))
     )
   }
 

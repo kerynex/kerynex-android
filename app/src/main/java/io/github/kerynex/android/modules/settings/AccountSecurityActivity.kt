@@ -49,43 +49,7 @@ internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
     column()
       .apply {
         put(top(caption(R.string.account_security_title), ::back))
-        grow(scroll(form))
-      }
-  }
-}
-
-internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
-  override fun onCreateView(): View = with(host) {
-    val presenter = own(providers.devices.get())
-    val list = items()
-    watch(presenter.uiState) { state ->
-      list.showRows(buildList {
-        if (state.devices.isEmpty() || state.failed) {
-          list.emptyState(R.drawable.ic_ms_devices, when {
-              state.isLoading -> R.string.loading
-              state.failed    -> R.string.devices_failed
-              else            -> R.string.devices_empty
-            }, action = presenter::loadDevices)
-        }
-        state.devices.forEach { device ->
-          add(ListRow(device.sessionId, device) {
-            val name = device.deviceName.ifBlank { device.deviceModel }
-            val end = if (device.isCurrent) {
-              label(caption(R.string.devices_current), 13, colors.primary)
-            } else {
-              action(caption(R.string.devices_remove_action)) {
-                confirm(R.string.devices_remove_title, getString(R.string.devices_remove_message, name)) { presenter.removeDevice(device) }
-              }
-            }
-            entry(name, getString(R.string.details_pair, device.osVersion, device.appVersion), suffix = end)
-          })
-        }
-      })
-    }
-    column()
-      .apply {
-        put(top(caption(R.string.devices_title), ::back))
-        grow(list)
+        grow(scrollForm(form))
       }
   }
 }

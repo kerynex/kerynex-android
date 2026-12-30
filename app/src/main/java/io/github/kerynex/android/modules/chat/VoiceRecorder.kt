@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import io.github.kerynex.android.modules.chat.recording.RecordPolicy
 import java.io.File
 
 data class VoiceRecording(
@@ -12,16 +13,24 @@ data class VoiceRecording(
 )
 
 class VoiceRecorder(private val context: Context) {
-  private var recorder: MediaRecorder? = null
+  @Volatile private var recorder: MediaRecorder? = null
+  @Volatile private var limited = false
   private var outputFile: File? = null
   private var startedAtMs: Long = 0L
 
   val isRecording: Boolean
     get() = null != recorder
 
+  @Synchronized
   fun start() {
-    check(null == recorder) { "A voice recording is already in progress" }
-    val target = File.createTempFile("kerynex_voice_", ".m4a", context.cacheDir)
+    check(null == recorder)
+    start(File.createTempFile("kerynex_voice_", ".m4a", context.cacheDir), null, null)
+  }
+
+  @Synchronized
+  internal fun start(target: File, onLimit: (() -> Unit)?, onError: (() -> Unit)?) {
+    check(null == recorder)
+    limited = false
     val nextRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       MediaRecorder(context)
     } else {
@@ -36,6 +45,23 @@ class VoiceRecorder(private val context: Context) {
         setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
         setAudioEncodingBitRate(96_000)
         setAudioSamplingRate(44_100)
+        if (null != onLimit) {
+          setMaxDuration(RecordPolicy.AUDIO_LIMIT_MS)
+          setMaxFileSize(RecordPolicy.MAX_BYTES)
+          setOnInfoListener { source, what, _ ->
+            if (source === recorder && !limited &&
+              (MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED == what || MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED == what)
+            ) {
+              limited = true
+              onLimit()
+            }
+          }
+          setOnErrorListener { source, _, _ ->
+            if (source === recorder) {
+              onError?.invoke()
+            }
+          }
+        }
         setOutputFile(target.absolutePath)
         prepare()
         start()
@@ -50,23 +76,30 @@ class VoiceRecorder(private val context: Context) {
     }
   }
 
+  @Synchronized
+  internal fun amplitude(): Float {
+    val peak = runCatching { recorder?.maxAmplitude }
+      .getOrNull() ?: 0
+    return kotlin.math.sqrt((peak / 32767f).coerceIn(0f, 1f))
+  }
+
+  @Synchronized
   fun stop(): VoiceRecording {
-    val activeRecorder = recorder ?: error("No voice recording is in progress")
-    val target = outputFile ?: error("Recording output is unavailable")
+    val activeRecorder = checkNotNull(recorder)
+    val target = checkNotNull(outputFile)
     val elapsed = (SystemClock.elapsedRealtime() - startedAtMs)
       .coerceAtMost(Int.MAX_VALUE.toLong())
       .toInt()
     try {
       activeRecorder.stop()
     } catch (x: Throwable) {
-      if (x is kotlinx.coroutines.CancellationException) {
+      // A limit notification can race Android's automatic stop. The session verifies the tracks afterwards.
+      if (!limited) {
+        target.delete()
         throw x
       }
-      target.delete()
-      throw IllegalStateException("The recording was too short or could not be saved", x)
     } finally {
-      activeRecorder.reset()
-      activeRecorder.release()
+      runCatching { activeRecorder.release() }
       recorder = null
       outputFile = null
       startedAtMs = 0L
@@ -74,12 +107,12 @@ class VoiceRecorder(private val context: Context) {
     return VoiceRecording(target, elapsed)
   }
 
+  @Synchronized
   fun cancel() {
     val target = outputFile
     recorder?.let { activeRecorder ->
       runCatching { activeRecorder.stop() }
-      activeRecorder.reset()
-      activeRecorder.release()
+      runCatching { activeRecorder.release() }
     }
     recorder = null
     outputFile = null

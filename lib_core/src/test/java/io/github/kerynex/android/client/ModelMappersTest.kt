@@ -15,6 +15,18 @@ import org.junit.Test
 
 class ModelMappersTest {
   @Test
+  fun publicProfileIncludesSignatureAndLocalAlias() {
+    val user = com.shared.v1.UserInfo.newBuilder()
+      .setUserId(17)
+      .setSignature("Hello")
+      .build()
+    val result = user.toRelatedContactData("Taylor")
+    assertEquals(17, result.userId)
+    assertEquals("Hello", result.signature)
+    assertEquals("Taylor", result.alias)
+  }
+
+  @Test
   fun textEntitiesSurviveProtocolEncodingAndDecoding() {
     val text = "😀 @Alice https://example.com"
     val mention = io.github.kerynex.android.core.TextEntityData(

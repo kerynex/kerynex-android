@@ -16,7 +16,6 @@ import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.PendingRequestData
 import com.shared.v1.ContactItem
 import com.shared.v1.PendingRequestItem
-import com.shared.v1.UserInfo
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -100,7 +99,7 @@ class ContactApi @Inject constructor(
       )
       .requireMessage()
       .itemsList
-      .map { it.toContactData() }
+      .map { it.toRelatedContactData() }
   }
 
   suspend fun sendFriendRequest(targetUserId: Int, message: String) {
@@ -192,16 +191,7 @@ class ContactApi @Inject constructor(
 }
 
 private fun ContactItem.toData(): ContactData =
-  user.toContactData(alias = if (hasAlias()) alias else null)
-
-private fun UserInfo.toContactData(alias: String? = null): ContactData =
-  ContactData(
-    userId = userId,
-    username = username,
-    nickname = nickname,
-    avatarURL = avatarUrl,
-    alias = alias
-  )
+  user.toRelatedContactData(alias = if (hasAlias()) alias else null)
 
 private fun PendingRequestItem.toData(): PendingRequestData =
   PendingRequestData(

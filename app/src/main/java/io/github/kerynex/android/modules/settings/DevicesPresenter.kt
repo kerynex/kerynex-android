@@ -4,8 +4,9 @@ import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.DeviceData
 import io.github.kerynex.android.core.managers.UserManager
 import javax.inject.Inject
-import kotlinx.coroutines.CancellationException
+import javax.inject.Provider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,11 +15,21 @@ import kotlinx.coroutines.launch
 data class DevicesUiState(
   val devices: List<DeviceData> = emptyList(),
   val isLoading: Boolean = false,
-  val failed: Boolean = false
-)
+  val failed: Boolean = false,
+  val removingSession: String? = null
+) {
+  val showProgress get() = isLoading && devices.isEmpty()
+
+  fun canRemove(target: DeviceData): Boolean {
+    if (isLoading || failed || target.isCurrent || target.sessionId.isBlank()) {
+      return false
+    }
+    return devices.singleOrNull { it.deviceId == target.deviceId } == target
+  }
+}
 
 class DevicesPresenter @Inject constructor(
-  private val userManager: UserManager
+  private val users: Provider<UserManager>
 ) : Presenter() {
 
   private val _uiState = MutableStateFlow(DevicesUiState())
@@ -31,31 +42,32 @@ class DevicesPresenter @Inject constructor(
   fun loadDevices() = updateDevices(null)
 
   fun removeDevice(target: DeviceData) {
-    if (target.isCurrent || target.sessionId.isBlank()) {
-      return
+    if (_uiState.value.canRemove(target)) {
+      updateDevices(target)
     }
-    if (_uiState.value.devices.singleOrNull { it.deviceId == target.deviceId } != target) {
-      return
-    }
-    updateDevices(target)
   }
 
   private fun updateDevices(target: DeviceData?) {
-    if (_uiState.value.isLoading) {
+    val previous = _uiState.value
+    if (previous.isLoading) {
       return
     }
-    _uiState.value = DevicesUiState(isLoading = true)
+    _uiState.value = previous.copy(isLoading = true, failed = false, removingSession = target?.sessionId)
     scope.launch(Dispatchers.IO) {
+      var retained = previous.devices
       try {
+        val userManager = users.get()
         if (null != target) {
           userManager.removeDevice(target.deviceId, target.sessionId)
+          // A failed refresh must not bring back a session that was already revoked.
+          retained = retained - target
         }
-        _uiState.value = DevicesUiState(devices = userManager.listDevices())
+        val devices = userManager.listDevices()
+        ensureActive()
+        _uiState.value = DevicesUiState(devices)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.value = DevicesUiState(failed = true)
+        ensureActive()
+        _uiState.value = DevicesUiState(retained, failed = true)
       }
     }
   }

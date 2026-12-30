@@ -147,16 +147,16 @@ internal class MessageBubbles(
     val remote = item as? ChatMessageItem.Remote
     val event = item.content as? MessageContent.GroupEvent
     if (null != event) {
-      return@with label(groupEventText(event, state.senderNames), 13, colors.onSurfaceVariant)
+      return@with label(groupEventText(event, state.senderNames), 14, colors.onSurfaceVariant)
         .center()
-        .apply { pad(18, 9) }
+        .apply { pad(18, 10) }
     }
     val own = item.senderId == state.currentUserId
     val sender = state.senderNames[item.senderId] ?: getString(R.string.chat_user_fallback, item.senderId)
     val container = row()
       .apply {
         this.gravity = (if (own) Gravity.END else Gravity.START) or Gravity.TOP
-        setPadding((if (own) 52 else 12).dpi, (if (row.showSenderIdentity) 9 else 2).dpi, (if (own) 12 else 52).dpi, 2.dpi)
+        setPadding((if (own) 52 else 12).dpi, (if (row.showSenderIdentity) 10 else 2).dpi, (if (own) 12 else 52).dpi, 2.dpi)
       }
     if (!own && state.isGroupConversation) {
       container.put(if (row.showSenderIdentity) avatar(sender, state.senderAvatarURLs[item.senderId], 34) else Space(host), 40.dpi)
@@ -164,15 +164,15 @@ internal class MessageBubbles(
     val bubble = container.put(column()
       .apply {
         this.background = box(if (own) colors.primaryContainer else colors.surface, 18)
-        pad(13, 9)
+        pad(14, 10)
       })
     if (!own && row.showSenderIdentity && state.isGroupConversation) {
-      bubble.put(label(sender, 13, colors.primary, true))
+      bubble.put(label(sender, 14, colors.primary, true))
     }
     item.replyToMessageId?.let { id ->
       val preview = item.replyPreview
       val reference = preview?.let { getString(R.string.details_pair, it.senderNickname, io.github.kerynex.android.modules.conversations.localizedMessage(host, it.text)) } ?: getString(R.string.chat_reply_reference, id)
-      bubble.put(label(reference, 13, colors.secondary)
+      bubble.put(label(reference, 14, colors.secondary)
         .single()
         .apply {
           setOnClickListener { presenter.revealMessage(id) }
@@ -180,17 +180,17 @@ internal class MessageBubbles(
     }
     val content = content(item, state)
     bubble.put(content, WRAP_CONTENT, gap = 2)
-    val tag = bubble.put(row(), gap = 3)
+    val tag = bubble.put(row(), gap = 4)
     tag.gravity = Gravity.END or Gravity.CENTER_VERTICAL
     if (item.edited) {
-      tag.put(label(caption(R.string.message_edited), 11, colors.secondary))
+      tag.put(label(caption(R.string.message_edited), 12, colors.secondary))
     }
-    tag.put(label(item.createdAt.formatMessageTime(), 11, colors.onSurfaceVariant), gap = if (item.edited) 4 else 0)
+    tag.put(label(item.createdAt.formatMessageTime(), 12, colors.onSurfaceVariant), gap = if (item.edited) 4 else 0)
     if (item is ChatMessageItem.Local) {
       if (MessageSendState.FAILED == item.sendState) {
         tag.put(action(caption(R.string.chat_send_retry)) { presenter.retryMessage(item.data.clientMessageId) })
       } else if (MessageSendState.SENDING == item.sendState) {
-        tag.put(label(caption(R.string.chat_send_state_sending), 11, colors.secondary), gap = 4)
+        tag.put(label(caption(R.string.chat_send_state_sending), 12, colors.secondary), gap = 4)
       }
     }
     if (null != remote && state.pendingMessageActionId != remote.data.messageId) {
@@ -210,7 +210,7 @@ internal class MessageBubbles(
           val emoji = reaction.emoji
           val active = emoji in remote.data.reactions?.selectedEmojisList.orEmpty()
           ListRow(emoji, reaction to active) {
-            label(getString(R.string.reaction_count, emoji, reaction.count), 13, colors.primary)
+            label(getString(R.string.reaction_count, emoji, reaction.count), 14, colors.primary)
               .apply {
                 press(if (active) colors.tertiaryContainer else colors.surfaceVariant) { reactions.toggle(remote.data, emoji) }
                 pad(8, 6)
@@ -263,9 +263,9 @@ internal class MessageBubbles(
             put(if (streamContentUsesMarkdown(body.contentType)) formatted(body.accumulatedText) else label(body.accumulatedText))
           }
           if (MessageStreamPhase.ERROR == body.phase) {
-            put(label(body.errorMessage?.ifBlank { null } ?: getString(R.string.message_stream_interrupted), 13, colors.error))
+            put(label(body.errorMessage?.ifBlank { null } ?: getString(R.string.message_stream_interrupted), 14, colors.error))
           } else if (!body.phase.isTerminal) {
-            put(label(caption(R.string.message_stream_generating), 13, colors.primary))
+            put(label(caption(R.string.message_stream_generating), 14, colors.primary))
           }
         }
       is MessageContent.Image    -> {
@@ -325,7 +325,7 @@ internal class MessageBubbles(
                 this.scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(symbol(Glyph.PLAY))
               }
-            }, 205.dpi, 126.dpi)
+            }, 206.dpi, 126.dpi)
           fun preview() {
             media.show(poster, true) { presenter.localMedia(body.fileId) }
           }

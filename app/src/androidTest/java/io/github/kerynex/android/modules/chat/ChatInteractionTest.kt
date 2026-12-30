@@ -20,6 +20,49 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatInteractionTest {
+  @Test
+  fun localSearchHidesComposerAndRestoresItsDraft() = onHost {
+    openChat()
+    fun LauncherActivity.editor(hint: Int) = front.tree()
+      .filterIsInstance<EditText>()
+      .firstOrNull { it.isShown && getString(hint) == it.hint?.toString() }
+    onActivity { host ->
+      checkNotNull(host.editor(R.string.chat_placeholder))
+        .setText("Draft")
+      host.button(R.string.chat_search)
+        .performClick()
+    }
+    awaitView("revealed search field") {
+      editor(R.string.chat_search)
+        ?.hasFocus() ?: false
+    }
+    onActivity { host ->
+      assertNull(host.editor(R.string.chat_placeholder))
+      checkNotNull(host.editor(R.string.chat_search))
+        .setText("History")
+      host.button(R.string.chat_clear_search)
+        .performClick()
+      assertEquals("", host.editor(R.string.chat_search)?.text
+        ?.toString())
+      host.button(R.string.chat_close_search)
+        .performClick()
+    }
+    awaitView("composer recovered") {
+      null == editor(R.string.chat_search) && "Draft" == editor(R.string.chat_placeholder)?.text
+        ?.toString()
+    }
+    onActivity { host ->
+      host.editor(R.string.chat_placeholder)?.text
+        ?.clear()
+      host.button(R.string.chat_search)
+        .performClick()
+      host.onBackPressedDispatcher.onBackPressed()
+    }
+    awaitView("back during reveal") {
+      stack.currentActivity is ChatActivity && null != editor(R.string.chat_placeholder) && null == editor(R.string.chat_search)
+    }
+  }
+
   private val conversation = "920001000009"
   private val LauncherActivity.history: RecyclerView
     get() = front.tree()

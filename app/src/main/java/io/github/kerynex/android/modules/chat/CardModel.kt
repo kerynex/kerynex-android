@@ -71,7 +71,7 @@ private class CardRenderer(
 
   private fun buttons(parent: LinearLayout, actions: JSONArray?) {
     actions?.objects { action ->
-      parent.put(context.action(action.optString("title"), "positive" == action.optString("style")) { execute(action) }, gap = 5)
+      parent.put(context.action(action.optString("title"), "positive" == action.optString("style")) { execute(action) }, gap = 6)
         .isEnabled = action.optBoolean("isEnabled", true)
       if (state.isShowCardVisible(action)) {
         action.optJSONObject("card")
@@ -107,7 +107,7 @@ private class CardRenderer(
         "large"      -> 20
         "extraLarge" -> 24
         "small"      -> 12
-        else         -> 15
+        else         -> 16
       }, if (item.optBoolean("isSubtle")) colors.secondary else colors.onSurface, "bolder" == item.optString("weight"))
       "RichTextBlock"                    -> {
         val inlines = item.optJSONArray("inlines") ?: JSONArray()
@@ -170,6 +170,7 @@ private class CardRenderer(
         when (type) {
           "Input.Toggle"    -> put(CheckBox(context)
             .apply {
+              this.textSize = 16f
               this.text = item.optString("title")
               this.isChecked = text == item.optString("valueOn", "true")
               setOnCheckedChangeListener { _, checked ->
@@ -186,6 +187,7 @@ private class CardRenderer(
               ?.objects { choice ->
                 val option = choice.optString("value")
                 val button: CompoundButton = if (multiple) CheckBox(context) else RadioButton(context)
+                button.textSize = 16f
                 button.text = choice.optString("title")
                 button.isChecked = option in selected
                 button.setOnCheckedChangeListener { _, checked ->

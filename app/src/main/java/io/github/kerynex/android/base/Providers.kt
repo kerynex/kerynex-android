@@ -13,6 +13,7 @@ import io.github.kerynex.android.modules.login.LoginPresenter
 import io.github.kerynex.android.modules.main.ConnectionPresenter
 import io.github.kerynex.android.modules.profile.EditProfilePresenter
 import io.github.kerynex.android.modules.profile.ProfilePresenter
+import io.github.kerynex.android.modules.profile.UserProfilePresenter
 import io.github.kerynex.android.modules.search.SearchPresenter
 import io.github.kerynex.android.modules.settings.AccountSecurityPresenter
 import io.github.kerynex.android.modules.settings.BlockedUsersPresenter
@@ -36,6 +37,7 @@ class Providers @Inject constructor(
   val connection: Provider<ConnectionPresenter>,
   val editProfile: Provider<EditProfilePresenter>,
   val profile: Provider<ProfilePresenter>,
+  val userProfile: Provider<UserProfilePresenter>,
   val search: Provider<SearchPresenter>,
   val accountSecurity: Provider<AccountSecurityPresenter>,
   val blockedUsers: Provider<BlockedUsersPresenter>,

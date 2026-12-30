@@ -11,7 +11,6 @@ import com.api.v1.User
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.DeviceData
 import io.github.kerynex.android.core.ProfileData
-import com.shared.v1.UserInfo
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -80,7 +79,7 @@ class UserApi @Inject constructor(
       )
       .requireMessage()
 
-    return if (response.hasUser()) response.user.toContactData() else null
+    return if (response.hasUser()) response.user.toRelatedContactData() else null
   }
 
   suspend fun getAccountType(userId: Int): com.shared.v1.AccountType? =
@@ -106,7 +105,7 @@ class UserApi @Inject constructor(
       .requireMessage()
 
     return userIds.mapNotNull { userId ->
-      response.usersMap[userId]?.toContactData()
+      response.usersMap[userId]?.toRelatedContactData()
     }
   }
 
@@ -158,15 +157,5 @@ private fun User.toProfileData(): ProfileData {
     signature = signature,
     phone = if (hasPhone()) phone else null,
     email = if (hasEmail()) email else null
-  )
-}
-
-private fun UserInfo.toContactData(): ContactData {
-  return ContactData(
-    userId = userId,
-    username = username,
-    nickname = nickname,
-    avatarURL = avatarUrl,
-    alias = null
   )
 }

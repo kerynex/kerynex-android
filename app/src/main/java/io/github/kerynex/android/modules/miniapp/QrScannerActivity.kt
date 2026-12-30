@@ -44,7 +44,7 @@ internal fun Context.scanNotice(
     put(label(caption(R.string.qr_title), 22, bold = true)
       .center())
     if (forMiniApp) {
-      put(label(caption(R.string.qr_privacy), 15, colors.secondary), gap = 16)
+      put(label(caption(R.string.qr_privacy), 16, colors.secondary), gap = 16)
     }
     if (unavailable) {
       put(label(caption(R.string.qr_unavailable), color = colors.error), gap = 10)
@@ -185,7 +185,7 @@ class QrScannerActivity : AppCompatActivity() {
     control(close, Gravity.TOP or Gravity.END)
     control(photo, Gravity.BOTTOM or Gravity.END)
     control(flash, Gravity.BOTTOM or Gravity.START)
-    val hint = label(caption(R.string.qr_guide), 15, Color.WHITE)
+    val hint = label(caption(R.string.qr_guide), 16, Color.WHITE)
       .apply {
         this.background = box(0x99000000.toInt(), 22)
         pad(20, 10)

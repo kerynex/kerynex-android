@@ -7,12 +7,13 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
 import android.provider.MediaStore
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.inputmethod.InputMethodManager
+import io.github.kerynex.android.modules.profile.UserProfileActivity
 import android.widget.*
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsCompat
@@ -43,9 +44,15 @@ internal class ChatActivity(private val conversationID: String, private var expl
   private lateinit var chatTitle: TextView
   private lateinit var status: TextView
   private lateinit var suggestions: RecyclerView
-  private lateinit var searchBox: LinearLayout
+  private val group = (conversationID.toLongOrNull() ?: 0L) in 1L..Int.MAX_VALUE.toLong()
+  private var composer: ChatComposer? = null
+  private lateinit var messageBar: View
+  private lateinit var searchBar: ChatSearchBar
+  private lateinit var face: FrameLayout
+  private var faceName: String? = null
+  private var faceURL: String? = null
+  private var profile: ContactData? = null
   private lateinit var results: RecyclerListView
-  private lateinit var query: EditText
   private var entities = emptyList<TextEntityData>()
   private var before = ""
   private var draftReady = false
@@ -61,29 +68,44 @@ internal class ChatActivity(private val conversationID: String, private var expl
 
   override fun onCreateView(): View = with(host) {
     val root = column()
-    val heading = root.put(row()
+    val searchIcon = iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) }
+    val heading = row()
       .apply {
-        put(iconButton(Glyph.BACK, R.string.back) { back() })
-        chatTitle = grow(label(caption(R.string.chat_title), 19, bold = true)
-          .single())
-        chatTitle.setOnClickListener {
-          val state = presenter.uiState.value
-          if (state.isGroupConversation) {
-            conversationID.toIntOrNull()
-              ?.let { open(Routes.groupDetailRoute(it)) }
-          } else if (0 < state.conversationPeerId) {
-            presenter.showMentionedUser(state.conversationPeerId)
-          }
-        }
-        put(iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) })
-        tools = put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
         this.minimumHeight = 54.dpi
-      })
-    heading.setBackgroundColor(colors.surface)
-    status = root.put(label("", 13, colors.primary)
+        setBackgroundColor(colors.surface)
+        put(iconButton(Glyph.BACK, R.string.back) { back() })
+        if (!group) {
+          face = put(FrameLayout(host), 40.dpi, 40.dpi)
+            .apply {
+              this.contentDescription = getString(R.string.user_profile_title)
+              setTag(R.id.localized_description, R.string.user_profile_title)
+              press(radius = 20) { showProfile() }
+            }
+        }
+        chatTitle = grow(label(caption(R.string.chat_title), 20, bold = true)
+          .single()
+          .apply {
+            this.minHeight = 48.dpi
+            this.gravity = Gravity.CENTER_VERTICAL
+            pad(if (group) 0 else 10, 0)
+            setOnClickListener {
+              if (group) {
+                conversationID.toIntOrNull()
+                  ?.let { open(Routes.groupDetailRoute(it)) }
+              } else {
+                showProfile()
+              }
+            }
+          })
+        put(searchIcon)
+        tools = put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
+      }
+    searchBar = ChatSearchBar(heading, searchIcon, presenter) { search(false) }
+    root.put(searchBar.root)
+    status = root.put(label("", 14, colors.primary)
       .center()
       .apply {
-        pad(10, 5)
+        pad(10, 6)
         setOnClickListener { presenter.retryLoad() }
       })
     val body = root.grow(FrameLayout(host))
@@ -103,19 +125,12 @@ internal class ChatActivity(private val conversationID: String, private var expl
         this.bottomMargin = 14.dpi
       })
     history = ChatHistory(list, presenter, latest, MessageBubbles(host, lifetime, presenter, reactions, media, ::actions, ::export, ::mini))
-    searchBox = column()
+    results = items()
       .apply {
         setBackgroundColor(colors.surface)
         this.isVisible = false
-        put(row()
-          .apply {
-            query = grow(field(R.string.chat_search_local_hint))
-            query.doAfterTextChanged { presenter.setSearchQuery(it.toString()) }
-            put(iconButton(Glyph.CLOSE, R.string.chat_close_search) { search(false) })
-          })
-        results = grow(items())
       }
-    body.addView(searchBox, MATCH_PARENT, MATCH_PARENT)
+    body.addView(results, MATCH_PARENT, MATCH_PARENT)
     suggestions = root.put(items(), height = 140.dpi)
     banner = root.put(label("", 14, colors.primary)
       .single()
@@ -124,31 +139,50 @@ internal class ChatActivity(private val conversationID: String, private var expl
         pad(16, 10)
         setOnClickListener { resetMode() }
       })
-    val emoji = iconButton(Glyph.EMOJI, R.string.chat_emoji) {}
-    root.put(row()
-      .apply {
-        pad(3, 6)
-        attachments = put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
-        put(emoji)
-        input = grow(field(R.string.chat_placeholder)
-          .apply {
-            this.isSingleLine = false
-            this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            this.maxLines = 5
-            this.minHeight = 55.dpi
-            setPadding(12.dpi, 17.dpi, 12.dpi, 8.dpi)
-          })
-        record = put(iconButton(Glyph.MIC, R.string.voice_record) { voice() })
-        send = put(iconButton(Glyph.SEND, R.string.chat_send) { submit() })
-          .apply {
-            this.background = box(colors.primary, 28)
-            setImageDrawable(symbol(Glyph.SEND, colors.onPrimary))
-          }
-      })
+    val emoji: ImageButton
+    if (group) {
+      emoji = iconButton(Glyph.EMOJI, R.string.chat_emoji) {}
+      messageBar = root.put(row()
+        .apply {
+          pad(4, 6)
+          attachments = put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
+          put(emoji)
+          input = grow(field(R.string.chat_placeholder)
+            .apply {
+              this.isSingleLine = false
+              this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+              this.maxLines = 5
+              this.minHeight = 56.dpi
+              setPadding(12.dpi, 18.dpi, 12.dpi, 8.dpi)
+            })
+          record = put(iconButton(Glyph.MIC, R.string.voice_record) { voice() })
+          send = put(iconButton(Glyph.SEND, R.string.chat_send) { submit() })
+            .apply {
+              this.background = box(colors.primary, 28)
+              setImageDrawable(symbol(Glyph.SEND, colors.onPrimary))
+            }
+        })
+    } else {
+      val privateBar = ChatComposer(
+        host, presenter, media,
+        { permission, reply -> host.prompt(this@ChatActivity, permission, reply) },
+        {
+          keyboard.close()
+          attachMedia()
+        },
+        ::submit,
+        { history.sent() }
+      )
+      composer = privateBar
+      input = privateBar.input
+      emoji = privateBar.emoji
+      messageBar = root.put(privateBar.root)
+    }
     keyboard = ChatKeyboard(root, input, root.put(FrameLayout(host), height = 0), emoji) { emojiText ->
       val updated = insertTextAtSelection(value(), emojiText)
       replace(updated, adjustTextEntities(before, updated.text, entities))
     }
+    composer?.closeKeyboard = { keyboard.close() }
     input.doAfterTextChanged {
       val text = it.toString()
       entities = adjustTextEntities(before, text, entities)
@@ -181,14 +215,54 @@ internal class ChatActivity(private val conversationID: String, private var expl
       }
       draftReady = true
     }
-    root
+    val overlay = composer?.layers ?: return@with root
+    FrameLayout(host)
+      .apply {
+        addView(root, MATCH_PARENT, MATCH_PARENT)
+        addView(overlay, MATCH_PARENT, MATCH_PARENT)
+      }
+  }
+
+  private fun showProfile() {
+    val userId = presenter.uiState.value.conversationPeerId
+    if (0 >= userId || (composer?.recording ?: false)) {
+      return
+    }
+    keyboard.close()
+    val page = UserProfileActivity(userId, chatTitle.text.toString(), faceURL) { user ->
+      profile = user
+      renderTitle(presenter.uiState.value)
+    }
+    page.origin = { face }
+    presentActivity(page)
+  }
+
+  private fun renderTitle(state: ChatUiState) = with(host) {
+    val peer = state.conversationPeerId
+    val user = profile?.takeIf { it.userId == peer }
+    val title = user?.displayName() ?: state.conversationTitle.ifBlank {
+      state.senderNames[peer] ?: when {
+        group    -> getString(R.string.chat_group_fallback, conversationID)
+        0 < peer -> getString(R.string.chat_user_fallback, peer)
+        else     -> getString(R.string.chat_conversation_fallback, conversationID)
+      }
+    }
+    chatTitle.text = title
+    chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
+    if (!group) {
+      val url = user?.avatarURL ?: state.conversationAvatarURL?.takeIf { it.isNotBlank() } ?: state.senderAvatarURLs[peer]
+      if (url != faceURL || title != faceName && url.isNullOrBlank()) {
+        faceName = title
+        faceURL = url
+        face.removeAllViews()
+        face.addView(avatar(title, url, 40), MATCH_PARENT, MATCH_PARENT)
+      }
+    }
   }
 
   private fun render(state: ChatUiState) = with(host) {
-    chatTitle.text = state.conversationTitle.ifBlank {
-      if (state.isGroupConversation) getString(R.string.chat_group_fallback, conversationID) else getString(R.string.chat_conversation_fallback, conversationID)
-    }
-    chatTitle.contentDescription = if (state.isGroupConversation) getString(R.string.chat_group_details_hint) else chatTitle.text
+    renderTitle(state)
+    composer?.refresh(allowMedia, null != editing)
     tools.isVisible = null != state.agentInfo || state.agentToolsLoadFailed
     status.text = when {
       state.isLoading || state.isLocatingMessage -> getString(R.string.loading)
@@ -212,9 +286,13 @@ internal class ChatActivity(private val conversationID: String, private var expl
   }
 
   private fun refreshInput() {
-    send.isVisible = input.text.isNotBlank()
-    attachments.isVisible = allowMedia
-    record.isVisible = allowMedia && !send.isVisible
+    if (group) {
+      send.isVisible = input.text.isNotBlank()
+      attachments.isVisible = allowMedia
+      record.isVisible = allowMedia && !send.isVisible
+    } else {
+      composer?.refresh(allowMedia, null != editing)
+    }
     suggest(presenter.uiState.value)
   }
 
@@ -263,7 +341,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
           rows.add(ListRow(item.command, item) { entry(item.command, item.description) { insertCommand(item.command) } })
         }
     }
-    suggestions.isVisible = rows.isNotEmpty()
+    suggestions.isVisible = !searchBar.opened && rows.isNotEmpty()
     suggestions.showRows(rows)
   }
 
@@ -319,6 +397,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
     editing = null
     savedInput?.let { replace(it.first, it.second) }
     savedInput = null
+    refreshInput()
   }
 
   private fun actions(item: ChatMessageItem.Remote) = with(host) {
@@ -409,17 +488,17 @@ internal class ChatActivity(private val conversationID: String, private var expl
   }
 
   private fun search(enabled: Boolean) {
-    searchBox.isVisible = enabled
+    if (composer?.recording ?: false) {
+      return
+    }
     if (enabled) {
       keyboard.close()
-      query.requestFocus()
-      host.getSystemService(InputMethodManager::class.java)
-        .showSoftInput(query, 0)
-    } else {
-      query.hideIme()
-      query.text.clear()
-      presenter.closeSearch()
     }
+    searchBar.show(enabled)
+    results.isVisible = enabled
+    messageBar.isVisible = !enabled
+    banner.isVisible = !enabled && (null != reply || null != editing)
+    suggest(presenter.uiState.value)
   }
 
   private fun renderResults(state: ChatSearchState) = with(host) {
@@ -441,7 +520,8 @@ internal class ChatActivity(private val conversationID: String, private var expl
         else                    -> null
       }
       if (null != label && isEmpty()) {
-        results.emptyState(R.drawable.ic_ms_search_off, label) {
+        val detail = if (R.string.chat_search_prompt == label) R.string.chat_search_local_hint else 0
+        results.emptyState(R.drawable.ic_ms_search_off, label, detail) {
           if (state.failed) {
             presenter.retrySearch()
           }
@@ -544,13 +624,19 @@ internal class ChatActivity(private val conversationID: String, private var expl
     }
   }
 
+  // Before Android 11, IME insets rely on adjustResize. Only the local tray consumes their height.
+  override val resizeForKeyboard get() = Build.VERSION_CODES.R > Build.VERSION.SDK_INT
+
   override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
     this.keyboard.insets(keyboardHeight(keyboard, bars))
     return bars
   }
 
   override fun interceptBack(): Boolean {
-    if (searchBox.isVisible) {
+    if (composer?.consumeBack() ?: false) {
+      return true
+    }
+    if (searchBar.opened) {
       search(false)
       return true
     }
@@ -559,6 +645,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
 
   override fun onStart() {
     presenter.visible()
+    composer?.start()
     super.onStart()
   }
 
@@ -571,7 +658,9 @@ internal class ChatActivity(private val conversationID: String, private var expl
     }
     voiceDialog?.dismiss()
     voiceDialog = null
-    if (recorder.isRecording) {
+    composer?.stop()
+    searchBar.stop()
+    if (group && recorder.isRecording) {
       recorder.cancel()
     }
     presenter.hidden()
@@ -579,6 +668,7 @@ internal class ChatActivity(private val conversationID: String, private var expl
   }
 
   override fun onDestroy() {
+    composer?.destroy()
     history.destroy()
     keyboard.destroy()
     super.onDestroy()
