@@ -4,7 +4,7 @@ import android.text.Spanned
 import android.text.style.ClickableSpan
 import android.widget.EditText
 import android.widget.TextView
-import com.shared.v1.MessageEntityType.*
+import io.github.kerynex.android.core.MessageEntityType.*
 import io.github.kerynex.android.*
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.widgets.*
@@ -24,16 +24,24 @@ class MessageBubbleTest {
       {"type":"Action.ShowCard","title":"More","card":{"body":[{"type":"TextBlock","text":"Nested"}]}}
     ]}"""
     var result: Pair<String, String>? = null
-    val root = CardModel(json).view(context, "", { null }, {}, { _, _ -> }) { verb, values -> result = verb to values }
-    root.text("OK")!!.performClick()
+    val root = CardModel(json)
+      .view(context, "", { null }, {}, { _, _ -> }) { verb, values -> result = verb to values }
+    root.text("OK")!!
+      .performClick()
     assertNull(result)
     assertNotNull(root.text("required"))
-    root.tree().filterIsInstance<EditText>().first().setText("Alice")
-    root.text("Toggle")!!.performClick()
+    root.tree()
+      .filterIsInstance<EditText>()
+      .first()
+      .setText("Alice")
+    root.text("Toggle")!!
+      .performClick()
     assertNotNull(root.text("Details"))
-    root.text("More")!!.performClick()
+    root.text("More")!!
+      .performClick()
     assertNotNull(root.text("Nested"))
-    root.text("OK")!!.performClick()
+    root.text("OK")!!
+      .performClick()
     val payload = requireNotNull(result)
     assertEquals("send", payload.first)
     val data = JSONObject(payload.second)
@@ -74,7 +82,9 @@ class MessageBubbleTest {
         val renderer = MessageBubbles(host, scope, presenter, reactions, media, { selected = it.data.messageId }, { saved = it }, { _, _ -> })
         val row = ChatTimelineItem.Message(ChatMessageItem.Remote(message), true)
         val bubble = renderer.create(row, ChatUiState(currentUserId = 1))
-        val action = bubble.tree().filterIsInstance<TextView>().first { it.text.contains("sample.pdf") }
+        val action = bubble.tree()
+          .filterIsInstance<TextView>()
+          .first { it.text.contains("sample.pdf") }
         action.performClick()
         assertEquals(file, saved)
         assertFalse(presenter.uiState.value.mediaURLs.containsKey("file-key"))
@@ -82,7 +92,10 @@ class MessageBubbleTest {
         assertEquals(75L, selected)
         selected = null
         val blocked = renderer.create(row, ChatUiState(currentUserId = 1, pendingMessageActionId = 75))
-        blocked.tree().filterIsInstance<TextView>().first { it.text.contains("sample.pdf") }.performLongClick()
+        blocked.tree()
+          .filterIsInstance<TextView>()
+          .first { it.text.contains("sample.pdf") }
+          .performLongClick()
         assertNull(selected)
         val partial = MessageContent.Stream(MessageStreamPhase.ERROR, accumulatedText = "partial", errorMessage = "interrupted")
         val stream = ChatTimelineItem.Message(ChatMessageItem.Remote(message.copy(content = partial)), true)

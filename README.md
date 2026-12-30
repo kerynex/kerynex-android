@@ -12,16 +12,22 @@
 
 ## 快速开始
 
-**开发环境** · JDK 21 · Android SDK 36 · Buf CLI
+**开发环境** · JDK 21 · Android SDK 37 · NDK 28.2.13676358 · Buf CLI 1.76.0 · Rust 1.95.0 · cargo-ndk 4.1.2
 
-将依赖仓库放在同级目录 `../kerynex-proto/`。在 `kerynex-android/` 下执行以下命令。
+在 Android Studio 中安装 SDK 和 NDK。安装 Buf 和 rustup，确保命令在 PATH 中可用。工程自带固定版本的协议源码，位于 protocol/schema，可单独检出 Android 工程。Windows 使用 GNU 版 Rust 工具链或安装 MSVC 构建工具。
 
 ```sh
+rustup toolchain install 1.95.0 --profile minimal
+rustup override set 1.95.0
+rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
 ./gradlew generateProtocol
-./gradlew test assembleDebug assembleDebugAndroidTest
+./gradlew :lib_core:testDebugUnitTest :app:testUniversalDebugUnitTest :app:assembleDebug :app:assembleUniversalDebugAndroidTest
 ```
 
-应用安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。构建测试 APK 不会自动执行设备测试。安装需要 Android 8.0（API 26）或更高版本。Windows 请用 `gradlew.bat`。
+应用安装包位于 `app/build/outputs/apk/universal/debug/app-debug.apk`。构建测试 APK 不会自动执行设备测试。安装需要 Android 8.0（API 26）或更高版本。Windows 请用 `gradlew.bat`。
+
+Debug 默认输出一个通用 APK。Release 在 app/build/outputs/apk 下输出 armeabi-v7a、arm64-v8a、x86、x86_64、双 ARM 和全量兼容六个 APK。正式标签只发布全量兼容包。通过「设置 → 缓存管理」可清理已下载媒体，保留聊天记录。
 
 ## 连接自己的服务
 
@@ -78,8 +84,9 @@ kerynex.wsUrl=wss://gateway.example.invalid/ws
 在 Linux 或 macOS 上设置 `ANDROID_HOME` 并安装 Android SDK Build Tools 36.0.0 和 Python 3。下列命令会检查 APK 与 AAB 中的 Protobuf 消息类、反射方法和字段是否在 R8 优化后保留。还应在设备上用签名的发布包确认能加载登录方式、完成登录并收发消息。
 
 ```sh
-./gradlew :app:assembleRelease :app:bundleRelease
-python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
+./gradlew :app:assembleRelease :app:bundleUniversalRelease
+python3 scripts/verify-abis.py app/build/outputs/apk
+python3 scripts/verify-release.py app/build/outputs/apk/universal/release/*.apk app/build/outputs/bundle/universalRelease/*.aab
 ```
 
 在「设置 → 关于 → 第三方声明」输入库名或 Maven 坐标，即可离线查阅随包声明。构建按归档摘要匹配[依赖清单](app/notices/runtime.tsv)，提取独立许可文件和按字节索引的第三方声明。部分组件只提供条款名称和链接，打开链接需要网络。更新依赖时请按[核对步骤](app/notices/README.md)同步清单。
@@ -91,10 +98,17 @@ python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/
 | [`app/src/main/`](app/src/main/) | 应用、界面和资源 |
 | [`lib_ktv/`](lib_ktv/) | 页面栈、生命周期和转场动画 |
 | [`modules/`](app/src/main/java/io/github/kerynex/android/modules/) | 登录、会话、群组与设置页面 |
-| [`protocol/`](protocol/) | 本地协议生成和 Kotlin 绑定 |
+| [lib_core](lib_core/) | Rust 通信、SQLite 与 Android 接入 |
+| [`protocol/`](protocol/) | Java Lite 消息类与 Rust 协议描述文件 |
 | [`app/src/test/`](app/src/test/) | JVM 测试 |
 | [`app/src/androidTest/`](app/src/androidTest/) | Android 设备测试 |
 | [`gradle/libs.versions.toml`](gradle/libs.versions.toml) | 依赖版本 |
+
+### 跟踪一次业务请求
+
+Kotlin 通过 [KerynexNative](lib_core/src/main/java/io/github/kerynex/android/core/KerynexNative.java) 把请求交给 [JNI 入口](lib_core/rust/android/src/lib.rs)。[Rust 核心](lib_core/rust/core/src/lib.rs) 根据 `op` 分发请求。`rpc` 使用 [reqwest](lib_core/rust/core/src/network.rs) 发送 Protobuf，`transfer` 处理文件上传和下载。[WebSocket 网关](lib_core/rust/core/src/gateway.rs) 使用 tokio-tungstenite，将原始推送帧交回 Android 端解析。
+
+发送消息时，页面先显示本地气泡。HTTP 回包会关联服务端消息 ID，WebSocket 也可以用会话、发送者和 `client_message_id` 直接确认同一条消息。SQLite 在同一事务内保存消息并清理对应的发送队列记录。
 
 ## 版本发布
 

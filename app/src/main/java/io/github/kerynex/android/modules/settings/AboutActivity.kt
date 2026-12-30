@@ -1,5 +1,6 @@
 package io.github.kerynex.android.modules.settings
 
+import io.github.kerynex.android.ktv.dpi
 import android.view.View
 import android.widget.*
 import androidx.core.view.isVisible
@@ -11,14 +12,14 @@ import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
-internal class AboutActivity : Page(Routes.ABOUT) {
+internal class AboutActivity : BaseActivity(Routes.ABOUT) {
   private lateinit var root: LinearLayout
   private var selection: String? = null
   private var browser = false
   private var filter = ""
   private var reading: Job? = null
 
-  override fun body(): View {
+  override fun onCreateView(): View {
     root = host.column()
     display()
     return root
@@ -47,14 +48,18 @@ internal class AboutActivity : Page(Routes.ABOUT) {
       }
     }))
     if (!browser) {
-      root.put(ImageView(host).apply {
-        setImageResource(R.drawable.ic_kerynex_logo)
-        setColorFilter(colors.primary)
-      }, height = dp(96), gap = 40)
-      root.put(label(getString(R.string.app_name), 26, bold = true).center(), gap = 16)
-      root.put(label(getString(R.string.about_version, BuildConfig.VERSION_NAME)).center(), gap = 10)
-      root.put(label(getString(R.string.about_copyright), 13, colors.secondary).center(), gap = 10)
-      root.put(action(getString(R.string.about_notices)) {
+      root.put(ImageView(host)
+        .apply {
+          setImageResource(R.drawable.ic_kerynex_logo)
+          setColorFilter(colors.primary)
+        }, height = 96.dpi, gap = 40)
+      root.put(label(caption(R.string.app_name), 26, bold = true)
+        .center(), gap = 16)
+      root.put(label(getString(R.string.about_version, BuildConfig.VERSION_NAME))
+        .center(), gap = 10)
+      root.put(label(caption(R.string.about_copyright), 13, colors.secondary)
+        .center(), gap = 10)
+      root.put(action(caption(R.string.about_notices)) {
         browser = true
         display()
       }, gap = 32)
@@ -63,11 +68,14 @@ internal class AboutActivity : Page(Routes.ABOUT) {
     val search = root.put(field(R.string.notice_search))
     search.isVisible = null == selected
     val list = root.grow(items())
+    list.emptyState(R.drawable.ic_ms_description, R.string.notice_empty)
     reading = lifetime.launch {
       val index = withContext(Dispatchers.IO) {
-        assets.open("third-party/index.tsv").bufferedReader().useLines { lines ->
-          lines.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
-        }
+        assets.open("third-party/index.tsv")
+          .bufferedReader()
+          .useLines { lines ->
+            lines.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
+          }
       }
       if (null == selected) {
         search.doAfterTextChanged { text ->
@@ -81,16 +89,22 @@ internal class AboutActivity : Page(Routes.ABOUT) {
                 display()
               }
             }
-          }.ifEmpty { listOf(ListRow("empty", Unit) { section(getString(R.string.notice_empty)) }) })
+          })
         }
         search.setText(filter)
       } else {
         val parts = withContext(Dispatchers.IO) {
-          index[selected].orEmpty().flatMap { hash ->
-            assets.open("third-party/$hash.txt").bufferedReader().useLines { it.chunked(32).map { lines -> lines.joinToString("\n") }.toList() }
-          }
+          index[selected].orEmpty()
+            .flatMap { hash ->
+              assets.open("third-party/$hash.txt")
+                .bufferedReader()
+                .useLines { it.chunked(32)
+                  .map { lines -> lines.joinToString("\n") }
+                  .toList() }
+            }
         }
-        list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 13).apply { pad(14, 4) } } })
+        list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 13)
+          .apply { pad(14, 4) } } })
       }
     }
   }

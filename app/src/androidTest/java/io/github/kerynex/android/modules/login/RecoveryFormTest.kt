@@ -8,6 +8,39 @@ import org.junit.Test
 
 class RecoveryFormTest {
   @Test
+  fun verifyInputAndProgressSurviveStateChanges() = onHost {
+    awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
+    onActivity { host ->
+      val page = host.stack.currentActivity as LoginActivity
+      val form = LoginUiState(configLoading = false, configLoaded = true, emailEnabled = true, useEmail = true, step = LoginStep.INPUT_CODE)
+      page.render(form)
+      val code = host.front.tree()
+        .filterIsInstance<LoginCodeInput>()
+        .single()
+      val submit = host.front.tree()
+        .filterIsInstance<ProgressButton>()
+        .single()
+      code.setText("12345")
+      assertFalse(submit.isEnabled)
+      code.append("67")
+      assertEquals("123456", code.text.toString())
+      assertTrue(submit.isEnabled)
+      page.render(form.copy(isLoading = true))
+      assertTrue(submit.loading)
+      assertFalse(submit.performClick())
+      page.render(form.copy(codeFailures = 1, error = R.string.login_verify_failed))
+      assertFalse(submit.loading)
+      assertTrue(code.invalid)
+      assertSame(code, host.front.tree()
+        .filterIsInstance<LoginCodeInput>()
+        .single())
+      code.setText("222222")
+      assertFalse(code.invalid)
+      assertTrue(submit.isEnabled)
+    }
+  }
+
+  @Test
   fun configurationFailureDisabledMethodsAndNewPasswordValidation() = onHost {
     awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
     onActivity { host ->
@@ -19,12 +52,19 @@ class RecoveryFormTest {
       assertNotNull(host.front.text(host.getString(R.string.login_no_method)))
       assertNotNull(host.front.text(host.getString(R.string.login_server_address)))
       page.render(LoginUiState(configLoading = false, configLoaded = true, emailEnabled = true, useEmail = true, step = LoginStep.NEW_PASSWORD))
-      val fields = host.front.tree().filterIsInstance<EditText>().toList()
-      val save = host.front.text(host.getString(R.string.login_reset_save))!!
-      fields.first().setText("Password9")
-      fields.last().setText("Password8")
+      val fields = host.front.tree()
+        .filterIsInstance<EditText>()
+        .toList()
+      val save = host.front.tree()
+        .filterIsInstance<ProgressButton>()
+        .single()
+      fields.first()
+        .setText("Password9")
+      fields.last()
+        .setText("Password8")
       assertFalse(save.isEnabled)
-      fields.last().setText("Password9")
+      fields.last()
+        .setText("Password9")
       assertTrue(save.isEnabled)
     }
   }

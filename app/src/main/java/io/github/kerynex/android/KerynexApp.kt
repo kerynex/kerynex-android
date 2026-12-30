@@ -27,12 +27,13 @@ class KerynexApp : Application() {
       if (!storage.hasTokens() && 0 >= storage.getCacheOwnerUserId()) {
         return@launch
       }
-      sync.get().run {
-        initialize()
-        if (tryRestoreSession()) {
-          startSession()
+      sync.get()
+        .run {
+          initialize()
+          if (tryRestoreSession()) {
+            startSession()
+          }
         }
-      }
     } catch (x: Throwable) {
       ensureActive()
       Log.e("KerynexApp", "Session restoration failed", x)
@@ -53,11 +54,12 @@ class KerynexApp : Application() {
 
   fun contentDrawn() {
     if (!restore.isCompleted) {
-      Looper.myQueue().addIdleHandler {
-        main.removeCallbacks(initialize)
-        restore.start()
-        false
-      }
+      Looper.myQueue()
+        .addIdleHandler {
+          main.removeCallbacks(initialize)
+          restore.start()
+          false
+        }
     }
   }
 }

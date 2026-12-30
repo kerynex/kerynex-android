@@ -6,6 +6,10 @@ import io.github.kerynex.android.ktv.widget.ActivityLayout
 
 abstract class VirtualActivity {
   abstract val route: String
+  var origin: (() -> View?)? = null
+  var sharedElement: View? = null
+    protected set
+  internal var progress = 1f
 
   private lateinit var owner: ActivityLayout
   protected val context: Context get() = owner.context

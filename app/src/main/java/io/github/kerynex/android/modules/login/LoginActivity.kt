@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.login
 
+import io.github.kerynex.android.ktv.dpi
+import io.github.kerynex.android.ktv.dpf
 import android.app.AlertDialog
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
@@ -20,7 +22,7 @@ import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
-internal class LoginActivity : Page(Routes.LOGIN) {
+internal class LoginActivity : BaseActivity(Routes.LOGIN) {
   private var login: LoginPresenter? = null
   private val presenter get() = checkNotNull(login)
   private val taps = ArrayDeque<Long>()
@@ -34,45 +36,56 @@ internal class LoginActivity : Page(Routes.LOGIN) {
   private var config: AlertDialog? = null
   private var update: (LoginUiState) -> Unit = {}
 
-  override fun body(): View = with(host) {
-    val content = column().apply {
-      this.gravity = Gravity.CENTER
-      this.clipToPadding = false
-      pad(22, 24)
-      put(ImageView(host).apply {
-        setImageResource(R.drawable.ic_kerynex_logo)
-        setColorFilter(colors.primary)
-        this.elevation = dp(6).toFloat()
-        this.contentDescription = getString(R.string.app_name)
-        press(colors.surface, 22) {
-          val now = SystemClock.elapsedRealtime()
-          while (taps.isNotEmpty() && 5000 < now - taps.first()) {
-            taps.removeFirst()
-          }
-          taps.add(now)
-          if (5 <= taps.size) {
-            taps.clear()
-            login?.showServerConfig()
-          }
-        }
-        pad(10, 10)
-      }, dp(82), dp(82))
-      put(label(getString(R.string.login_welcome_title), 27, bold = true).center(), gap = 17)
-      put(label(getString(R.string.login_subtitle), 14, colors.onSurfaceVariant).center(), gap = 8)
-      val width = minOf(dp(430), resources.displayMetrics.widthPixels - dp(44))
-      panel = put(column().apply {
-        this.background = box(colors.surface, 26, colors.outlineVariant)
-        this.elevation = dp(4).toFloat()
-        pad(20, 20)
-      }, width, gap = 26)
-      put(label(getString(R.string.login_trust_footer), 12, colors.onSurfaceVariant).center(), gap = 18)
-      put(action(getString(R.string.service_notice)) {
-        show(AlertDialog.Builder(host).setTitle(R.string.service_notice)
-          .setMessage(listOf(R.string.service_privacy, R.string.service_policy, R.string.qr_privacy).joinToString("\n\n") { getString(it) })
-          .setPositiveButton(android.R.string.ok, null))
-      })
-    }
-    panel.put(label(getString(R.string.login_loading_config)).center())
+  override fun onCreateView(): View = with(host) {
+    val content = column()
+      .apply {
+        this.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        this.clipToPadding = false
+        pad(22, 24)
+        put(ImageView(host)
+          .apply {
+            setImageResource(R.drawable.ic_kerynex_logo)
+            setColorFilter(colors.primary)
+            this.elevation = 6.dpf
+            this.contentDescription = getString(R.string.app_name)
+            press(colors.surface, 22) {
+              val now = SystemClock.elapsedRealtime()
+              while (taps.isNotEmpty() && 5000 < now - taps.first()) {
+                taps.removeFirst()
+              }
+              taps.add(now)
+              if (5 <= taps.size) {
+                taps.clear()
+                login?.showServerConfig()
+              }
+            }
+            pad(10, 10)
+          }, 82.dpi, 82.dpi)
+        put(label(caption(R.string.login_welcome_title), 27, bold = true)
+          .center(), gap = 17)
+        put(label(caption(R.string.login_subtitle), 14, colors.onSurfaceVariant)
+          .center(), gap = 8)
+        val width = minOf(430.dpi, resources.displayMetrics.widthPixels - 44.dpi)
+        panel = put(column()
+          .apply {
+            this.background = box(colors.surface, 26, colors.outlineVariant)
+            this.elevation = 4.dpf
+            pad(20, 20)
+          }, width, gap = 26)
+        put(label(caption(R.string.login_trust_footer), 12, colors.onSurfaceVariant)
+          .center(), gap = 18)
+        put(action(caption(R.string.service_notice)) {
+          show(
+            AlertDialog.Builder(host)
+              .setTitle(R.string.service_notice)
+              .setMessage(listOf(R.string.service_privacy, R.string.service_policy, R.string.qr_privacy)
+                .joinToString("\n\n") { getString(it) })
+              .setPositiveButton(android.R.string.ok, null)
+          )
+        })
+      }
+    panel.put(label(caption(R.string.login_loading_config))
+      .center())
     lifetime.launch {
       val instance = withContext(Dispatchers.IO) { providers.login.get() }
       login = own(instance)
@@ -89,9 +102,10 @@ internal class LoginActivity : Page(Routes.LOGIN) {
         watch(presenter.uiState, ::render)
       }
     }
-    scroll(content).apply {
-      this.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(colors.primaryContainer, colors.background, colors.tertiaryContainer))
-    }
+    scroll(content)
+      .apply {
+        this.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(colors.primaryContainer, colors.background, colors.tertiaryContainer))
+      }
   }
 
   internal fun render(state: LoginUiState): Unit = with(host) {
@@ -106,36 +120,45 @@ internal class LoginActivity : Page(Routes.LOGIN) {
     if (state.showServerConfig && null == config) {
       val address = field(R.string.login_server_address_hint, InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_CLASS_TEXT)
       address.setText(state.serverApiBaseURL)
-      val form = column().apply {
-        pad(22, 12)
-        put(label(getString(R.string.login_server_sheet_desc)))
-        put(address, gap = 12)
-        put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 13), gap = 10)
-        put(label(getString(R.string.login_ws_derived), 13), gap = 6)
-      }
-      config = show(AlertDialog.Builder(host).setTitle(R.string.login_server_address).setView(form)
-        .setNegativeButton(R.string.cancel, null)
-        .setNeutralButton(R.string.login_server_reset) { _, _ -> presenter.resetServerConfig() }
-        .setPositiveButton(R.string.login_server_save, null)).also { dialog ->
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-          presenter.saveServerApiBaseURL(address.text.toString().trim())
+      val form = column()
+        .apply {
+          pad(22, 12)
+          put(label(caption(R.string.login_server_sheet_desc)))
+          put(address, gap = 12)
+          put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 13), gap = 10)
+          put(label(caption(R.string.login_ws_derived), 13), gap = 6)
         }
-        dialog.setOnDismissListener {
-          config = null
-          presenter.hideServerConfig()
+      config = show(
+        AlertDialog.Builder(host)
+          .setTitle(R.string.login_server_address)
+          .setView(form)
+          .setNegativeButton(R.string.cancel, null)
+          .setNeutralButton(R.string.login_server_reset) { _, _ -> presenter.resetServerConfig() }
+          .setPositiveButton(R.string.login_server_save, null)
+      )
+        .also { dialog ->
+          dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setOnClickListener {
+              presenter.saveServerApiBaseURL(address.text.toString()
+                .trim())
+            }
+          dialog.setOnDismissListener {
+            config = null
+            presenter.hideServerConfig()
+          }
         }
-      }
     } else if (!state.showServerConfig) {
       config?.dismiss()
     }
-    notice(state.serverConfigError)
-    val shape = state.copy(isLoading = false, error = null, countdown = 0, showServerConfig = false, serverConfigError = null)
+    state.serverConfigError?.let { notice(getString(it)) }
+    val shape = state.copy(codeFailures = 0, isLoading = false, error = null, countdown = 0, showServerConfig = false, serverConfigError = null)
     if (last != shape) {
       last = shape
       panel.removeAllViews()
       update = {}
       when {
-        state.configLoading                        -> panel.put(label(getString(R.string.login_loading_config)).center())
+        state.configLoading                        -> panel.put(label(caption(R.string.login_loading_config))
+          .center())
         !state.configLoaded                        -> problem(R.string.login_config_failed)
         !state.phoneEnabled && !state.emailEnabled -> problem(R.string.login_no_method)
         else                                       -> form(state)
@@ -145,15 +168,15 @@ internal class LoginActivity : Page(Routes.LOGIN) {
   }
 
   private fun problem(message: Int) = with(host) {
-    panel.put(label(getString(message)).center())
-    panel.put(action(getString(R.string.retry), true, presenter::retryClientConfig), gap = 12)
-    panel.put(action(getString(R.string.login_server_address), click = presenter::showServerConfig))
+    panel.put(label(getString(message))
+      .center())
+    panel.put(action(caption(R.string.retry), true, presenter::retryClientConfig), gap = 12)
+    panel.put(action(caption(R.string.login_server_address), click = presenter::showServerConfig))
   }
 
   private fun form(state: LoginUiState): Unit = with(host) {
     val identity = LoginStep.INPUT_IDENTITY == state.step
     val code = LoginStep.INPUT_CODE == state.step
-    val usePassword = passwordMode || !verification
     val title = when {
       identity -> R.string.login_form_title
       code     -> R.string.login_code_title
@@ -169,96 +192,28 @@ internal class LoginActivity : Page(Routes.LOGIN) {
     panel.put(label(description, 14, colors.onSurfaceVariant), gap = 7)
     if (identity && state.resetEmail.isNotBlank()) {
       email = state.resetEmail
-      panel.put(label(getString(R.string.login_reset_done), 14, colors.primary), gap = 8)
+      panel.put(label(caption(R.string.login_reset_done), 14, colors.primary), gap = 8)
     }
     val controls = panel.put(row(), gap = 16)
     if (identity && !state.useEmail) {
       controls.put(action(country) {
-        choose(R.string.login_select_country_code, listOf("+86", "+1", "+44", "+81", "+82", "+65", "+61").map { value ->
-          value to {
-            country = value
-            (controls.getChildAt(0) as TextView).text = value
-          }
-        })
+        choose(R.string.login_select_country_code, listOf("+86", "+1", "+44", "+81", "+82", "+65", "+61")
+          .map { value ->
+            value to {
+              country = value
+              (controls.getChildAt(0) as TextView).text = value
+            }
+          })
       })
     }
     val input = controls.grow(when {
-      code           -> field(R.string.login_code_placeholder, InputType.TYPE_CLASS_NUMBER)
+      code           -> LoginCodeInput(host)
       !identity      -> field(R.string.login_reset_new, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
       state.useEmail -> field(R.string.login_email_placeholder, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
       else           -> field(R.string.login_phone_placeholder, InputType.TYPE_CLASS_PHONE)
     })
     if (identity) {
       input.setText(if (state.useEmail) email else phone)
-    }
-    val password = field(if (identity) R.string.login_password_placeholder else R.string.login_reset_again,
-      InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-    val needsSecret = !code && (!identity || usePassword)
-    if (needsSecret) {
-      panel.put(FrameLayout(host).apply {
-        password.setPadding(dp(16), 0, dp(54), 0)
-        addView(password, MATCH_PARENT, WRAP_CONTENT)
-        val eye = iconButton(Glyph.EYE, R.string.login_show_password) {
-          val showing = null == password.transformationMethod
-          password.transformationMethod = if (showing) PasswordTransformationMethod.getInstance() else null
-          password.setSelection(password.length())
-          getChildAt(1).contentDescription = getString(if (showing) R.string.login_show_password else R.string.login_hide_password)
-        }
-        addView(eye, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
-      }, gap = 12)
-    }
-    fun valid() = if (state.useEmail) isValidEmailIdentity(email) else isValidPhoneIdentity(phone)
-    fun address() = if (state.useEmail) email.trim() else country + phone.trim()
-    val error = panel.put(label("", 14, colors.error), gap = 10)
-    val submit = panel.put(action("", true) {
-      input.hideIme()
-      password.hideIme()
-      when {
-        code        -> presenter.verifyCode(input.text.toString())
-        !identity   -> presenter.confirmReset(input.text.toString())
-        usePassword -> presenter.loginWithPassword(address(), password.text.toString())
-        else        -> presenter.requestCode(address())
-      }
-    }, gap = 14)
-    val resend = panel.put(action("", click = presenter::resendCode))
-    resend.isVisible = code
-    val forgot = panel.put(action(getString(R.string.login_forgot)) { presenter.requestReset(address()) })
-    forgot.isVisible = identity && state.useEmail && verification && usePassword
-    if (identity) {
-      if (verification) {
-        panel.put(action(getString(if (usePassword) R.string.login_use_code else R.string.login_use_password)) {
-          passwordMode = !usePassword
-          last = null
-          render(presenter.uiState.value)
-        })
-        if (!usePassword) {
-          panel.put(label(getString(R.string.login_auto_create), 13, colors.onSurfaceVariant).center())
-        }
-      }
-      if (state.phoneEnabled && state.emailEnabled) {
-        panel.put(action(getString(if (state.useEmail) R.string.login_use_phone else R.string.login_use_email), click = presenter::toggleLoginMethod))
-      }
-    } else {
-      panel.put(action(getString(R.string.back)) { interceptBack() })
-    }
-    update = { current ->
-      error.text = current.error?.let { getString(it) }
-      error.isVisible = null != current.error
-      submit.isEnabled = !current.isLoading && when {
-        code      -> 6 == input.length()
-        !identity -> validResetPassword(input.text.toString()) && input.text.toString() == password.text.toString()
-        else      -> valid() && (!usePassword || password.text.isNotBlank())
-      }
-      submit.setText(when {
-        current.isLoading -> R.string.loading
-        code              -> R.string.login_verify
-        !identity         -> R.string.login_reset_save
-        usePassword       -> R.string.login_with_password
-        else              -> R.string.login_send_code
-      })
-      forgot.isEnabled = valid() && !current.isLoading
-      resend.isEnabled = !current.isLoading && 0 == current.countdown
-      resend.text = if (0 < current.countdown) getString(R.string.login_resend_seconds, current.countdown) else getString(R.string.login_resend_now)
     }
     input.doAfterTextChanged {
       if (identity) {
@@ -270,12 +225,108 @@ internal class LoginActivity : Page(Routes.LOGIN) {
       }
       update(presenter.uiState.value)
     }
-    password.doAfterTextChanged { update(presenter.uiState.value) }
-    val done = if (needsSecret) password else input
-    done.imeOptions = EditorInfo.IME_ACTION_DONE
-    done.setOnEditorActionListener { _, action, _ ->
-      EditorInfo.IME_ACTION_DONE == action && submit.isEnabled && submit.performClick()
+    var failures = state.codeFailures
+    val options = panel.put(LoginOptions(host))
+    fun showOptions(usePassword: Boolean) {
+      val section = column()
+      val password = field(if (identity) R.string.login_password_placeholder else R.string.login_reset_again,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+      val needsSecret = !code && (!identity || usePassword)
+      if (needsSecret) {
+        section.put(FrameLayout(host)
+          .apply {
+            password.setPadding(16.dpi, 18.dpi, 54.dpi, 9.dpi)
+            addView(password, MATCH_PARENT, WRAP_CONTENT)
+            val eye = iconButton(Glyph.EYE, R.string.login_show_password) {
+              val showing = null == password.transformationMethod
+              password.transformationMethod = if (showing) PasswordTransformationMethod.getInstance() else null
+              password.setSelection(password.length())
+              getChildAt(1).contentDescription = getString(if (showing) R.string.login_show_password else R.string.login_hide_password)
+            }
+            addView(eye, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL))
+          }, gap = 12)
+      }
+      fun valid() = if (state.useEmail) isValidEmailIdentity(email) else isValidPhoneIdentity(phone)
+      fun address() = if (state.useEmail) email.trim() else country + phone.trim()
+      val error = section.put(label("", 14, colors.error), gap = 10)
+      val submit = section.put(progressButton(R.string.login_with_password) {
+        input.hideIme()
+        password.hideIme()
+        when {
+          code        -> presenter.verifyCode(input.text.toString())
+          !identity   -> presenter.confirmReset(input.text.toString())
+          usePassword -> presenter.loginWithPassword(address(), password.text.toString())
+          else        -> presenter.requestCode(address())
+        }
+      }, gap = 14)
+      val resend = section.put(action("", click = presenter::resendCode))
+      resend.isVisible = code
+      val forgot = section.put(action(caption(R.string.login_forgot)) { presenter.requestReset(address()) })
+      forgot.isVisible = identity && state.useEmail && verification && usePassword
+      if (identity) {
+        if (verification) {
+          section.put(action(getString(if (usePassword) R.string.login_use_code else R.string.login_use_password)) {
+            if (presenter.uiState.value.isLoading) {
+              return@action
+            }
+            passwordMode = !usePassword
+            if (password.hasFocus()) {
+              input.requestFocus()
+            }
+            showOptions(passwordMode)
+          })
+          if (!usePassword) {
+            section.put(label(caption(R.string.login_auto_create), 13, colors.onSurfaceVariant)
+              .center())
+          }
+        }
+        if (state.phoneEnabled && state.emailEnabled) {
+          section.put(action(getString(if (state.useEmail) R.string.login_use_phone else R.string.login_use_email), click = presenter::toggleLoginMethod))
+        }
+      } else {
+        section.put(action(caption(R.string.back)) { interceptBack() })
+      }
+      update = { current ->
+        if (input is LoginCodeInput) {
+          input.isEnabled = !current.isLoading
+          if (failures != current.codeFailures) {
+            failures = current.codeFailures
+            input.invalid = true
+            input.shakeError()
+          } else if (null == current.error) {
+            input.invalid = false
+          }
+        }
+        error.text = current.error?.let { getString(it) }
+        error.isVisible = null != current.error && (R.string.login_verify_failed != current.error || (input is LoginCodeInput && input.invalid))
+        submit.loading = current.isLoading
+        submit.isEnabled = when {
+          code      -> 6 == input.length()
+          !identity -> validResetPassword(input.text.toString()) && input.text.toString() == password.text.toString()
+          else      -> valid() && (!usePassword || password.text.isNotBlank())
+        }
+        submit.setText(when {
+          code              -> R.string.login_verify
+          !identity         -> R.string.login_reset_save
+          usePassword       -> R.string.login_with_password
+          else              -> R.string.login_send_code
+        })
+        forgot.isEnabled = valid() && !current.isLoading
+        resend.isEnabled = !current.isLoading && 0 == current.countdown
+        resend.text = if (0 < current.countdown) getString(R.string.login_resend_seconds, current.countdown) else getString(R.string.login_resend_now)
+      }
+      password.doAfterTextChanged { update(presenter.uiState.value) }
+      input.setOnEditorActionListener(null)
+      input.imeOptions = EditorInfo.IME_ACTION_NEXT
+      val done = if (needsSecret) password else input
+      done.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+      done.setOnEditorActionListener { _, action, _ ->
+        EditorInfo.IME_ACTION_DONE == action && submit.isEnabled && submit.performClick()
+      }
+      update(presenter.uiState.value)
+      options.replace(section, usePassword)
     }
+    showOptions(passwordMode || !verification)
   }
 
   override fun interceptBack(): Boolean {

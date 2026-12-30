@@ -1,7 +1,12 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.ktv.dpi
 import android.content.Context
 import android.graphics.Color
+import androidx.core.view.doOnPreDraw
+import androidx.recyclerview.widget.LinearLayoutManager
+import io.github.kerynex.android.R
+import kotlinx.coroutines.*
 import android.view.View
 import android.widget.*
 import androidx.recyclerview.widget.GridLayoutManager
@@ -9,41 +14,69 @@ import io.github.kerynex.android.base.*
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 
-internal fun Context.emojiPicker(insert: (String) -> Unit): View {
-  val prefs = getSharedPreferences(RECENT_PREFS, Context.MODE_PRIVATE)
-  var recent = prefs.getString(RECENT_KEY, "").orEmpty().split(",").filter { it.isNotEmpty() }
-  val tabs = row()
-  val grid = items().apply {
-    this.layoutManager = GridLayoutManager(this@emojiPicker, 8)
+internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
+  val (prefs, initial) = withContext(Dispatchers.IO) {
+    val preferences = getSharedPreferences(RECENT_PREFS, Context.MODE_PRIVATE)
+    categories.size
+    preferences to preferences.getString(RECENT_KEY, "")
+      .orEmpty()
+      .split(",")
+      .filter { it.isNotEmpty() }
   }
-  fun select(index: Int) {
-    val values = if (0 == index) recent else categories[index - 1].emojis
-    for (i in 0 until tabs.childCount) {
-      tabs.getChildAt(i).background = box(if (i == index) colors.primaryContainer else Color.TRANSPARENT)
+  var recent = initial
+  val tabs = items()
+    .apply {
+      this.layoutManager = LinearLayoutManager(this@emojiPicker, LinearLayoutManager.HORIZONTAL, false)
     }
-    grid.showRows(values.mapIndexed { position, emoji ->
-      ListRow("$position-$emoji", emoji) {
-        label(emoji, 23).center().apply {
-          this.minHeight = dp(46)
-          press {
-            insert(emoji)
-            recent = (listOf(emoji) + recent.filter { it != emoji }).take(MAX_RECENT)
-            prefs.edit().putString(RECENT_KEY, recent.joinToString(",")).apply()
+  val grid = items()
+    .apply {
+      this.layoutManager = GridLayoutManager(this@emojiPicker, 8)
+      emptyState(R.drawable.ic_ms_sentiment_satisfied, R.string.emojis_empty)
+    }
+  val adapter = RowsAdapter()
+  grid.adapter = adapter
+  fun select(index: Int) {
+    CardClock.stop(grid)
+    val values = if (0 == index) recent else categories[index - 1].emojis
+    tabs.showRows((listOf("🕐") + categories.map { it.icon }).mapIndexed { i, icon ->
+      ListRow(i.toString(), i == index) {
+        label(icon, 20)
+          .center()
+          .apply {
+            this.minWidth = 48.dpi
+            this.minHeight = 44.dpi
+            press(if (i == index) colors.primaryContainer else Color.TRANSPARENT) { select(i) }
           }
-        }
       }
     })
-    grid.scrollToPosition(0)
-  }
-  (listOf("🕐") + categories.map { it.icon }).forEachIndexed { index, text ->
-    tabs.put(label(text, 20).center().apply { press { select(index) } }, dp(48), dp(44))
+    adapter.submitList(values.mapIndexed { position, emoji ->
+      ListRow("$position-$emoji", emoji) {
+        label(emoji, 23)
+          .center()
+          .apply {
+            this.minHeight = 46.dpi
+            press {
+              insert(emoji)
+              recent = (listOf(emoji) + recent.filter { it != emoji }).take(MAX_RECENT)
+              prefs.edit()
+                .putString(RECENT_KEY, recent.joinToString(","))
+                .apply()
+            }
+          }
+      }
+    }) {
+      grid.scrollToPosition(0)
+      grid.doOnPreDraw { CardClock.play(grid) }
+    }
   }
   select(if (recent.isEmpty()) 1 else 0)
-  return column().apply {
-    setBackgroundColor(colors.surfaceVariant)
-    put(HorizontalScrollView(this@emojiPicker).apply { addView(tabs) })
-    grow(grid)
-  }
+  return column()
+    .apply {
+      this.tag = grid
+      setBackgroundColor(colors.surfaceVariant)
+      put(tabs, height = 46.dpi)
+      grow(grid)
+    }
 }
 
 private data class EmojiCategory(
@@ -51,7 +84,7 @@ private data class EmojiCategory(
   val emojis: List<String>
 )
 
-private val categories = listOf(
+private val categories by lazy { listOf(
   EmojiCategory("😀", listOf(
     "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃",
     "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙",
@@ -135,7 +168,7 @@ private val categories = listOf(
     "🟣", "⚫", "⚪", "🟤", "🔶", "🔷", "🔸", "🔹", "🔺", "🔻",
     "▪️", "▫️", "◾", "◽", "◼️", "◻️", "⬛", "⬜", "🟥", "🟧"
   ))
-)
+) }
 
 private const val RECENT_PREFS = "kerynex_emoji_recent"
 private const val RECENT_KEY = "recent_emojis"

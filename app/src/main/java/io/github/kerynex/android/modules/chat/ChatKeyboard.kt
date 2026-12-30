@@ -1,6 +1,10 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.ktv.dpi
 import android.animation.ValueAnimator
+import androidx.core.animation.doOnEnd
+import androidx.core.view.doOnPreDraw
+import kotlinx.coroutines.*
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -32,6 +36,31 @@ internal class ChatKeyboard(
   private var animating = false
   private var startHeight = 0
   private var motion: ValueAnimator? = null
+  private var loading: Job? = null
+  private val grid get() = tray.getChildAt(0)?.tag as? RecyclerListView
+
+  private fun fillTray() {
+    if (!emoji || !tray.isAttachedToWindow) {
+      return
+    }
+    if (0 < tray.childCount) {
+      grid?.doOnPreDraw { grid?.let(CardClock::play) }
+      return
+    }
+    loading?.cancel()
+    loading = CoroutineScope(Dispatchers.Main.immediate)
+      .launch {
+        val picker = context.emojiPicker(insert)
+        if (isActive && emoji && tray.isAttachedToWindow) {
+          tray.addView(picker, MATCH_PARENT, MATCH_PARENT)
+        }
+      }
+  }
+
+  private fun stopTray() {
+    loading?.cancel()
+    grid?.let(CardClock::stop)
+  }
   private var emoji = false
   private var switching = false
   private val cancelSwitch = Runnable {
@@ -42,6 +71,7 @@ internal class ChatKeyboard(
     if (0 == target) {
       toggle.setImageDrawable(context.symbol(Glyph.KEYBOARD))
       emoji = true
+      fillTray()
     }
     settle()
   }
@@ -108,7 +138,9 @@ internal class ChatKeyboard(
       motion?.cancel()
       measured = target
       if (target != prefs.getInt(key, 0)) {
-        prefs.edit().putInt(key, target).apply()
+        prefs.edit()
+          .putInt(key, target)
+          .apply()
       }
     }
     render(target)
@@ -116,8 +148,9 @@ internal class ChatKeyboard(
 
   private fun fallback(): Int {
     val cached = prefs.getInt(key, 0)
-    val estimate = (root.height * 0.36f).toInt().coerceIn(context.dp(144), context.dp(320))
-    return (if (0 < cached) cached else estimate).coerceAtMost((root.height - context.dp(120)).coerceAtLeast(0))
+    val estimate = (root.height * 0.36f).toInt()
+      .coerceIn(144.dpi, 320.dpi)
+    return (if (0 < cached) cached else estimate).coerceAtMost((root.height - 120.dpi).coerceAtLeast(0))
   }
 
   private fun render(value: Int) {
@@ -138,12 +171,13 @@ internal class ChatKeyboard(
 
   private fun animatePanel(end: Int) {
     motion?.cancel()
-    motion = ValueAnimator.ofInt(current, end).apply {
-      this.duration = 210
-      this.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0.2f, 1f)
-      addUpdateListener { resize(it.animatedValue as Int) }
-      start()
-    }
+    motion = ValueAnimator.ofInt(current, end)
+      .apply {
+        this.duration = 210
+        this.interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0.2f, 1f)
+        addUpdateListener { resize(it.animatedValue as Int) }
+        start()
+      }
   }
 
   private fun showEmoji() {
@@ -153,16 +187,19 @@ internal class ChatKeyboard(
     if (0 < target) {
       measured = target
     }
-    if (0 == tray.childCount) {
-      tray.addView(context.emojiPicker(insert), MATCH_PARENT, MATCH_PARENT)
-    }
     toggle.setImageDrawable(context.symbol(Glyph.KEYBOARD))
-    tray.getChildAt(0).isVisible = true
+    tray.getChildAt(0)?.isVisible = true
     if (0 == target && !animating) {
       animatePanel(measured.takeIf { 0 < it } ?: fallback())
     } else {
       motion?.cancel()
       render(target)
+    }
+    val running = motion
+    if (null != running && running.isRunning) {
+      running.doOnEnd { fillTray() }
+    } else {
+      fillTray()
     }
     controller.hide(ime)
   }
@@ -170,6 +207,7 @@ internal class ChatKeyboard(
   private fun showKeyboard() {
     motion?.cancel()
     emoji = false
+    stopTray()
     switching = true
     toggle.setImageDrawable(context.symbol(Glyph.EMOJI))
     input.requestFocus()
@@ -181,6 +219,7 @@ internal class ChatKeyboard(
     val handled = emoji || switching || 0 < target
     tray.removeCallbacks(cancelSwitch)
     emoji = false
+    stopTray()
     switching = false
     toggle.setImageDrawable(context.symbol(Glyph.EMOJI))
     input.hideIme()
@@ -193,6 +232,8 @@ internal class ChatKeyboard(
   }
 
   fun destroy() {
+    emoji = false
+    stopTray()
     motion?.cancel()
     tray.removeCallbacks(cancelSwitch)
     ViewCompat.setWindowInsetsAnimationCallback(root, null)

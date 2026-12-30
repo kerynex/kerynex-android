@@ -1,6 +1,7 @@
 package io.github.kerynex.android.modules.settings
 
 import io.github.kerynex.android.base.Presenter
+import io.github.kerynex.android.R
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.managers.AuthManager
 import javax.inject.Inject
@@ -12,8 +13,8 @@ import kotlinx.coroutines.launch
 
 data class AccountSecurityUiState(
   val isSaving: Boolean = false,
-  val message: String? = null,
-  val error: String? = null,
+  val message: Int? = null,
+  val error: Int? = null,
   val loggedOut: Boolean = false
 )
 
@@ -33,7 +34,7 @@ class AccountSecurityPresenter @Inject constructor(
 
   fun changePassword(currentPassword: String, newPassword: String, confirmation: String) {
     if (currentPassword.isBlank()) {
-      _uiState.value = AccountSecurityUiState(error = "Current password is required")
+      _uiState.value = AccountSecurityUiState(error = R.string.password_required)
       return
     }
     if (!validate(newPassword, confirmation)) {
@@ -50,7 +51,7 @@ class AccountSecurityPresenter @Inject constructor(
           syncManager.stopSession()
           _uiState.value = AccountSecurityUiState(loggedOut = true)
         }
-        .onFailure { _uiState.value = AccountSecurityUiState(error = it.message) }
+        .onFailure { _uiState.value = AccountSecurityUiState(error = R.string.request_error) }
     }
   }
 
@@ -58,15 +59,15 @@ class AccountSecurityPresenter @Inject constructor(
     scope.launch(Dispatchers.IO) {
       _uiState.value = AccountSecurityUiState(isSaving = true)
       runCatching { action() }
-        .onSuccess { _uiState.value = AccountSecurityUiState(message = "Password updated") }
-        .onFailure { _uiState.value = AccountSecurityUiState(error = it.message) }
+        .onSuccess { _uiState.value = AccountSecurityUiState(message = R.string.password_success) }
+        .onFailure { _uiState.value = AccountSecurityUiState(error = R.string.request_error) }
     }
   }
 
   private fun validate(password: String, confirmation: String): Boolean {
     val error = when {
-      8 > password.length      -> "Password must contain at least 8 characters"
-      password != confirmation -> "Passwords do not match"
+      8 > password.length      -> R.string.password_minimum
+      password != confirmation -> R.string.password_mismatch
       else                     -> null
     }
     if (null != error) {

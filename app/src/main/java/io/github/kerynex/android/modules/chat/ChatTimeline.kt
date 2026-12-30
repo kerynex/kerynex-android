@@ -31,9 +31,13 @@ internal fun buildChatTimeline(
 ): List<ChatTimelineItem> = buildList {
   messages.forEachIndexed { index, message ->
     val olderMessage = messages.getOrNull(index + 1)
-    val messageDay = Instant.ofEpochMilli(message.createdAt).atZone(zoneId).toLocalDate()
+    val messageDay = Instant.ofEpochMilli(message.createdAt)
+      .atZone(zoneId)
+      .toLocalDate()
     val olderDay = olderMessage?.let {
-      Instant.ofEpochMilli(it.createdAt).atZone(zoneId).toLocalDate()
+      Instant.ofEpochMilli(it.createdAt)
+        .atZone(zoneId)
+        .toLocalDate()
     }
     val showSenderIdentity = 0 < message.senderId && (
       null == olderMessage ||
@@ -64,18 +68,24 @@ internal fun formatChatDay(
   zoneId: ZoneId,
   locale: Locale,
   todayLabel: String,
-  yesterdayLabel: String
+  yesterdayLabel: String,
+  monthDay: String
 ): String {
-  val date = Instant.ofEpochMilli(timestamp).atZone(zoneId).toLocalDate()
-  val today = Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
+  val date = Instant.ofEpochMilli(timestamp)
+    .atZone(zoneId)
+    .toLocalDate()
+  val today = Instant.ofEpochMilli(now)
+    .atZone(zoneId)
+    .toLocalDate()
   return when (ChronoUnit.DAYS.between(date, today)) {
     0L   -> todayLabel
     1L   -> yesterdayLabel
     else -> if (date.year == today.year) {
       DateTimeFormatter.ofPattern(
-        if (locale.language == Locale.CHINESE.language) "M月d日" else "MMM d",
+        monthDay,
         locale
-      ).format(date)
+      )
+        .format(date)
     } else {
       DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         .withLocale(locale)

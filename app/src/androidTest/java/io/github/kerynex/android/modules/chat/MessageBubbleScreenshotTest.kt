@@ -1,12 +1,12 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.ktv.dpi
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import io.github.kerynex.android.*
 import io.github.kerynex.android.core.*
-import io.github.kerynex.android.widgets.dp
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,8 +24,8 @@ class MessageBubbleScreenshotTest {
         val message = MessageData("920001000009", 42, 7, MessageContent.Text(SampleText), null, null, 1700000000000, false, false)
         val row = ChatTimelineItem.Message(ChatMessageItem.Remote(message), true)
         val view = renderer.create(row, ChatUiState(currentUserId = 1))
-        val width = host.dp(360)
-        val height = host.dp(120)
+        val width = 360.dpi
+        val height = 120.dpi
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, width, height)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -55,9 +55,11 @@ class MessageBubbleScreenshotTest {
         }
       }
     }
-    return bits.chunked(4).joinToString("") { nibble ->
-      nibble.toInt(radix = 2).toString(radix = 16)
-    }
+    return bits.chunked(4)
+      .joinToString("") { nibble ->
+        nibble.toInt(radix = 2)
+          .toString(radix = 16)
+      }
   }
 
   private fun luminance(color: Int): Int =
@@ -67,9 +69,10 @@ class MessageBubbleScreenshotTest {
 
   private fun hammingDistance(expected: String, actual: String): Int {
     assertEquals("Perceptual hash length", expected.length, actual.length)
-    return expected.zip(actual).sumOf { (expectedNibble, actualNibble) ->
-      Integer.bitCount(expectedNibble.digitToInt(16) xor actualNibble.digitToInt(16))
-    }
+    return expected.zip(actual)
+      .sumOf { (expectedNibble, actualNibble) ->
+        Integer.bitCount(expectedNibble.digitToInt(16) xor actualNibble.digitToInt(16))
+      }
   }
 
   private companion object {

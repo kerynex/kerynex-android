@@ -113,7 +113,9 @@ class SearchPresenter @Inject constructor(
         SearchTab.USERS    -> {
           val results = contactManager.searchUsers(query)
           _uiState.value = _uiState.value.copy(
-            contactIds = contactManager.getContacts().map { it.userId }.toSet(),
+            contactIds = contactManager.getContacts()
+              .map { it.userId }
+              .toSet(),
             userResults = results,
             isLoading = false
           )
@@ -124,7 +126,7 @@ class SearchPresenter @Inject constructor(
         throw x
       }
       _uiState.value = _uiState.value.copy(
-        error = x.message ?: "Search failed",
+        error = x.javaClass.simpleName,
         isLoading = false
       )
     }

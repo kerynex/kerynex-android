@@ -13,9 +13,10 @@ internal class HomeAdapter(private val tabs: List<Lazy<View>>) : RecyclerView.Ad
 
   override fun getItemCount() = tabs.size
 
-  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context).apply {
-    this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-  })
+  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context)
+    .apply {
+      this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+    })
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val page = tabs[position].value

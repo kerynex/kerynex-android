@@ -4,7 +4,7 @@
 
 <h1 align="center">Kerynex Android</h1>
 
-<p align="center">Chat, manage contacts and join groups on Android. The Kotlin client uses Kotlin-built Views and MVP for the UI, Room for local storage and WorkManager for background sync.</p>
+<p align="center">Chat, manage contacts and join groups on Android. The Kotlin client uses Kotlin-built Views and MVP for the UI, Rust and SQLite for local storage and WorkManager for background sync.</p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
@@ -12,16 +12,22 @@
 
 ## Quick start
 
-**Toolchain** · JDK 21 · Android SDK 36 · Buf CLI
+**Toolchain** · JDK 21 · Android SDK 37 · NDK 28.2.13676358 · Buf CLI 1.76.0 · Rust 1.95.0 · cargo-ndk 4.1.2
 
-Place the protocol repository at `../kerynex-proto/`. Run these commands from `kerynex-android/`.
+Install the SDK and NDK in Android Studio. Install Buf and rustup on your PATH. The pinned protocol sources live in protocol/schema. The Android project can be checked out on its own. On Windows use the GNU Rust host toolchain or install the MSVC build tools.
 
 ```sh
+rustup toolchain install 1.95.0 --profile minimal
+rustup override set 1.95.0
+rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
 ./gradlew generateProtocol
-./gradlew test assembleDebug assembleDebugAndroidTest
+./gradlew :lib_core:testDebugUnitTest :app:testUniversalDebugUnitTest :app:assembleDebug :app:assembleUniversalDebugAndroidTest
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. Building the instrumentation APK does not run it. The app requires Android 8.0 (API 26) or later. On Windows use `gradlew.bat`.
+The debug APK is at `app/build/outputs/apk/universal/debug/app-debug.apk`. Building the instrumentation APK does not run it. The app requires Android 8.0 (API 26) or later. On Windows use `gradlew.bat`.
+
+Debug produces one universal APK. Release builds produce six APKs under app/build/outputs/apk, covering armeabi-v7a, arm64-v8a, x86, x86_64, both ARM architectures and all four architectures. Tagged releases publish only the universal APK. Settings → Manage cache lets users delete downloaded media without removing message history.
 
 ## Connect your server
 
@@ -78,8 +84,9 @@ See the [app build script](app/build.gradle.kts) for signing and optional push c
 On Linux or macOS, set `ANDROID_HOME` and install Android SDK Build Tools 36.0.0 and Python 3. These commands check both optimized packages for Protobuf message classes, reflective entry points and fields. Also test a signed release on a device to confirm that login options load, sign-in succeeds and messages travel in both directions.
 
 ```sh
-./gradlew :app:assembleRelease :app:bundleRelease
-python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
+./gradlew :app:assembleRelease :app:bundleUniversalRelease
+python3 scripts/verify-abis.py app/build/outputs/apk
+python3 scripts/verify-release.py app/build/outputs/apk/universal/release/*.apk app/build/outputs/bundle/universalRelease/*.aab
 ```
 
 Search by library name or Maven coordinate under **Settings → About → Third-party notices**. The build matches each runtime archive to the [catalog](app/notices/runtime.tsv) by digest and collects standalone files and indexed notices for offline reading. Some entries only identify terms and link to them. Following those links requires a connection. Follow the [review steps](app/notices/README.md) when updating dependencies.
@@ -91,10 +98,17 @@ Search by library name or Maven coordinate under **Settings → About → Third-
 | [`app/src/main/`](app/src/main/) | Application, UI and resources |
 | [`lib_ktv/`](lib_ktv/) | Page stack, lifecycle and transitions |
 | [`modules/`](app/src/main/java/io/github/kerynex/android/modules/) | Sign-in, conversations, groups and settings |
-| [`protocol/`](protocol/) | Local code generation and Kotlin bindings |
+| [lib_core](lib_core/) | Rust transport, SQLite and Android integration |
+| [`protocol/`](protocol/) | Java Lite messages and the Rust protocol descriptor |
 | [`app/src/test/`](app/src/test/) | JVM tests |
 | [`app/src/androidTest/`](app/src/androidTest/) | Android instrumentation tests |
 | [`gradle/libs.versions.toml`](gradle/libs.versions.toml) | Dependency versions |
+
+### Tracing a request
+
+Kotlin passes requests through [KerynexNative](lib_core/src/main/java/io/github/kerynex/android/core/KerynexNative.java) to the [JNI entry point](lib_core/rust/android/src/lib.rs). The [Rust core](lib_core/rust/core/src/lib.rs) dispatches on `op`. The `rpc` handler sends Protobuf using [reqwest](lib_core/rust/core/src/network.rs), and `transfer` handles uploads and downloads. The [WebSocket gateway](lib_core/rust/core/src/gateway.rs) uses tokio-tungstenite and forwards the original push frame to the Android adapter.
+
+A sent message appears in chat immediately. HTTP can supply the server ID first, or a WebSocket push can identify the pending message by conversation, sender and `client_message_id`. SQLite stores the confirmed message and removes the matching outbox entry in one transaction.
 
 ## Releases
 

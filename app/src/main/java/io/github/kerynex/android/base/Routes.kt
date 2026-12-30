@@ -18,6 +18,7 @@ object Routes {
   const val NOTIFICATION_SETTINGS = "settings/notifications"
   const val BLOCKED_USERS = "settings/blocked"
   const val LANGUAGE_SETTINGS = "settings/language"
+  const val CACHE = "settings/cache"
   const val ABOUT = "settings/about"
 
   fun chatRoute(conversationId: String, messageId: Long = 0) = "chat/$conversationId?messageId=$messageId"

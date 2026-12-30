@@ -71,7 +71,8 @@ class AgentsPresenter @Inject constructor(
         val agentResults = results.map { contact ->
           val info = agentManager.getAgentInfo(contact.userId)
           info
-        }.filterNotNull()
+        }
+          .filterNotNull()
         _uiState.value = _uiState.value.copy(searchResults = agentResults)
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {

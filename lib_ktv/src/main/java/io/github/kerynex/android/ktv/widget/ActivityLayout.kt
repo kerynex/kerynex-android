@@ -39,7 +39,8 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   fun start() {
     if (!started) {
       started = true
-      activities.last().activity.start()
+      activities.last().activity
+        .start()
     }
   }
 
@@ -47,7 +48,8 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     if (started) {
       started = false
       pageMotion?.end()
-      activities.last().activity.stop()
+      activities.last().activity
+        .stop()
     }
   }
 
@@ -60,7 +62,8 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     stop()
     companionPage = null
     activities.run {
-      asReversed().forEach { it.activity.destroy() }
+      asReversed()
+        .forEach { it.activity.destroy() }
       clear()
     }
     removeAllViews()
@@ -103,7 +106,8 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       push(activity)
     } else if (started && source === companionPage?.activity) {
       pageMotion?.end()
-      activities.last().activity.stop()
+      activities.last().activity
+        .stop()
       while (activities.last().activity !== source) {
         val outgoing = activities.removeAt(activities.lastIndex)
         removeView(outgoing.view)
@@ -116,15 +120,17 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   private fun push(activity: VirtualActivity, previousStopped: Boolean = false) {
     pageMotion?.end()
-    activities.lastOrNull()?.let {
-      if (started && !previousStopped) {
-        it.activity.stop()
+    val underlying = activities.lastOrNull()?.view
+    activities.lastOrNull()
+      ?.let {
+        if (started && !previousStopped) {
+          it.activity.stop()
+        }
+        it.view.let { previous ->
+          previous.clearFocus()
+          previous.visibility = View.GONE
+        }
       }
-      it.view.let { previous ->
-        previous.clearFocus()
-        previous.visibility = View.GONE
-      }
-    }
     val view = activity.attach(this)
     activities.add(Entry(activity, view))
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -132,7 +138,17 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       activity.start()
       val handled = onActivityChanged?.invoke(activity, true) ?: false
       if (!handled && canAnimatePage(activity)) {
-        animatePage(view)
+        if (null != underlying && null != activity.origin) {
+          underlying.visibility = View.VISIBLE
+          activity.progress = 0f
+          animateFromOrigin(activity, view, true) {
+            if (underlying !== companionPage?.view) {
+              underlying.visibility = View.GONE
+            }
+          }
+        } else {
+          animatePage(view)
+        }
       }
     }
   }
@@ -199,11 +215,43 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       outgoing.activity.destroy()
     }
     if (!handled && canAnimatePage(previous.activity) && view.isLaidOut && 0f < view.alpha) {
-      animatePage(view, previous.view, ::complete)
+      if (null != source.origin) {
+        animateFromOrigin(source, view, false, ::complete)
+      } else {
+        animatePage(view, previous.view, ::complete)
+      }
     } else {
       complete()
     }
     return true
+  }
+
+  private fun animateFromOrigin(page: VirtualActivity, view: View, opening: Boolean, complete: () -> Unit) {
+    val source = page.origin?.invoke()
+      ?.takeIf { it.isShown && it.isLaidOut && 0 < it.width }
+    val transform = PageTransform(this, view, source, page.sharedElement, opening)
+    val start = page.progress
+    val motion = ValueAnimator.ofFloat(start, if (opening) 1f else 0f)
+    pageMotion = motion
+    transform.setProgress(start)
+    motion.run {
+      duration = if (opening) 275L else (240L * start).toLong()
+      interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+      addUpdateListener {
+        page.progress = it.animatedValue as Float
+        transform.setProgress(page.progress)
+      }
+      addListener(object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+          if (pageMotion === animation) {
+            pageMotion = null
+            transform.finish()
+            complete()
+          }
+        }
+      })
+      start()
+    }
   }
 
   private fun canAnimatePage(activity: VirtualActivity) = started && activity === currentActivity && isAttachedToWindow && isLaidOut && 0 < width &&

@@ -33,7 +33,8 @@
             android:value="true" />
 
         <activity
-            android:name=".MainActivity"
+            android:name=".LauncherActivity"
+            android:configChanges="locale|layoutDirection"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"
             android:exported="true"

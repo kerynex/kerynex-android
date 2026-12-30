@@ -1,6 +1,6 @@
 package io.github.kerynex.android.modules.groups
 
-import com.shared.v1.MediaPurpose
+import io.github.kerynex.android.core.MediaPurpose
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ContactData
@@ -219,10 +219,10 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
       _uiState.value = _uiState.value.copy(isSavingAvatar = true, error = null)
       try {
         val file = uploadGroupAvatar(data, fileName, contentType)
-        val avatarUrl = file.publicUrl.ifBlank { file.fileId }
-        groupManager.updateGroupAvatar(groupId, avatarUrl)
+        val avatarURL = file.publicURL.ifBlank { file.fileId }
+        groupManager.updateGroupAvatar(groupId, avatarURL)
         _uiState.value = _uiState.value.copy(
-          group = group.copy(avatarUrl = avatarUrl),
+          group = group.copy(avatarURL = avatarURL),
           isSavingAvatar = false,
           error = null
         )
@@ -266,7 +266,8 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     if (members.isEmpty()) {
       return emptyMap()
     }
-    return runCatching { userManager.batchGetUserInfo(members.map { it.userId }.distinct()) }
+    return runCatching { userManager.batchGetUserInfo(members.map { it.userId }
+      .distinct()) }
       .getOrDefault(emptyList())
       .associateBy { it.userId }
   }

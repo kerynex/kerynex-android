@@ -14,39 +14,57 @@ class NoticeTest {
   fun searchArchiveAndSupplementalNoticesOfflineAndReturn() = onHost {
     onActivity { it.navigate(Routes.ABOUT) }
     awaitView("notices action") { null != front.text(getString(R.string.about_notices)) }
-    onActivity { it.front.text(it.getString(R.string.about_notices))!!.performClick() }
-    awaitView("licenses") { null != front.text("Abseil") }
-    fun input(host: MainActivity) = host.front.tree().filterIsInstance<EditText>().first()
-    onActivity { input(it).setText("missing.library.example") }
+    onActivity { it.front.text(it.getString(R.string.about_notices))!!
+      .performClick() }
+    awaitView("licenses") {
+      front.tree()
+        .filterIsInstance<androidx.recyclerview.widget.RecyclerView>()
+        .any { 0 < (it.adapter?.itemCount ?: 0) }
+    }
+    fun input(host: LauncherActivity) = host.front.tree()
+      .filterIsInstance<EditText>()
+      .first()
+    onActivity { input(it)
+      .setText("missing.library.example") }
     awaitView("no results") { null != front.text(getString(R.string.notice_empty)) }
     for ((query, label, body) in listOf(
-      Triple("Abseil", "Abseil", "Apache License"),
+      Triple("Material Symbols", "Material Symbols Rounded (Google)", "Apache License"),
       Triple("libyuv (CameraX)", "libyuv (CameraX)", "The LibYuv Project Authors"),
-      Triple("SLF4J-API", "org.slf4j:slf4j-api:", "QOS.ch"),
+      Triple("glide:glide", "com.github.bumptech.glide:glide:", "Copyright 2014 Google"),
       Triple("protobuf-javalite", "com.google.protobuf:protobuf-javalite:", "Copyright 2008 Google Inc."),
-      Triple("com.google.mlkit:barcode-scanning:", "com.google.mlkit:barcode-scanning:", "ML Kit Terms of Service")
+      Triple("zxing", "com.google.zxing:core:", "Apache License")
     )) {
-      fun row(host: MainActivity) = host.front.tree().filterIsInstance<TextView>().firstOrNull { it !is EditText && it.text.contains(label) }
-      onActivity { input(it).setText(query) }
+      fun row(host: LauncherActivity) = host.front.tree()
+        .filterIsInstance<TextView>()
+        .firstOrNull { it !is EditText && it.text.contains(label) }
+      onActivity { input(it)
+        .setText(query) }
       awaitView("notice $label") { null != row(this) }
       onActivity {
         val entry = row(it)!!.parent.parent as View
         entry.performClick()
       }
-      awaitView("license $body") { front.tree().filterIsInstance<TextView>().any { it.text.contains(body) } }
+      awaitView("license $body") { front.tree()
+        .filterIsInstance<TextView>()
+        .any { it.text.contains(body) } }
       onActivity {
-        it.button(R.string.back).performClick()
+        it.button(R.string.back)
+          .performClick()
         assertTrue(input(it).isShown)
       }
-      awaitView("query restored") { query == input(this).text.toString() }
+      awaitView("query restored") { query == input(this).text
+        .toString() }
     }
-    onActivity { it.button(R.string.back).performClick() }
+    onActivity { it.button(R.string.back)
+      .performClick() }
     awaitView("about") { null != front.text(getString(R.string.about_title)) }
   }
 
   @Test
   fun pushAvailabilityExplainsBothConfigurations() = onMain { context ->
-    assertNotNull(context.pushNote(false).text(context.getString(R.string.push_not_configured)))
-    assertNotNull(context.pushNote(true).text(context.getString(R.string.push_requires_service)))
+    assertNotNull(context.pushNote(false)
+      .text(context.getString(R.string.push_not_configured)))
+    assertNotNull(context.pushNote(true)
+      .text(context.getString(R.string.push_requires_service)))
   }
 }

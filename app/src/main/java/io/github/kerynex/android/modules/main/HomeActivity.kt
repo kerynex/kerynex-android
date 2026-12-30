@@ -1,6 +1,17 @@
 package io.github.kerynex.android.modules.main
 
+import io.github.kerynex.android.ktv.dpi
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import io.github.kerynex.android.modules.chat.openLink
+import io.github.kerynex.android.modules.miniapp.QrScannerActivity
 import android.view.Gravity
+import androidx.core.graphics.ColorUtils
+import kotlin.math.abs
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
@@ -17,57 +28,99 @@ import io.github.kerynex.android.widgets.*
 import java.time.ZoneId
 import java.util.Locale
 
-internal class HomeActivity : Page(Routes.MAIN) {
+internal class HomeActivity : BaseActivity(Routes.MAIN) {
   private val tabs = listOf(R.string.tab_chats, R.string.tab_contacts, R.string.tab_discover, R.string.tab_me)
   private val icons = listOf(Glyph.CHATS, Glyph.CONTACTS, Glyph.DISCOVER, Glyph.ME)
   private var selected = 0
+  private lateinit var stage: FrameLayout
+  private var menu: FloatingMenu? = null
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
   private var profile: io.github.kerynex.android.modules.profile.ProfilePresenter? = null
 
-  override fun body(): View = with(host) {
+  override fun onCreateView(): View = with(host) {
+    stage = FrameLayout(host)
     pager = ViewPager2(host)
     bar = row()
     tabs.forEachIndexed { index, title ->
-      bar.grow(label(getString(title), 12).center().apply {
-        press { pager.setCurrentItem(index, true) }
-        pad(4, 9)
-        this.compoundDrawablePadding = dp(4)
-      })
+      bar.grow(label(caption(title), 12)
+        .center()
+        .apply {
+          press { switchTo(index) }
+          setCompoundDrawablesWithIntrinsicBounds(null, symbol(icons[index]), null, null)
+          pad(4, 9)
+          this.compoundDrawablePadding = 4.dpi
+        })
     }
-    val pages = listOf(lazy { Chats().create() }, lazy { Contacts().create() }, lazy { Discover().create() }, lazy { Me().create() })
+    val pages = listOf(
+      lazy {
+        Chats()
+          .create()
+      },
+      lazy {
+        Contacts()
+          .create()
+      },
+      lazy {
+        Discover()
+          .create()
+      },
+      lazy {
+        Me()
+          .create()
+      }
+    )
     pager.adapter = HomeAdapter(pages)
     pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
       override fun onPageSelected(position: Int) {
         currentFocus?.hideIme()
-        select(position)
+        selected = position
+        tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
+      }
+
+      override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+        tint(position + positionOffset)
       }
     })
-    select(0)
-    column().apply {
-      grow(pager)
-      put(View(host).apply { setBackgroundColor(colors.outline) }, height = 1)
-      put(bar)
+    tint(0f)
+    val content = column()
+      .apply {
+        grow(pager)
+        put(View(host)
+          .apply { setBackgroundColor(colors.outline) }, height = 1)
+        put(bar)
+      }
+    stage.addView(content, -1, -1)
+    stage
+  }
+
+  private fun switchTo(index: Int) {
+    val slide = 1 == abs(index - pager.currentItem)
+    pager.setCurrentItem(index, slide)
+    if (!slide) {
+      tint(index.toFloat())
     }
   }
 
-  private fun select(position: Int) = with(host) {
-    selected = position
+  private fun tint(position: Float) = with(host) {
     tabs.indices.forEach { index ->
-      val ink = if (position == index) colors.primary else colors.onSurfaceVariant
+      val weight = (1f - abs(index - position)).coerceIn(0f, 1f)
+      val ink = ColorUtils.blendARGB(colors.onSurfaceVariant, colors.primary, weight)
       (bar.getChildAt(index) as TextView).run {
-        isSelected = position == index
         setTextColor(ink)
-        setCompoundDrawablesWithIntrinsicBounds(null, symbol(icons[index], ink), null, null)
+        compoundDrawables[1]?.setTint(ink)
       }
     }
   }
 
   override fun interceptBack(): Boolean {
+    if (menu?.collapse() ?: false) {
+      return true
+    }
     if (0 == selected) {
       return false
     }
-    pager.setCurrentItem(0, true)
+    switchTo(0)
     return true
   }
 
@@ -76,16 +129,51 @@ internal class HomeActivity : Page(Routes.MAIN) {
     profile?.loadProfile()
   }
 
+  override fun onStop() {
+    menu?.reset()
+    super.onStop()
+  }
+
+  private fun scan() {
+    val intent = Intent(host, QrScannerActivity::class.java)
+      .putExtra(QrScannerActivity.EXTRA_FROM_HOME, true)
+    host.launch(this, intent) { result ->
+      val value = result?.getStringExtra(QrScannerActivity.RESULT_QR_DATA) ?: return@launch
+      showScanResult(value)
+    }
+  }
+
+  private fun showScanResult(value: String) {
+    val builder = AlertDialog.Builder(host)
+      .setTitle(R.string.qr_result)
+      .setMessage(value)
+      .setNegativeButton(R.string.cancel, null)
+      .setNeutralButton(R.string.chat_action_copy) { _, _ ->
+        val clipboard = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(host.getString(R.string.qr_result), value))
+      }
+    val link = safeWebLink(value)
+    val uri = Uri.parse(value)
+    if (null != link) {
+      builder.setPositiveButton(R.string.qr_open) { _, _ -> host.openLink(link) }
+    } else if ("kerynex" == uri.scheme && "miniapp" == uri.host && uri.pathSegments.isNotEmpty()) {
+      builder.setPositiveButton(R.string.qr_open) { _, _ -> host.openMiniAppLink(uri) }
+    }
+    show(builder)
+  }
+
   private inner class Chats {
     fun create() = with(host) {
       val presenter = own(providers.conversationList.get())
-      val status = label("", 13, colors.onSurfaceVariant).center()
+      val status = label("", 13, colors.onSurfaceVariant)
+        .center()
       val list = items()
-      val refresh = SwipeRefreshLayout(host).apply {
-        setColorSchemeColors(colors.primary)
-        setOnRefreshListener(presenter::refresh)
-        addView(list)
-      }
+      val refresh = SwipeRefreshLayout(host)
+        .apply {
+          setColorSchemeColors(colors.primary)
+          setOnRefreshListener(presenter::refresh)
+          addView(list)
+        }
       watch(own(providers.connection.get()).connectionStatus) { value ->
         status.isVisible = ConnectionStatus.CONNECTED != value
         status.setText(when (value) {
@@ -97,22 +185,27 @@ internal class HomeActivity : Page(Routes.MAIN) {
       }
       watch(presenter.uiState) { state ->
         refresh.isRefreshing = state.isPullRefreshing
+        if (state.conversations.isEmpty()) {
+          val loading = ConversationListPhase.LOADING == resolveConversationListPhase(state)
+          val error = ConversationListPhase.ERROR == resolveConversationListPhase(state)
+          list.emptyState(R.drawable.ic_ms_forum,
+            if (error) R.string.conversations_refresh_failed else if (loading) R.string.loading else R.string.conversations_empty,
+            if (error) R.string.retry else if (loading) 0 else R.string.conversations_empty_desc) {
+            if (error) {
+              presenter.refresh()
+            } else if (!loading) {
+              open(Routes.searchRoute(Routes.SEARCH_TAB_USERS))
+            }
+          }
+        }
         list.showRows(buildList {
-          if (null != state.error) {
-            add(ListRow("retry", state.error) { action(getString(R.string.conversations_refresh_failed), click = presenter::refresh) })
+          if (null != state.error && state.conversations.isNotEmpty()) {
+            add(ListRow("retry", state.error) { action(caption(R.string.conversations_refresh_failed), click = presenter::refresh) })
           }
           state.conversations.forEach { item ->
-            add(ListRow(item.conversationId, item) { conversation(item) })
+            add(ListRow(item.conversationId, item) { conversation(item, list) })
           }
-          if (state.conversations.isEmpty()) {
-            add(ListRow("empty", resolveConversationListPhase(state)) {
-              when (resolveConversationListPhase(state)) {
-                ConversationListPhase.LOADING -> label(getString(R.string.loading)).center()
-                ConversationListPhase.ERROR   -> action(getString(R.string.retry), click = presenter::refresh)
-                else                          -> entry(getString(R.string.conversations_empty), getString(R.string.conversations_empty_desc)) { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }
-              }
-            })
-          } else if (state.hasMore) {
+          if (state.conversations.isNotEmpty() && state.hasMore) {
             add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
               action(getString(when {
                 state.isLoadingMore  -> R.string.conversations_loading_more
@@ -123,33 +216,57 @@ internal class HomeActivity : Page(Routes.MAIN) {
           }
         })
       }
-      column().apply {
-        put(top(getString(R.string.conversations_title), null,
-          iconButton(Glyph.SEARCH, R.string.search_title) { open(Routes.searchRoute()) },
-          iconButton(Glyph.ADD, R.string.create_group_title) { open(Routes.CREATE_GROUP) }))
-        put(status)
-        grow(refresh)
-      }
+      val search = label(caption(R.string.search_placeholder), 16, colors.onSurfaceVariant)
+        .apply {
+          this.gravity = Gravity.CENTER_VERTICAL
+          this.compoundDrawablePadding = 14.dpi
+          setCompoundDrawablesRelativeWithIntrinsicBounds(symbol(Glyph.SEARCH, colors.onSurfaceVariant), null, null, null)
+          press(colors.surfaceVariant, 30) {
+            open(Routes.searchRoute()) { this }
+          }
+          pad(18, 8)
+        }
+      list.setPadding(0, 0, 0, 88.dpi)
+      column()
+        .apply {
+          put(column()
+            .apply {
+              pad(16, 8)
+              put(search, height = 54.dpi)
+            })
+          put(status)
+          grow(FrameLayout(host)
+            .apply {
+              addView(refresh)
+              menu = FloatingMenu(stage, this, list, ::scan) { open(Routes.CREATE_GROUP) }
+            })
+        }
     }
 
-    private fun conversation(item: ConversationData) = with(host) {
+    private fun conversation(item: ConversationData, list: View) = with(host) {
       val title = item.displayTitle(host)
       val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
-      val end = column().apply {
-        this.gravity = Gravity.END
-        put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
-        if (0 < item.unreadCount) {
-          val count = if (99 < item.unreadCount) "99+" else item.unreadCount.toString()
-          put(label(count, 12, colors.onPrimary, true).center().apply {
-            this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
-            this.minWidth = dp(21)
-            pad(5, 3)
-          }, WRAP_CONTENT, gap = 5)
-        } else if (item.isMuted) {
-          put(label(getString(R.string.conversations_muted), 11, colors.secondary), gap = 4)
+      val end = column()
+        .apply {
+          this.gravity = Gravity.END
+          put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
+          if (0 < item.unreadCount) {
+            val count = if (99 < item.unreadCount) getString(R.string.unread_overflow) else item.unreadCount.toString()
+            put(label(count, 12, colors.onPrimary, true)
+              .center()
+              .apply {
+                this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
+                this.minWidth = 21.dpi
+                pad(5, 3)
+              }, WRAP_CONTENT, gap = 5)
+          } else if (item.isMuted) {
+            put(label(caption(R.string.conversations_muted), 11, colors.secondary), gap = 4)
+          }
         }
+      entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end) {
+        open(Routes.chatRoute(item.conversationId)) { list.findViewWithTag<View>(item.conversationId) }
       }
-      entry(title, item.localizedPreviewText(host), avatar(title, item.avatarUrl, 50), end) { open(Routes.chatRoute(item.conversationId)) }
+        .also { it.tag = item.conversationId }
     }
   }
 
@@ -159,35 +276,37 @@ internal class HomeActivity : Page(Routes.MAIN) {
       val list = items()
       watch(presenter.uiState) { state ->
         list.showRows(buildList {
-          add(ListRow("friends", Unit) { entry(getString(R.string.contacts_new_friends), getString(R.string.contacts_new_friends_desc)) { open(Routes.FRIEND_REQUESTS) } })
+          add(ListRow("friends", Unit) { entry(caption(R.string.contacts_new_friends), getString(R.string.contacts_new_friends_desc)) { open(Routes.FRIEND_REQUESTS) } })
           add(ListRow("groups", state.groups.size) {
-            entry(getString(R.string.contacts_group_chats), getString(R.string.contacts_group_count, state.groups.size)) { open(Routes.GROUP_CHATS) }
+            entry(caption(R.string.contacts_group_chats), getString(R.string.contacts_group_count, state.groups.size)) { open(Routes.GROUP_CHATS) }
           })
-          add(ListRow("section", Unit) { section(getString(R.string.contacts_section_contacts)) })
+          add(ListRow("section", Unit) { section(caption(R.string.contacts_section_contacts)) })
           if (state.contacts.isEmpty()) {
-            add(ListRow("empty", state) {
-              action(getString(if (state.isLoading) R.string.loading else R.string.contacts_empty), click = presenter::refresh)
-            })
+            list.emptyState(R.drawable.ic_ms_contacts,
+              if (state.isLoading) R.string.loading else R.string.contacts_empty,
+              if (state.isLoading) 0 else R.string.contacts_empty_desc, 3, presenter::refresh)
           }
           state.contacts.forEach { user ->
             add(ListRow(user.userId.toString(), user) {
               val title = user.displayName()
-              entry(title, user.username, avatar(title, user.avatarUrl)) { contact(user.userId) }
+              entry(title, user.username, avatar(title, user.avatarURL)) { contact(user.userId) }
             })
           }
         })
       }
-      column().apply {
-        put(top(getString(R.string.contacts_title), null,
-          iconButton(Glyph.ADD, R.string.contacts_add_friend) { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }))
-        grow(SwipeRefreshLayout(host).apply {
-          addView(list)
-          setOnRefreshListener {
-            presenter.refresh()
-            this.isRefreshing = false
-          }
-        })
-      }
+      column()
+        .apply {
+          put(top(caption(R.string.contacts_title), null,
+            iconButton(Glyph.ADD, R.string.contacts_add_friend) { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }))
+          grow(SwipeRefreshLayout(host)
+            .apply {
+              addView(list)
+              setOnRefreshListener {
+                presenter.refresh()
+                this.isRefreshing = false
+              }
+            })
+        }
     }
   }
 
@@ -195,10 +314,11 @@ internal class HomeActivity : Page(Routes.MAIN) {
     fun create() = with(host) {
       val presenter = own(providers.agents.get())
       val list = items()
+      list.emptyState(R.drawable.ic_ms_smart_toy, R.string.agents_empty)
       watch(presenter.uiState) { state ->
         list.showRows(buildList {
           if (state.isLoading || null != state.error) {
-            add(ListRow("status", state.error) { section(state.error ?: getString(R.string.loading)) })
+            add(ListRow("status", state.error) { section(getString(if (null != state.error) R.string.request_error else R.string.loading)) })
           }
           fun group(title: Int, agents: List<AgentInfoData>) {
             if (agents.isEmpty()) {
@@ -210,12 +330,12 @@ internal class HomeActivity : Page(Routes.MAIN) {
               add(ListRow("$title-" + agent.userId, agent to mine) {
                 val actions = row()
                 if (agent.miniAppEnabled) {
-                  actions.put(action(getString(R.string.agents_open_app)) { miniApp(agent.userId, agent.nickname, agent.miniAppPermissions, 0) })
+                  actions.put(action(caption(R.string.agents_open_app)) { miniApp(agent.userId, agent.nickname, agent.miniAppPermissions, 0) })
                 }
                 if (!mine) {
                   actions.put(iconButton(Glyph.ADD, R.string.agents_add) { presenter.addAgent(agent.userId) })
                 }
-                entry(agent.nickname, agent.signature, avatar(agent.nickname, agent.avatarUrl), actions) { contact(agent.userId) }
+                entry(agent.nickname, agent.signature, avatar(agent.nickname, agent.avatarURL), actions) { contact(agent.userId) }
               })
             }
           }
@@ -227,11 +347,13 @@ internal class HomeActivity : Page(Routes.MAIN) {
           }
         })
       }
-      column().apply {
-        put(top(getString(R.string.agents_title)))
-        put(field(R.string.agents_search).apply { doAfterTextChanged { presenter.search(it.toString()) } })
-        grow(list)
-      }
+      column()
+        .apply {
+          put(top(caption(R.string.agents_title)))
+          put(field(R.string.agents_search)
+            .apply { doAfterTextChanged { presenter.search(it.toString()) } })
+          grow(list)
+        }
     }
   }
 
@@ -240,24 +362,39 @@ internal class HomeActivity : Page(Routes.MAIN) {
       val presenter = own(providers.profile.get())
       profile = presenter
       val header = FrameLayout(host)
+      var face: View? = null
+      fun edit() {
+        open(Routes.EDIT_PROFILE) { face }
+      }
       watch(presenter.uiState) { state ->
         header.removeAllViews()
         val user = state.profile
         if (null != user) {
-          header.addView(entry(user.nickname, listOf(user.username, user.signature).filter(String::isNotBlank).joinToString(" · "),
-            avatar(user.nickname, user.avatarUrl, 70)) { open(Routes.EDIT_PROFILE) })
+          header.addView(entry(user.nickname, listOf(user.username, user.signature)
+            .filter(String::isNotBlank)
+            .joinToString(getString(R.string.details_separator)),
+            avatar(user.nickname, user.avatarURL, 70)
+              .also { face = it }) { edit() })
         } else {
-          header.addView(action(state.error ?: getString(R.string.loading), click = presenter::loadProfile))
+          header.addView(action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadProfile))
         }
       }
-      column().apply {
-        put(top(getString(R.string.tab_me)))
-        put(header)
-        put(entry(getString(R.string.edit_profile_title)) { open(Routes.EDIT_PROFILE) })
-        put(entry(getString(R.string.settings_title)) { open(Routes.SETTINGS) })
-        put(entry(getString(R.string.devices_title), getString(R.string.settings_devices_desc)) { open(Routes.DEVICES) })
-        put(entry(getString(R.string.settings_about)) { open(Routes.ABOUT) })
-      }
+      column()
+        .apply {
+          put(top(caption(R.string.tab_me)))
+          put(header)
+          grow(items()
+            .apply {
+              showRows(listOf(
+                ListRow(Routes.EDIT_PROFILE, Unit) { entry(caption(R.string.edit_profile_title)) { edit() } },
+                ListRow(Routes.SETTINGS, Unit) { entry(caption(R.string.settings_title)) { open(Routes.SETTINGS) } },
+                ListRow(Routes.DEVICES, Unit) {
+                  entry(caption(R.string.devices_title), caption(R.string.settings_devices_desc)) { open(Routes.DEVICES) }
+                },
+                ListRow(Routes.ABOUT, Unit) { entry(caption(R.string.settings_about)) { open(Routes.ABOUT) } }
+              ))
+            })
+        }
     }
   }
 }

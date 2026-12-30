@@ -10,8 +10,13 @@
 
 ## 实现
 
-- Android 表现层采用 MVP、lib_ktv 的 VirtualActivity 和纯 Kotlin View 布局，优先于全局 MVVM 与 DataBinding 约定。不引入 Compose、XML 布局或页面 ViewModel。
+- Android 表现层采用 MVP、继承 lib_ktv VirtualActivity 的 BaseActivity 和纯 Kotlin View 布局，优先于全局 MVVM 与 DataBinding 约定。不引入 Compose、XML 布局或页面 ViewModel。
 - 延续 Client_Android 的编码风格。按模块组织，使用两空格缩进，Presenter 管理状态和业务，页面管理控件与生命周期。应用命名空间为 io.github.kerynex.android。
 - 仅在可见期间订阅界面事件，关闭页面时清理异步任务、监听、输入法、图片和播放器。页面跳转及异步结果校验当前页面与账号。
-- 沿用 Hilt、Room、WorkManager、Protobuf 和 Connect。代码标识符与注释使用英文，界面文案同步提供中英文资源。
+- 由 LauncherActivity 承载页面栈。沿用 Hilt 和 WorkManager。通信与 SQLite 由 lib_core 的 Rust 核心处理，app 不得直接引用协议类型。代码标识符与注释使用英文，界面文案同步提供中英文资源。
 - 新增依赖同步核对运行时归档及第三方声明。设备测试使用独立模拟器。编译和提交遵照用户授权。
+
+- 只依赖仓库内的自研模块和可公开获取的工具及依赖。禁止引用 JHGK_LIBS、lib_common、Ripple 等外部私有工程、源码路径或本机产物。
+- Kotlin 尺寸转换使用 Number.dpi 返回 Int、Number.dpf 返回 Float。禁止调用 dp(...)。
+- 列表统一使用 RecyclerListView，空态提供 Material Symbols 图标和本地化文案。输入框使用浮动提示，耗时主按钮统一使用 ProgressButton。
+- UI 文案统一提取到 strings.xml，同时维护中英文版本。协议键、配置键等非文案常量可保留字面值。语言切换保留宿主和页面栈。

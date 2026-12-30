@@ -9,11 +9,10 @@ plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
-    alias(libs.plugins.room) apply false
 }
 
 tasks.register("generateProtocol") {
     group = "code generation"
-    description = "Generate Kotlin protobuf and Connect clients from kerynex-proto."
-    dependsOn(":protocol:generateKerynexProtocol")
+    description = "Generate internal protocol bindings and the Rust descriptor set from kerynex-proto."
+    dependsOn(":protocol:generateKerynexProtocol", ":protocol:rustDescriptor")
 }

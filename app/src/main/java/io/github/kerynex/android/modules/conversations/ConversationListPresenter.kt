@@ -147,7 +147,7 @@ class ConversationListPresenter @Inject constructor(
           isSyncing = false,
           isPullRefreshing = false,
           hasCompletedInitialLoad = true,
-          error = x.message ?: "Conversation refresh failed"
+          error = x.javaClass.simpleName
         )
       } finally {
         val shouldRefreshAgain = pendingRemoteRefresh
@@ -225,7 +225,7 @@ class ConversationListPresenter @Inject constructor(
     if (!KerynexError.requiresRelogin(this)) {
       return false
     }
-    appEventBus.emitForceLogout(message ?: "Authentication expired")
+    appEventBus.emitForceLogout(message ?: "session_expired")
     return true
   }
 }

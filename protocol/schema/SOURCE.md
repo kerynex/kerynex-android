@@ -1,0 +1,1 @@
+This directory contains the protocol definitions and Buf dependency lock from [kerynex-proto](https://github.com/kerynex/kerynex-proto/tree/3ff64a9a773b035be6fcb3ca9fff4649a9c5b87a/proto), licensed under MPL 2.0. Refresh the API and shared packages together with buf.yaml and buf.lock when updating this revision.

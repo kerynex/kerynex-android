@@ -1,5 +1,6 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.ktv.dpi
 import android.content.Context
 import android.net.Uri
 import android.text.InputType
@@ -7,7 +8,6 @@ import android.view.View
 import android.widget.*
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
-import coil3.load
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.modules.theme.*
@@ -28,9 +28,12 @@ internal class CardModel(val source: String) {
     submit: (String, String) -> Unit
   ): View {
     if (null == card || null == state || !isSupportedCard(card)) {
-      return context.label(card?.optString("fallbackText").orEmpty().ifBlank { fallback.ifBlank { context.getString(R.string.card_invalid) } })
+      return context.label(card?.optString("fallbackText")
+        .orEmpty()
+        .ifBlank { fallback.ifBlank { context.getString(R.string.card_invalid) } })
     }
-    return CardRenderer(context, card, state, resolve, play, mini, submit).render()
+    return CardRenderer(context, card, state, resolve, play, mini, submit)
+      .render()
   }
 }
 
@@ -47,7 +50,7 @@ private class CardRenderer(
 
   fun render(): View {
     root.removeAllViews()
-    root.minimumWidth = context.dp(220)
+    root.minimumWidth = 220.dpi
     content(root, card)
     return root
   }
@@ -71,14 +74,17 @@ private class CardRenderer(
       parent.put(context.action(action.optString("title"), "positive" == action.optString("style")) { execute(action) }, gap = 5)
         .isEnabled = action.optBoolean("isEnabled", true)
       if (state.isShowCardVisible(action)) {
-        action.optJSONObject("card")?.let { content(parent, it) }
+        action.optJSONObject("card")
+          ?.let { content(parent, it) }
       }
     }
   }
 
   private fun link(reference: String): String? {
     if (reference.startsWith("kerynex-file://")) {
-      return resolve(reference.removePrefix("kerynex-file://").substringBefore('/').substringBefore('?'))
+      return resolve(reference.removePrefix("kerynex-file://")
+        .substringBefore('/')
+        .substringBefore('?'))
     }
     return reference.takeIf { it.startsWith("data:image/") || "https" == Uri.parse(it).scheme }
   }
@@ -88,7 +94,8 @@ private class CardRenderer(
       if (state.isVisible(item)) {
         val view = element(item)
         parent.put(view, gap = if ("none" == item.optString("spacing")) 0 else 6)
-        item.optJSONObject("selectAction")?.let { action -> view.setOnClickListener { execute(action) } }
+        item.optJSONObject("selectAction")
+          ?.let { action -> view.setOnClickListener { execute(action) } }
       }
     }
   }
@@ -104,34 +111,49 @@ private class CardRenderer(
       }, if (item.optBoolean("isSubtle")) colors.secondary else colors.onSurface, "bolder" == item.optString("weight"))
       "RichTextBlock"                    -> {
         val inlines = item.optJSONArray("inlines") ?: JSONArray()
-        label((0 until inlines.length()).joinToString("") { inlines.optJSONObject(it)?.optString("text") ?: inlines.optString(it) })
+        label((0 until inlines.length()).joinToString("") { inlines.optJSONObject(it)
+          ?.optString("text") ?: inlines.optString(it) })
       }
-      "Image"                            -> ImageView(context).apply {
-        this.adjustViewBounds = true
-        this.maxHeight = dp(280)
-        this.contentDescription = item.optString("altText")
-        load(link(item.optString("url")))
-      }
-      "Media"                            -> action("▶ " + item.optString("altText")) {
-        item.optJSONArray("sources")?.optJSONObject(0)?.optString("url")?.let(::link)?.let(play)
-      }
-      "ImageSet"                         -> column().apply { children(this, item.optJSONArray("images")) }
-      "ColumnSet", "TableRow"            -> row().apply {
-        val cells = item.optJSONArray(if ("ColumnSet" == type) "columns" else "cells")
-        cells?.objects { cell -> grow(element(cell)) }
-      }
-      "Table"                            -> column().apply { children(this, item.optJSONArray("rows")) }
-      "Column", "TableCell", "Container" -> column().apply { children(this, item.optJSONArray("items")) }
-      "ActionSet"                        -> column().apply { buttons(this, item.optJSONArray("actions")) }
-      "FactSet"                          -> column().apply {
-        item.optJSONArray("facts")?.objects { fact ->
-          put(row().apply {
-            grow(label(fact.optString("title"), bold = true))
-            grow(label(fact.optString("value")))
-          })
+      "Image"                            -> ImageView(context)
+        .apply {
+          this.adjustViewBounds = true
+          this.maxHeight = 280.dpi
+          this.contentDescription = item.optString("altText")
+          loadCached(link(item.optString("url")))
         }
+      "Media"                            -> action(getString(R.string.card_media_action, item.optString("altText"))) {
+        item.optJSONArray("sources")
+          ?.optJSONObject(0)
+          ?.optString("url")
+          ?.let(::link)
+          ?.let(play)
       }
-      else                               -> if (type.startsWith("Input.")) input(item) else item.optJSONObject("fallback")?.let(::element) ?: label("")
+      "ImageSet"                         -> column()
+        .apply { children(this, item.optJSONArray("images")) }
+      "ColumnSet", "TableRow"            -> row()
+        .apply {
+          val cells = item.optJSONArray(if ("ColumnSet" == type) "columns" else "cells")
+          cells?.objects { cell -> grow(element(cell)) }
+        }
+      "Table"                            -> column()
+        .apply { children(this, item.optJSONArray("rows")) }
+      "Column", "TableCell", "Container" -> column()
+        .apply { children(this, item.optJSONArray("items")) }
+      "ActionSet"                        -> column()
+        .apply { buttons(this, item.optJSONArray("actions")) }
+      "FactSet"                          -> column()
+        .apply {
+          item.optJSONArray("facts")
+            ?.objects { fact ->
+              put(row()
+                .apply {
+                  grow(label(fact.optString("title"), bold = true))
+                  grow(label(fact.optString("value")))
+                })
+            }
+        }
+      else                               -> if (type.startsWith("Input.")) input(item) else item.optJSONObject("fallback")
+        ?.let(::element) ?: label("")
     }
   }
 
@@ -139,64 +161,74 @@ private class CardRenderer(
     val key = state.key(item)
     val text = state.values[key].orEmpty()
     val type = item.optString("type")
-    column().apply {
-      if (item.optString("label").isNotBlank()) {
-        put(label(item.optString("label")))
-      }
-      when (type) {
-        "Input.Toggle"    -> put(CheckBox(context).apply {
-          this.text = item.optString("title")
-          this.isChecked = text == item.optString("valueOn", "true")
-          setOnCheckedChangeListener { _, checked ->
-            state.values[key] = if (checked) item.optString("valueOn", "true") else item.optString("valueOff", "false")
+    column()
+      .apply {
+        if (item.optString("label")
+          .isNotBlank()) {
+          put(label(item.optString("label")))
+        }
+        when (type) {
+          "Input.Toggle"    -> put(CheckBox(context)
+            .apply {
+              this.text = item.optString("title")
+              this.isChecked = text == item.optString("valueOn", "true")
+              setOnCheckedChangeListener { _, checked ->
+                state.values[key] = if (checked) item.optString("valueOn", "true") else item.optString("valueOff", "false")
+              }
+            })
+          "Input.ChoiceSet" -> {
+            val selected = text.split(",")
+              .filter(String::isNotEmpty)
+              .toMutableSet()
+            val multiple = item.optBoolean("isMultiSelect")
+            val group = put(RadioGroup(context))
+            item.optJSONArray("choices")
+              ?.objects { choice ->
+                val option = choice.optString("value")
+                val button: CompoundButton = if (multiple) CheckBox(context) else RadioButton(context)
+                button.text = choice.optString("title")
+                button.isChecked = option in selected
+                button.setOnCheckedChangeListener { _, checked ->
+                  if (!multiple && checked) {
+                    selected.clear()
+                  }
+                  if (checked) {
+                    selected.add(option)
+                  } else {
+                    selected.remove(option)
+                  }
+                  state.values[key] = selected.joinToString(",")
+                }
+                group.addView(button)
+              }
           }
-        })
-        "Input.ChoiceSet" -> {
-          val selected = text.split(",").filter(String::isNotEmpty).toMutableSet()
-          val multiple = item.optBoolean("isMultiSelect")
-          val group = put(RadioGroup(context))
-          item.optJSONArray("choices")?.objects { choice ->
-            val option = choice.optString("value")
-            val button: CompoundButton = if (multiple) CheckBox(context) else RadioButton(context)
-            button.text = choice.optString("title")
-            button.isChecked = option in selected
-            button.setOnCheckedChangeListener { _, checked ->
-              if (!multiple && checked) {
-                selected.clear()
-              }
-              if (checked) {
-                selected.add(option)
-              } else {
-                selected.remove(option)
-              }
-              state.values[key] = selected.joinToString(",")
+          else              -> {
+            val kind = when (type) {
+              "Input.Number" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+              "Input.Date"   -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
+              "Input.Time"   -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+              else           -> InputType.TYPE_CLASS_TEXT
             }
-            group.addView(button)
+            put(field(R.string.chat_placeholder, kind)
+              .apply {
+                this.hint = item.optString("placeholder")
+                this.isSingleLine = !item.optBoolean("isMultiline")
+                setText(text)
+                doAfterTextChanged { state.values[key] = it.toString() }
+              })
+            item.optJSONObject("inlineAction")
+              ?.let { buttons(this, JSONArray()
+                .put(it)) }
           }
         }
-        else              -> {
-          val kind = when (type) {
-            "Input.Number" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
-            "Input.Date"   -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
-            "Input.Time"   -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
-            else           -> InputType.TYPE_CLASS_TEXT
-          }
-          put(field(R.string.chat_placeholder, kind).apply {
-            this.hint = item.optString("placeholder")
-            this.isSingleLine = !item.optBoolean("isMultiline")
-            setText(text)
-            doAfterTextChanged { state.values[key] = it.toString() }
-          })
-          item.optJSONObject("inlineAction")?.let { buttons(this, JSONArray().put(it)) }
-        }
+        state.errors[key]?.let { put(label(it, 12, colors.error)) }
       }
-      state.errors[key]?.let { put(label(it, 12, colors.error)) }
-    }
   }
 
   private fun JSONArray.objects(block: (JSONObject) -> Unit) {
     for (index in 0 until length()) {
-      optJSONObject(index)?.let(block)
+      optJSONObject(index)
+        ?.let(block)
     }
   }
 }
@@ -213,9 +245,12 @@ private fun parseCard(json: String): ParsedCard = ParsedCard(
 )
 
 private fun isSupportedCard(card: JSONObject): Boolean {
-  val version = card.optString("version", "1.0").split('.')
-  val major = version.getOrNull(0)?.toIntOrNull() ?: return false
-  val minor = version.getOrNull(1)?.toIntOrNull() ?: 0
+  val version = card.optString("version", "1.0")
+    .split('.')
+  val major = version.getOrNull(0)
+    ?.toIntOrNull() ?: return false
+  val minor = version.getOrNull(1)
+    ?.toIntOrNull() ?: 0
   return major < SUPPORTED_CARD_MAJOR ||
     (major == SUPPORTED_CARD_MAJOR && minor <= SUPPORTED_CARD_MINOR)
 }
@@ -231,7 +266,8 @@ private class CardRenderState(root: JSONObject) {
     scanCard(root)
   }
 
-  fun key(element: JSONObject): String = element.optString("id").takeIf { it.isNotBlank() }
+  fun key(element: JSONObject): String = element.optString("id")
+    .takeIf { it.isNotBlank() }
     ?: "anonymous-${System.identityHashCode(element)}"
 
   fun isVisible(element: JSONObject): Boolean = visibility[key(element)]
@@ -269,13 +305,16 @@ private class CardRenderState(root: JSONObject) {
     val payload = if (data is JSONObject) {
       JSONObject(data.toString())
     } else if (data is String) {
-      runCatching { JSONObject(data) }.getOrElse {
-        JSONObject().put("data", data)
-      }
+      runCatching { JSONObject(data) }
+        .getOrElse {
+          JSONObject()
+            .put("data", data)
+        }
     } else if (null == data || JSONObject.NULL == data) {
       JSONObject()
     } else {
-      JSONObject().put("data", data)
+      JSONObject()
+        .put("data", data)
     }
     if (includeInputs) {
       inputSpecs.forEach { (key, spec) ->
@@ -296,10 +335,15 @@ private class CardRenderState(root: JSONObject) {
         spec.optBoolean("isRequired") && value.isBlank()               -> requiredMessage(spec)
         spec.optString("type") == "Input.Text" &&
           spec.optInt("maxLength", 0) > 0 && value.length > spec.optInt("maxLength") ->
-          spec.optString("errorMessage").ifBlank { "Maximum length exceeded" }
-        spec.optString("type") == "Input.Text" && spec.optString("regex").isNotBlank() &&
-          !runCatching { Regex(spec.optString("regex")).matches(value) }.getOrDefault(false) ->
-          spec.optString("errorMessage").ifBlank { "Invalid value" }
+          spec.optString("errorMessage")
+            .ifBlank { "Maximum length exceeded" }
+        spec.optString("type") == "Input.Text" && spec.optString("regex")
+          .isNotBlank() &&
+          !runCatching { Regex(spec.optString("regex"))
+            .matches(value) }
+            .getOrDefault(false) ->
+          spec.optString("errorMessage")
+            .ifBlank { "Invalid value" }
         spec.optString("type") == "Input.Number" && value.isNotBlank() -> validateNumber(spec, value)
         else                                                           -> null
       }
@@ -312,16 +356,19 @@ private class CardRenderState(root: JSONObject) {
 
   private fun validateNumber(spec: JSONObject, value: String): String? {
     val number = value.toDoubleOrNull()
-      ?: return spec.optString("errorMessage").ifBlank { "Enter a valid number" }
+      ?: return spec.optString("errorMessage")
+        .ifBlank { "Enter a valid number" }
     val belowMin = spec.has("min") && number < spec.optDouble("min")
     val aboveMax = spec.has("max") && number > spec.optDouble("max")
     return if (belowMin || aboveMax) {
-      spec.optString("errorMessage").ifBlank { "Number is outside the allowed range" }
+      spec.optString("errorMessage")
+        .ifBlank { "Number is outside the allowed range" }
     } else null
   }
 
   private fun requiredMessage(spec: JSONObject): String =
-    spec.optString("errorMessage").ifBlank { "This field is required" }
+    spec.optString("errorMessage")
+      .ifBlank { "This field is required" }
 
   private fun scanCard(card: JSONObject) {
     scanElements(card.optJSONArray("body"))
@@ -334,10 +381,13 @@ private class CardRenderState(root: JSONObject) {
     }
     for (index in 0 until elements.length()) {
       val element = elements.optJSONObject(index) ?: continue
-      element.optString("id").takeIf { it.isNotBlank() }?.let {
-        visibility[it] = element.optBoolean("isVisible", true)
-      }
-      if (element.optString("type").startsWith("Input.")) {
+      element.optString("id")
+        .takeIf { it.isNotBlank() }
+        ?.let {
+          visibility[it] = element.optBoolean("isVisible", true)
+        }
+      if (element.optString("type")
+        .startsWith("Input.")) {
         registerInput(element)
       }
       scanElements(element.optJSONArray("items"))
@@ -347,9 +397,11 @@ private class CardRenderState(root: JSONObject) {
       val rows = element.optJSONArray("rows")
       if (null != rows) {
         for (rowIndex in 0 until rows.length()) {
-          val cells = rows.optJSONObject(rowIndex)?.optJSONArray("cells") ?: continue
+          val cells = rows.optJSONObject(rowIndex)
+            ?.optJSONArray("cells") ?: continue
           for (cellIndex in 0 until cells.length()) {
-            scanElements(cells.optJSONObject(cellIndex)?.optJSONArray("items"))
+            scanElements(cells.optJSONObject(cellIndex)
+              ?.optJSONArray("items"))
           }
         }
       }
@@ -362,7 +414,8 @@ private class CardRenderState(root: JSONObject) {
     }
     for (index in 0 until actions.length()) {
       val action = actions.optJSONObject(index) ?: continue
-      action.optJSONObject("card")?.let(::scanCard)
+      action.optJSONObject("card")
+        ?.let(::scanCard)
     }
   }
 
@@ -370,7 +423,8 @@ private class CardRenderState(root: JSONObject) {
     val key = key(input)
     inputSpecs[key] = input
     values[key] = when (input.optString("type")) {
-      "Input.Toggle" -> input.optString("value").ifBlank { input.optString("valueOff", "false") }
+      "Input.Toggle" -> input.optString("value")
+        .ifBlank { input.optString("valueOff", "false") }
       else           -> input.optString("value")
     }
   }
@@ -391,10 +445,12 @@ private fun executeLocalAction(
       val data = action.optJSONObject("data")
       val agentUserId = action.optInt("agent_user_id")
         .takeIf { 0 < it }
-        ?: data?.optInt("agent_user_id")?.takeIf { 0 < it }
+        ?: data?.optInt("agent_user_id")
+          ?.takeIf { 0 < it }
         ?: 0
       val startParam = action.optString("start_param")
-        .ifBlank { data?.optString("start_param").orEmpty() }
+        .ifBlank { data?.optString("start_param")
+          .orEmpty() }
       onOpenMiniApp?.invoke(agentUserId, startParam)
     }
     "Action.Submit", "Action.Execute" -> {
@@ -416,6 +472,8 @@ private fun isAllowedCardActionURL(value: String): Boolean {
   if (value.isBlank()) {
     return false
   }
-  val scheme = runCatching { Uri.parse(value).scheme?.lowercase() }.getOrNull()
+  val scheme = runCatching { Uri.parse(value).scheme
+    ?.lowercase() }
+    .getOrNull()
   return scheme in setOf("https", "http", "mailto", "tel", "kerynex")
 }

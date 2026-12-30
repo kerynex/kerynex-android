@@ -1,8 +1,8 @@
 package io.github.kerynex.android.modules.login
 
 import androidx.annotation.StringRes
-import com.connectrpc.Code
-import com.connectrpc.ConnectException
+import io.github.kerynex.android.core.CoreCode
+import io.github.kerynex.android.core.CoreException
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.SyncManager
@@ -23,7 +23,7 @@ internal fun loginErrorResource(error: Throwable, @StringRes fallback: Int): Int
   if (error.isRetryableBackgroundRpcError()) {
     return R.string.login_request_failed
   }
-  if (error is ConnectException && Code.RESOURCE_EXHAUSTED == error.code) {
+  if (error is CoreException && CoreCode.RESOURCE_EXHAUSTED == error.code) {
     return if (error.message == "VERIFY_CODE_DAILY_LIMIT") {
       R.string.login_limit_today
     } else {
@@ -36,6 +36,7 @@ internal fun loginErrorResource(error: Throwable, @StringRes fallback: Int): Int
 enum class LoginStep { INPUT_IDENTITY, INPUT_CODE, NEW_PASSWORD }
 
 data class LoginUiState(
+  val codeFailures: Int = 0,
   val resetting: Boolean = false,
   val resetEmail: String = "",
   val step: LoginStep = LoginStep.INPUT_IDENTITY,
@@ -53,7 +54,7 @@ data class LoginUiState(
   val defaultServerApiBaseURL: String = "",
   val isCustomServer: Boolean = false,
   val showServerConfig: Boolean = false,
-  val serverConfigError: String? = null
+  val serverConfigError: Int? = null
 )
 
 class LoginPresenter @Inject constructor(
@@ -89,8 +90,9 @@ class LoginPresenter @Inject constructor(
     configJob = scope.launch(Dispatchers.IO) {
       try {
         val config = authManager.getClientConfig()
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        authManager.applyDiscoveredWsUrl(config.wsUrl)
+        kotlinx.coroutines.currentCoroutineContext()
+          .ensureActive()
+        authManager.applyDiscoveredWsURL(config.wsURL)
         _uiState.value = _uiState.value.copy(
           phoneEnabled = config.phoneEnabled,
           emailEnabled = config.emailEnabled,
@@ -116,8 +118,8 @@ class LoginPresenter @Inject constructor(
   private fun loadServerConfigState() {
     val config = authManager.getServerConfig()
     _uiState.value = _uiState.value.copy(
-      serverApiBaseURL = config.apiBaseUrl,
-      defaultServerApiBaseURL = config.defaultApiBaseUrl,
+      serverApiBaseURL = config.apiBaseURL,
+      defaultServerApiBaseURL = config.defaultApiBaseURL,
       isCustomServer = config.isCustom,
       serverConfigError = null
     )
@@ -208,7 +210,9 @@ class LoginPresenter @Inject constructor(
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(isLoading = false, error = loginErrorResource(x, R.string.login_verify_failed))
+        val message = loginErrorResource(x, R.string.login_verify_failed)
+        val failures = state.codeFailures + if (R.string.login_verify_failed == message) 1 else 0
+        _uiState.value = _uiState.value.copy(isLoading = false, error = message, codeFailures = failures)
       }
     }
   }
@@ -306,7 +310,7 @@ class LoginPresenter @Inject constructor(
   fun saveServerApiBaseURL(apiBaseURL: String) {
     scope.launch(Dispatchers.IO) {
       try {
-        authManager.setServerApiBaseUrl(apiBaseURL)
+        authManager.setServerApiBaseURL(apiBaseURL)
         loadServerConfigState()
         _uiState.value = _uiState.value.copy(showServerConfig = false)
         loadClientConfig()
@@ -315,7 +319,7 @@ class LoginPresenter @Inject constructor(
           throw x
         }
         _uiState.value = _uiState.value.copy(
-          serverConfigError = x.message ?: "Failed to save server address"
+          serverConfigError = R.string.server_save_error
         )
       }
     }
@@ -333,7 +337,7 @@ class LoginPresenter @Inject constructor(
           throw x
         }
         _uiState.value = _uiState.value.copy(
-          serverConfigError = x.message ?: "Failed to reset server address"
+          serverConfigError = R.string.server_reset_error
         )
       }
     }

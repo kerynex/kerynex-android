@@ -19,17 +19,20 @@ internal class AttachmentSaveFailure(val messageId: Int, cause: Throwable) :
   IOException("Attachment export failed", cause)
 
 internal fun Throwable.isOutOfSpace(): Boolean =
-  generateSequence<Throwable>(this) { it.cause }.take(12).any { error ->
-    when (error) {
-      is ErrnoException -> OsConstants.ENOSPC == error.errno || OsConstants.EDQUOT == error.errno
-      is IOException    -> error.message.orEmpty().let {
-        it.contains("ENOSPC") || it.contains("EDQUOT") ||
-          it.contains("no space left on device", ignoreCase = true) ||
-          it.contains("disk quota exceeded", ignoreCase = true)
+  generateSequence<Throwable>(this) { it.cause }
+    .take(12)
+    .any { error ->
+      when (error) {
+        is ErrnoException -> OsConstants.ENOSPC == error.errno || OsConstants.EDQUOT == error.errno
+        is IOException    -> error.message.orEmpty()
+          .let {
+            it.contains("ENOSPC") || it.contains("EDQUOT") ||
+              it.contains("no space left on device", ignoreCase = true) ||
+              it.contains("disk quota exceeded", ignoreCase = true)
+          }
+        else              -> false
       }
-      else              -> false
     }
-  }
 
 // This target must be a new document from CreateDocument, never an existing user file.
 internal suspend fun exportAttachment(
@@ -60,7 +63,8 @@ internal suspend fun exportNewDocument(remove: () -> Boolean, transfer: suspend 
     transfer()
   } catch (x: Throwable) {
     val removed = withContext(NonCancellable + Dispatchers.IO) {
-      runCatching(remove).getOrDefault(false)
+      runCatching(remove)
+        .getOrDefault(false)
     }
     if (x is CancellationException) {
       throw x

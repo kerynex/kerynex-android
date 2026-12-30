@@ -1,6 +1,6 @@
 package io.github.kerynex.android.modules.groups
 
-import com.shared.v1.MemberRole
+import io.github.kerynex.android.core.MemberRole
 import io.github.kerynex.android.core.GroupData
 import io.github.kerynex.android.core.GroupMemberData
 

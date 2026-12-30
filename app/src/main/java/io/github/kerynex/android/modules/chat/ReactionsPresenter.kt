@@ -1,7 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
-import com.shared.v1.ReactionConfig
-import com.shared.v1.UserInfo
+import io.github.kerynex.android.core.ReactionConfig
+import io.github.kerynex.android.core.Reactor
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ConnectionStatus
@@ -22,7 +22,7 @@ data class ReactionsUiState(
   val pending: Map<Long, ReactionOperation> = emptyMap(),
   val picker: MessageData? = null,
   val details: Pair<MessageData, String>? = null,
-  val users: List<UserInfo> = emptyList(),
+  val users: List<Reactor> = emptyList(),
   val nextUserId: Int = 0,
   val hasMore: Boolean = false,
   val loading: Boolean = false,

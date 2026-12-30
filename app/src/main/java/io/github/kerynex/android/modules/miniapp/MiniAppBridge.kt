@@ -114,7 +114,8 @@ class MiniAppBridge(
   private fun handleOpenLink(eventData: String?) {
     val data = eventData?.let { JSONObject(it) } ?: return
     val url = data.optString("url", "")
-    if (Uri.parse(url).scheme?.lowercase() in setOf("https", "http", "mailto", "tel", "kerynex")) {
+    if (Uri.parse(url).scheme
+      ?.lowercase() in setOf("https", "http", "mailto", "tel", "kerynex")) {
       val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
@@ -139,8 +140,11 @@ class MiniAppBridge(
     }
     try {
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val text = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-      val result = JSONObject().put("text", text).toString()
+      val text = clipboard.primaryClip?.getItemAt(0)?.text
+        ?.toString() ?: ""
+      val result = JSONObject()
+        .put("text", text)
+        .toString()
       dispatchEvent("clipboard_result", result)
     } catch (x: Throwable) {
       if (x is kotlinx.coroutines.CancellationException) {
@@ -164,7 +168,9 @@ class MiniAppBridge(
 
   fun deliverQrResult(data: String?) {
     if (null != data) {
-      val result = JSONObject().put("data", data).toString()
+      val result = JSONObject()
+        .put("data", data)
+        .toString()
       dispatchEvent("qr_result", result)
     } else {
       dispatchEvent("qr_result", """{"error":"cancelled"}""")

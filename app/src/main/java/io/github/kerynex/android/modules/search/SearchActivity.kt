@@ -7,17 +7,28 @@ import io.github.kerynex.android.base.*
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 
-internal class SearchActivity(private val usersFirst: Boolean) : Page(Routes.searchRoute(if (usersFirst) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES)) {
-  override fun body(): View = with(host) {
+internal class SearchActivity(private val usersFirst: Boolean) : BaseActivity(Routes.searchRoute(if (usersFirst) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES)) {
+  override fun onCreateView(): View = with(host) {
     val presenter = own(providers.search.get())
     if (usersFirst) {
       presenter.switchTab(SearchTab.USERS)
     }
     val search = field(R.string.search_placeholder)
+    search.post {
+      fun focus() {
+        if (search.isShown && search.requestFocus()) {
+          getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.showSoftInput(search, 0)
+        }
+      }
+      if (!deferUntilTransitionEnds(::focus)) {
+        focus()
+      }
+    }
     search.doAfterTextChanged { presenter.updateQuery(it.toString()) }
     val list = items()
-    val messages = action(getString(R.string.search_tab_messages)) { presenter.switchTab(SearchTab.MESSAGES) }
-    val usersTab = action(getString(R.string.search_tab_users)) { presenter.switchTab(SearchTab.USERS) }
+    val messages = action(caption(R.string.search_tab_messages)) { presenter.switchTab(SearchTab.MESSAGES) }
+    val usersTab = action(caption(R.string.search_tab_users)) { presenter.switchTab(SearchTab.USERS) }
     watch(presenter.uiState) { state ->
       val users = SearchTab.USERS == state.activeTab
       messages.setTextColor(if (users) colors.secondary else colors.primary)
@@ -32,7 +43,7 @@ internal class SearchActivity(private val usersFirst: Boolean) : Page(Routes.sea
             val friend = user.userId in state.contactIds
             add(ListRow("user" + user.userId, user to friend) {
               val add = if (friend) null else iconButton(Glyph.ADD, R.string.search_add_friend) { presenter.sendFriendRequest(user.userId) }
-              entry(user.displayName(), user.username, avatar(user.displayName(), user.avatarUrl), add) { contact(user.userId) }
+              entry(user.displayName(), user.username, avatar(user.displayName(), user.avatarURL), add) { contact(user.userId) }
             })
           }
         } else {
@@ -45,7 +56,7 @@ internal class SearchActivity(private val usersFirst: Boolean) : Page(Routes.sea
             })
           }
           if (state.messageResults.isNotEmpty() && state.hasMoreMessages) {
-            add(ListRow("more", Unit) { action(getString(R.string.chat_search_more), click = presenter::loadMoreMessages) })
+            add(ListRow("more", Unit) { action(caption(R.string.chat_search_more), click = presenter::loadMoreMessages) })
           }
         }
         if (isEmpty() || state.isLoading || null != state.error) {
@@ -56,21 +67,24 @@ internal class SearchActivity(private val usersFirst: Boolean) : Page(Routes.sea
             users                 -> R.string.search_no_results
             else                  -> R.string.search_no_messages
           }
-          add(ListRow("status", hint) { section(getString(hint)) })
+          list.emptyState(R.drawable.ic_ms_search_off, hint)
         }
       })
     }
-    column().apply {
-      put(top(getString(R.string.search_title), ::back))
-      put(row().apply {
-        grow(search)
-        put(iconButton(Glyph.CLOSE, R.string.search_clear) { search.text.clear() })
-      })
-      put(row().apply {
-        grow(messages)
-        grow(usersTab)
-      })
-      grow(list)
-    }
+    column()
+      .apply {
+        put(row()
+          .apply {
+            put(iconButton(Glyph.BACK, R.string.back, ::back))
+            grow(search)
+            put(iconButton(Glyph.CLOSE, R.string.search_clear) { search.text.clear() })
+          })
+        put(row()
+          .apply {
+            grow(messages)
+            grow(usersTab)
+          })
+        grow(list)
+      }
   }
 }

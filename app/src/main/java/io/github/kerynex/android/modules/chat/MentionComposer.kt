@@ -1,6 +1,6 @@
 package io.github.kerynex.android.modules.chat
 
-import com.shared.v1.MessageEntityType
+import io.github.kerynex.android.core.MessageEntityType
 import io.github.kerynex.android.core.TextEntityData
 import io.github.kerynex.android.core.adjustTextEntities
 

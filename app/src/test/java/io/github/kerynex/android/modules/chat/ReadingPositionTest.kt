@@ -16,7 +16,8 @@ class ReadingPositionTest {
   @Test
   fun acceptsNegativeOffsetsAndIgnoresCorruptPositions() {
     assertEquals(ReadingPosition(49, -72), ReadingPosition.parse("49:-72"))
-    listOf(null, "0:0", "-1:8", "49", "oops", "1:2:3").forEach { assertNull(ReadingPosition.parse(it)) }
+    listOf(null, "0:0", "-1:8", "49", "oops", "1:2:3")
+      .forEach { assertNull(ReadingPosition.parse(it)) }
   }
 
   @Test

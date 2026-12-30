@@ -8,30 +8,42 @@ import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
-internal class SettingsActivity : Page(Routes.SETTINGS) {
-  override fun body(): View = with(host) {
+internal class SettingsActivity : BaseActivity(Routes.SETTINGS) {
+  override fun onCreateView(): View = with(host) {
     val presenter = own(providers.accountSecurity.get())
-    val logout = action(getString(R.string.settings_logout)) {
+    val logout = action(caption(R.string.settings_logout)) {
       confirm(R.string.settings_logout_title, getString(R.string.settings_logout_message)) { presenter.logout(false) }
     }
     watch(presenter.uiState) { state ->
       logout.isEnabled = !state.isSaving
-      notice(state.error)
+      state.error?.let { notice(getString(it)) }
       if (state.loggedOut) {
         logout.post { if (lifetime.isActive) { authenticate(false) } }
       }
     }
-    column().apply {
-      put(top(getString(R.string.settings_title), ::back))
-      grow(scroll(column().apply {
-        put(entry(getString(R.string.settings_account), getString(R.string.settings_account_desc)) { open(Routes.ACCOUNT_SECURITY) })
-        put(entry(getString(R.string.devices_title), getString(R.string.settings_devices_desc)) { open(Routes.DEVICES) })
-        put(entry(getString(R.string.settings_notifications), getString(R.string.settings_notifications_desc)) { open(Routes.NOTIFICATION_SETTINGS) })
-        put(entry(getString(R.string.settings_privacy), getString(R.string.settings_privacy_desc)) { open(Routes.BLOCKED_USERS) })
-        put(entry(getString(R.string.settings_language), getString(R.string.settings_language_desc)) { open(Routes.LANGUAGE_SETTINGS) })
-        put(entry(getString(R.string.settings_about), getString(R.string.settings_about_desc, BuildConfig.VERSION_NAME)) { open(Routes.ABOUT) })
-        put(logout, gap = 24).setTextColor(colors.error)
-      }))
-    }
+    column()
+      .apply {
+        put(top(caption(R.string.settings_title), ::back))
+        grow(items()
+          .apply {
+            val rows = listOf(
+              Triple(R.string.settings_account, R.string.settings_account_desc, Routes.ACCOUNT_SECURITY),
+              Triple(R.string.devices_title, R.string.settings_devices_desc, Routes.DEVICES),
+              Triple(R.string.settings_notifications, R.string.settings_notifications_desc, Routes.NOTIFICATION_SETTINGS),
+              Triple(R.string.settings_privacy, R.string.settings_privacy_desc, Routes.BLOCKED_USERS),
+              Triple(R.string.settings_language, R.string.settings_language_desc, Routes.LANGUAGE_SETTINGS),
+              Triple(R.string.cache_title, R.string.cache_desc, Routes.CACHE),
+              Triple(R.string.settings_about, R.string.settings_about_desc, Routes.ABOUT)
+            )
+            showRows(rows.map { (title, subtitle, route) ->
+              ListRow(route, title) {
+                val detail = if (Routes.ABOUT == route) getString(subtitle, BuildConfig.VERSION_NAME) else getString(subtitle)
+                entry(getString(title), detail) { open(route) }
+              }
+            })
+          })
+        put(logout, gap = 12)
+          .setTextColor(colors.error)
+      }
   }
 }

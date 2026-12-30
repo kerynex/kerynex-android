@@ -19,7 +19,8 @@ internal fun nearestMessage(rows: List<Long?>, id: Long): Int {
   if (0 <= exact) {
     return exact
   }
-  return rows.indices.filter { null != rows[it] }.minByOrNull { kotlin.math.abs(rows[it]!! - id) } ?: -1
+  return rows.indices.filter { null != rows[it] }
+    .minByOrNull { kotlin.math.abs(rows[it]!! - id) } ?: -1
 }
 
 internal class ChatHistory(
@@ -145,7 +146,9 @@ internal class ChatHistory(
         is ChatTimelineItem.DaySeparator -> ListRow(row.stableId, row) {
           with(list.context) {
             label(formatChatDay(row.timestamp, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(),
-              getString(R.string.chat_today), getString(R.string.chat_yesterday)), 12, colors.onSurfaceVariant).center().apply { pad(8, 12) }
+              getString(R.string.chat_today), getString(R.string.chat_yesterday), getString(R.string.chat_month_day_format)), 12, colors.onSurfaceVariant)
+              .center()
+              .apply { pad(8, 12) }
           }
         }
         is ChatTimelineItem.Message      -> ListRow(row.stableId, bubbles.key(row, state)) { bubbles.create(row, state) }
@@ -179,16 +182,24 @@ internal class ChatHistory(
       }
       pending = null
       layingOut = rows.isNotEmpty()
+      if (rows.isEmpty()) {
+        list.alpha = 1f
+        latest.isVisible = false
+      }
       list.doOnNextLayout {
         if (!closed && generation == ticket) {
           layingOut = false
           list.alpha = 1f
           latest.isVisible = list.canScrollVertically(1)
           if (null != target) {
-            layout.findViewByPosition(ids.indexOf(target))?.run {
-              alpha = 0.55f
-              animate().alpha(1f).setDuration(350).start()
-            }
+            layout.findViewByPosition(ids.indexOf(target))
+              ?.run {
+                alpha = 0.55f
+                animate()
+                  .alpha(1f)
+                  .setDuration(350)
+                  .start()
+              }
           }
           save()
         }
@@ -212,7 +223,8 @@ internal class ChatHistory(
       presenter.loadMore()
     }
     if (0 < dy) {
-      ids.getOrNull(layout.findFirstVisibleItemPosition())?.let(presenter::bridgeHistory)
+      ids.getOrNull(layout.findFirstVisibleItemPosition())
+        ?.let(presenter::bridgeHistory)
     }
   }
 

@@ -92,7 +92,8 @@ internal class ChatSearchController(
 }
 
 internal fun searchResultSnippet(text: String, query: String): String {
-  val match = text.indexOf(query, ignoreCase = true).coerceAtLeast(0)
+  val match = text.indexOf(query, ignoreCase = true)
+    .coerceAtLeast(0)
   var start = (match - 48).coerceAtLeast(0)
   var end = (start + maxOf(180, query.length + 48)).coerceAtMost(text.length)
   if (0 < start && text[start].isLowSurrogate()) {

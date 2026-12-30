@@ -3,12 +3,14 @@ plugins {
 }
 
 val generatedProtocolDir = layout.buildDirectory.dir("generated/source/buf/main")
-val protoRoot = rootProject.projectDir.parentFile.resolve("kerynex-proto/proto")
+val protoRoot = file("schema")
 val protocolToolsDir = layout.buildDirectory.dir("protocol-tools")
 val generationConfig = layout.buildDirectory.file("protocol-tools/buf.gen.local.yaml")
 
-val hostOS = System.getProperty("os.name").lowercase()
-val hostArch = System.getProperty("os.arch").lowercase()
+val hostOS = System.getProperty("os.name")
+  .lowercase()
+val hostArch = System.getProperty("os.arch")
+  .lowercase()
 val isWindows = hostOS.contains("windows")
 val protocClassifier = when {
     hostOS.contains("mac") && (hostArch == "aarch64" || hostArch == "arm64") -> "osx-aarch_64"
@@ -25,15 +27,9 @@ val protocTool by configurations.creating {
     isTransitive = false
 }
 
-val connectKotlinGenerator by configurations.creating {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    isTransitive = false
-}
-
 android {
     namespace = "io.github.kerynex.android.protocol"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26
@@ -46,25 +42,25 @@ android {
 }
 
 androidComponents {
-    onVariants(selector().all()) { variant ->
+    onVariants(selector()
+      .all()) { variant ->
         val generatedPath = generatedProtocolDir.get().asFile.absolutePath
         variant.sources.java?.addStaticSourceDirectory(generatedPath)
-        variant.sources.kotlin?.addStaticSourceDirectory(generatedPath)
     }
 }
 
 val protocBinary = protocolToolsDir.map {
     it.file(if (isWindows) "protoc.exe" else "protoc")
 }
-val connectKotlinGeneratorJar = protocolToolsDir.map {
-    it.file("protoc-gen-connect-kotlin.jar")
-}
+
+val bufExecutable = providers.gradleProperty("kerynex.buf")
+  .orElse("buf")
 
 val prepareProtocolTools = tasks.register("prepareProtocolTools") {
     group = "code generation"
-    description = "Resolve pinned local protobuf and Connect-Kotlin generators."
-    inputs.files(protocTool, connectKotlinGenerator)
-    outputs.files(protocBinary, connectKotlinGeneratorJar)
+    description = "Resolve pinned local protobuf generator."
+    inputs.files(protocTool)
+    outputs.files(protocBinary)
 
     doLast {
         val protocFile = protocBinary.get().asFile
@@ -74,10 +70,6 @@ val prepareProtocolTools = tasks.register("prepareProtocolTools") {
             throw GradleException("Failed to mark protoc as executable: $protocFile")
         }
 
-        connectKotlinGenerator.singleFile.copyTo(
-            connectKotlinGeneratorJar.get().asFile,
-            overwrite = true
-        )
     }
 }
 
@@ -85,7 +77,7 @@ val writeProtocolGenerationConfig = tasks.register("writeProtocolGenerationConfi
     group = "code generation"
     description = "Write the Buf template that uses only local generators."
     dependsOn(prepareProtocolTools)
-    inputs.files(protocBinary, connectKotlinGeneratorJar)
+    inputs.files(protocBinary)
     outputs.file(generationConfig)
 
     doLast {
@@ -104,16 +96,6 @@ val writeProtocolGenerationConfig = tasks.register("writeProtocolGenerationConfi
                 out: .
                 opt:
                   - lite
-              - protoc_builtin: kotlin
-                protoc_path: ${yamlPath(protocBinary.get().asFile.absolutePath)}
-                out: .
-                opt:
-                  - lite
-              - local:
-                  - java
-                  - -jar
-                  - ${yamlPath(connectKotlinGeneratorJar.get().asFile.absolutePath)}
-                out: .
             """.trimIndent() + "\n"
         )
     }
@@ -121,7 +103,7 @@ val writeProtocolGenerationConfig = tasks.register("writeProtocolGenerationConfi
 
 val generateKerynexProtocol = tasks.register<Exec>("generateKerynexProtocol") {
     group = "code generation"
-    description = "Generate Kerynex protobuf messages and Connect-Kotlin clients."
+    description = "Generate Kerynex protobuf messages for the internal Android adapter."
     dependsOn(writeProtocolGenerationConfig)
     workingDir = protoRoot
     inputs.files(
@@ -135,7 +117,7 @@ val generateKerynexProtocol = tasks.register<Exec>("generateKerynexProtocol") {
         delete(generatedProtocolDir)
     }
     commandLine(
-        "buf",
+        bufExecutable.get(),
         "generate",
         "--template",
         generationConfig.get().asFile.absolutePath,
@@ -144,35 +126,40 @@ val generateKerynexProtocol = tasks.register<Exec>("generateKerynexProtocol") {
     )
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+// The Android Kotlin compiler reads the generated Java sources for symbol resolution.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>()
+  .configureEach {
     dependsOn(generateKerynexProtocol)
-}
+  }
 
-tasks.withType<JavaCompile>().configureEach {
+tasks.withType<JavaCompile>()
+  .configureEach {
     dependsOn(generateKerynexProtocol)
-}
+  }
 
 tasks.matching {
     it.name.startsWith("extract") && it.name.endsWith("Annotations")
-}.configureEach {
-    dependsOn(generateKerynexProtocol)
 }
+  .configureEach {
+      dependsOn(generateKerynexProtocol)
+  }
 
 dependencies {
     add(
         protocTool.name,
         "com.google.protobuf:protoc:${libs.versions.protobuf.get()}:$protocClassifier@exe"
     )
-    add(
-        connectKotlinGenerator.name,
-        "com.connectrpc:protoc-gen-connect-kotlin:${libs.versions.connect.kotlin.get()}"
-    )
 
     api(libs.protobuf.javalite)
-    api(libs.protobuf.kotlinlite)
-    api(libs.connect.kotlin)
-    api(libs.connect.kotlin.okhttp)
-    api(libs.connect.kotlin.google.javalite)
-    api(libs.okhttp)
-    implementation(libs.coroutines.core)
+}
+
+tasks.register<Exec>("rustDescriptor") {
+    val target = layout.buildDirectory.file("rust/kerynex.bin")
+    inputs.files(fileTree(protoRoot) { include("**/*.proto", "buf.yaml", "buf.lock") })
+    outputs.file(target)
+    workingDir = protoRoot
+    doFirst { target.get().asFile.parentFile
+      .mkdirs() }
+    dependsOn(prepareProtocolTools)
+    commandLine(bufExecutable.get(), "build", "--as-file-descriptor-set", "-o", target.get().asFile.absolutePath)
 }

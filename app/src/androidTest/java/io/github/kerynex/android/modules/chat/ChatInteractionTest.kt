@@ -21,10 +21,12 @@ import org.junit.Test
 
 class ChatInteractionTest {
   private val conversation = "920001000009"
-  private val MainActivity.history: RecyclerView
-    get() = front.tree().filterIsInstance<RecyclerView>().first { (it.layoutManager as? LinearLayoutManager)?.reverseLayout ?: false }
+  private val LauncherActivity.history: RecyclerView
+    get() = front.tree()
+      .filterIsInstance<RecyclerView>()
+      .first { (it.layoutManager as? LinearLayoutManager)?.reverseLayout ?: false }
 
-  private fun ActivityScenario<MainActivity>.openChat(message: Long = 0) {
+  private fun ActivityScenario<LauncherActivity>.openChat(message: Long = 0) {
     onActivity { it.navigate(Routes.chatRoute(conversation, message)) }
     awaitView("chat") { stack.currentActivity is ChatActivity && front.isLaidOut && front.alpha == 1f }
   }
@@ -35,7 +37,8 @@ class ChatInteractionTest {
     val storage = SecureStorage(context)
     check(!storage.hasTokens())
     val db = LocalDataStore(context)
-    val phase = InstrumentationRegistry.getArguments().getString("readingPhase")
+    val phase = InstrumentationRegistry.getArguments()
+      .getString("readingPhase")
     var preserve = false
     val positions = ReadingPositions(context, storage)
     val key = runBlocking { positions.key(conversation) }
@@ -83,7 +86,8 @@ class ChatInteractionTest {
       awaitView("parent again") { 1 == stack.childCount }
       openChat(28)
       awaitView("explicit target outside initial page") { null != history.text("history 28") && 1f == history.alpha }
-      onActivity { it.button(R.string.chat_scroll_to_latest).performClick() }
+      onActivity { it.button(R.string.chat_scroll_to_latest)
+        .performClick() }
       awaitView("return to latest") { !history.canScrollVertically(1) && null != history.text("history 121") }
     } finally {
       if (!preserve) {
@@ -97,21 +101,27 @@ class ChatInteractionTest {
   @Test
   fun switchesBetweenRealImeAndEmojiAtTheSameHeightAndReplacesSelection() = onHost {
     openChat()
-    fun MainActivity.input() = front.tree().filterIsInstance<EditText>().first { it.isShown }
-    fun MainActivity.ime() = ViewCompat.getRootWindowInsets(front)?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
+    fun LauncherActivity.input() = front.tree()
+      .filterIsInstance<EditText>()
+      .first { it.isShown }
+    fun LauncherActivity.ime() = ViewCompat.getRootWindowInsets(front)
+      ?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
     onActivity {
       val input = it.input()
       input.setText("a中b")
       input.setSelection(1, 2)
       input.requestFocus()
-      androidx.core.view.WindowCompat.getInsetsController(it.window, input).show(WindowInsetsCompat.Type.ime())
+      androidx.core.view.WindowCompat.getInsetsController(it.window, input)
+        .show(WindowInsetsCompat.Type.ime())
     }
     awaitView("system keyboard") { ime() }
     SystemClock.sleep(550)
     var y = 0
     val frames = mutableListOf<Int>()
     lateinit var listener: ViewTreeObserver.OnPreDrawListener
-    fun MainActivity.top() = IntArray(2).also { input().getLocationOnScreen(it) }[1]
+    fun LauncherActivity.top() = IntArray(2)
+      .also { input()
+        .getLocationOnScreen(it) }[1]
     onActivity { host ->
       y = host.top()
       listener = ViewTreeObserver.OnPreDrawListener {
@@ -119,16 +129,21 @@ class ChatInteractionTest {
         true
       }
       host.front.viewTreeObserver.addOnPreDrawListener(listener)
-      host.button(R.string.chat_emoji).performClick()
+      host.button(R.string.chat_emoji)
+        .performClick()
     }
     awaitView("emoji panel") { !ime() && null != front.text("😀") }
     SystemClock.sleep(450)
     onActivity {
       assertEquals(y, it.top())
-      val emoji = it.front.tree().filterIsInstance<TextView>().last { view -> "😀" == view.text.toString() }
+      val emoji = it.front.tree()
+        .filterIsInstance<TextView>()
+        .last { view -> "😀" == view.text.toString() }
       emoji.performClick()
-      assertEquals("a😀b", it.input().text.toString())
-      it.button(R.string.chat_emoji).performClick()
+      assertEquals("a😀b", it.input().text
+        .toString())
+      it.button(R.string.chat_emoji)
+        .performClick()
     }
     awaitView("keyboard after panel") { ime() }
     SystemClock.sleep(450)
@@ -136,7 +151,8 @@ class ChatInteractionTest {
       it.front.viewTreeObserver.removeOnPreDrawListener(listener)
       assertEquals(y, it.top())
       assertTrue("No intermediate input bar movement: $frames", frames.isNotEmpty() && frames.all { position -> position == y })
-      it.input().text.clear()
+      it.input().text
+        .clear()
     }
   }
 }

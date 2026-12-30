@@ -8,13 +8,14 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
-import com.shared.v1.ConversationType
-import com.shared.v1.MediaPurpose
+import io.github.kerynex.android.core.ConversationType
+import io.github.kerynex.android.core.MediaPurpose
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AgentInfoData
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.LocalMessageData
 import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.MessageSendScheduler
 import io.github.kerynex.android.core.SyncManager
@@ -38,7 +39,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -120,7 +120,8 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   internal suspend fun restore(): ReadingPosition? {
     val id = positions.key(conversationId)
     key = id
-    saved = runCatching { positions.read(id) }.getOrNull()
+    saved = runCatching { positions.read(id) }
+      .getOrNull()
     return saved
   }
 
@@ -132,6 +133,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
+  private val outbox = ChatOutbox()
   private val _uiState = MutableStateFlow(ChatUiState())
   val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
   private var historyRefreshJob: Job? = null
@@ -152,25 +154,25 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     if (state.isGroupConversation || 0 >= state.conversationPeerId || state.isLoadingAgentTools) {
       return
     }
-    _uiState.value = state.copy(isLoadingAgentTools = true, agentToolsLoadFailed = false)
+    _uiState.update { it.copy(isLoadingAgentTools = true, agentToolsLoadFailed = false) }
     scope.launch {
       try {
         val cached = withContext(Dispatchers.IO) { agentManager.getCachedAgentInfo(state.conversationPeerId) }
-        _uiState.value = _uiState.value.copy(agentInfo = cached)
+        _uiState.update { it.copy(agentInfo = cached) }
         val agent = withContext(Dispatchers.IO) {
           val accountType = userManager.getAccountType(state.conversationPeerId)
             ?: error("Account type unavailable")
-          if (accountType == com.shared.v1.AccountType.ACCOUNT_TYPE_AGENT) {
+          if (accountType == io.github.kerynex.android.core.AccountType.ACCOUNT_TYPE_AGENT) {
             agentManager.fetchAgentInfo(state.conversationPeerId)
               ?: error("Agent information unavailable")
           } else null
         }
-        _uiState.value = _uiState.value.copy(agentInfo = agent, isLoadingAgentTools = false)
+        _uiState.update { it.copy(agentInfo = agent, isLoadingAgentTools = false) }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(isLoadingAgentTools = false, agentToolsLoadFailed = true)
+        _uiState.update { it.copy(isLoadingAgentTools = false, agentToolsLoadFailed = true) }
       }
     }
   }
@@ -205,69 +207,68 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     if (!state.isGroupConversation || state.isLoadingMentions) {
       return
     }
-    _uiState.value = state.copy(isLoadingMentions = true, mentionsLoadFailed = false)
+    _uiState.update { it.copy(isLoadingMentions = true, mentionsLoadFailed = false) }
     scope.launch {
       try {
         val members = kotlinx.coroutines.withContext(Dispatchers.IO) {
           groupManager.fetchGroupMembers(state.conversationPeerId)
         }
-        _uiState.value = _uiState.value.copy(
-          mentionCandidates = listOf(MentionCandidate(0, context.getString(io.github.kerynex.android.R.string.chat_mention_all), true)) +
-            members.filter { it.userId != messageManager.currentUserId() }.map {
-              MentionCandidate(it.userId, it.displayName.ifBlank { context.getString(io.github.kerynex.android.R.string.chat_user_fallback, it.userId) })
-            },
-          isLoadingMentions = false
-        )
+        _uiState.update {
+          it.copy(
+            mentionCandidates = listOf(MentionCandidate(0, context.getString(io.github.kerynex.android.R.string.chat_mention_all), true)) +
+              members.filter { it.userId != messageManager.currentUserId() }
+                .map {
+                  MentionCandidate(it.userId, it.displayName.ifBlank { context.getString(io.github.kerynex.android.R.string.chat_user_fallback, it.userId) })
+                },
+            isLoadingMentions = false
+          )
+        }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(isLoadingMentions = false, mentionsLoadFailed = true)
+        _uiState.update { it.copy(isLoadingMentions = false, mentionsLoadFailed = true) }
       }
     }
   }
 
   fun showMentionedUser(userId: Int) {
     mentionedUserJob?.cancel()
-    _uiState.value = _uiState.value.copy(mentionedUserId = userId, mentionedUser = null, isLoadingMentionedUser = true)
+    _uiState.update { it.copy(mentionedUserId = userId, mentionedUser = null, isLoadingMentionedUser = true) }
     mentionedUserJob = scope.launch {
       try {
         val user = kotlinx.coroutines.withContext(Dispatchers.IO) {
-          userManager.batchGetUserInfo(listOf(userId)).firstOrNull()
+          userManager.batchGetUserInfo(listOf(userId))
+            .firstOrNull()
         }
-        _uiState.value = _uiState.value.copy(mentionedUser = user, isLoadingMentionedUser = false)
+        _uiState.update { it.copy(mentionedUser = user, isLoadingMentionedUser = false) }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(isLoadingMentionedUser = false)
+        _uiState.update { it.copy(isLoadingMentionedUser = false) }
       }
     }
   }
 
   fun dismissMentionedUser() {
     mentionedUserJob?.cancel()
-    _uiState.value = _uiState.value.copy(mentionedUser = null, mentionedUserId = null, isLoadingMentionedUser = false)
+    _uiState.update { it.copy(mentionedUser = null, mentionedUserId = null, isLoadingMentionedUser = false) }
   }
 
   private fun observeUpdates() {
-    combine(
-      oldestVisibleMessageId.flatMapLatest { oldest ->
-        if (null == oldest) {
-          messageRepository.observeMessages(conversationId)
-        } else {
-          messageRepository.observeMessageWindow(conversationId, oldest)
-        }
-      },
-      messageRepository.observeLocalMessages(conversationId)
-    ) { remoteMessages, localMessages -> remoteMessages to localMessages }
-      .onEach { (remoteMessages, localMessages) ->
+    oldestVisibleMessageId.flatMapLatest { oldest ->
+      messageRepository.observeChatTimeline(conversationId, oldest)
+    }
+      .onEach { timeline ->
+        val remoteMessages = timeline.remote
         expandMessageWindow(remoteMessages)
-        val merged = ChatMessageMerger.merge(remoteMessages, localMessages)
+        val merged = outbox.accept(timeline)
+        val senderId = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
         _uiState.update { current ->
           current.copy(
             messages = merged,
-            currentUserId = messageManager.currentUserId(),
+            currentUserId = senderId,
             isLoading = if (merged.isNotEmpty()) false else current.isLoading,
             hasCompletedInitialLoad = merged.isNotEmpty() ||
               current.hasCompletedInitialLoad
@@ -345,7 +346,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun clearError() {
-    _uiState.value = _uiState.value.copy(error = null)
+    _uiState.update { it.copy(error = null) }
   }
 
   private fun loadConversation() {
@@ -353,7 +354,8 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       val convId = conversationId.toLongOrNull() ?: return@launch
       // Group conversation IDs are the group ID itself. The group directory can
       // arrive before the conversation snapshot when a user joins a new group.
-      val groupId = convId.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+      val groupId = convId.takeIf { it in 1L..Int.MAX_VALUE.toLong() }
+        ?.toInt()
       val conversation = runCatching { conversationManager.getConversation(convId) }
         .onFailure { Log.w("KerynexChat", "Conversation lookup failed", it) }
         .getOrNull()
@@ -380,7 +382,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         current.copy(
           conversationTitle = title,
           conversationPeerId = peerId,
-          conversationAvatarURL = group?.avatarUrl ?: conversation?.avatarUrl,
+          conversationAvatarURL = group?.avatarURL ?: conversation?.avatarURL,
           isGroupConversation = null != groupId
         )
       }
@@ -409,8 +411,10 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         }
         (message.content as? io.github.kerynex.android.core.MessageContent.GroupEvent)?.let { event ->
           event.memberIds.filterTo(this) { 0 < it && it !in known }
-          event.inviterId?.takeIf { 0 < it && it !in known }?.let(::add)
-          event.operatorId?.takeIf { 0 < it && it !in known }?.let(::add)
+          event.inviterId?.takeIf { 0 < it && it !in known }
+            ?.let(::add)
+          event.operatorId?.takeIf { 0 < it && it !in known }
+            ?.let(::add)
         }
         message.replyContext?.senderId
           ?.takeIf { 0 < it && it !in known }
@@ -431,7 +435,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
               ?: user.username.takeIf { it.isNotBlank() }
               ?: "User ${user.userId}")
           }
-          val avatars = users.associate { user -> user.userId to user.avatarUrl }
+          val avatars = users.associate { user -> user.userId to user.avatarURL }
           _uiState.update { current ->
             current.copy(
               senderNames = current.senderNames + resolved,
@@ -440,18 +444,6 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
           }
         }
     }
-  }
-
-  private fun refreshLocalMessages(isSending: Boolean = _uiState.value.isSending, error: String? = _uiState.value.error) {
-    val remoteMessages = _uiState.value.messages
-      .filterIsInstance<ChatMessageItem.Remote>()
-      .map { it.data }
-    val localMessages = messageManager.getLocalMessages(conversationId)
-    _uiState.value = _uiState.value.copy(
-      messages = ChatMessageMerger.merge(remoteMessages, localMessages),
-      isSending = isSending,
-      error = error
-    )
   }
 
   private suspend fun markCurrentConversationRead(messages: List<MessageData>) {
@@ -471,33 +463,46 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     if (text.isBlank()) {
       return
     }
-    scope.launch(Dispatchers.IO) {
-      _uiState.value = _uiState.value.copy(isSending = true)
-      val convId = conversationId.toLongOrNull()
-      if (null == convId) {
-        _uiState.value = _uiState.value.copy(isSending = false)
-        return@launch
-      }
-      val localMessage = messageManager.enqueueTextMessage(convId, text, replyToMessageId, entities)
-      refreshLocalMessages(isSending = true, error = null)
+    val id = conversationId.toLongOrNull() ?: return
+    val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
+    sendPrepared(messageManager.prepareTextMessage(id, sender, text, replyToMessageId, entities))
+  }
+
+  private fun sendPrepared(message: LocalMessageData) {
+    val items = outbox.stage(message)
+    _uiState.update {
+      it.copy(messages = items, currentUserId = message.senderId, isLoading = false, error = null)
+    }
+    val saved = messageSendScheduler.persistAndEnqueue(message)
+    scope.launch {
       try {
-        messageSendScheduler.enqueue(localMessage.clientMessageId)
-        refreshLocalMessages(isSending = false, error = null)
+        saved.await()
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
+        if (x is CancellationException) {
           throw x
         }
-        refreshLocalMessages(isSending = false, error = x.message)
+        val failed = outbox.failed(message.clientMessageId) ?: return@launch
+        _uiState.update { it.copy(messages = failed, error = context.getString(io.github.kerynex.android.R.string.request_error)) }
       }
     }
   }
 
   fun retryMessage(clientMessageId: Long) {
+    val pending = outbox.retry(clientMessageId)
+    if (null != pending) {
+      sendPrepared(pending)
+      return
+    }
     scope.launch(Dispatchers.IO) {
-      messageManager.markLocalMessageSending(clientMessageId)
-      refreshLocalMessages(isSending = true, error = null)
-      messageSendScheduler.enqueue(clientMessageId)
-      refreshLocalMessages(isSending = false, error = null)
+      try {
+        messageManager.markLocalMessageSending(clientMessageId)
+        messageSendScheduler.enqueue(clientMessageId)
+      } catch (x: Throwable) {
+        if (x is CancellationException) {
+          throw x
+        }
+        messageManager.markLocalMessageFailed(clientMessageId)
+      }
     }
   }
 
@@ -511,9 +516,10 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
           actionData = actionData,
           verb = actionType
         )
-      }.onFailure { error ->
-        _uiState.value = _uiState.value.copy(error = error.message)
       }
+        .onFailure { error ->
+          _uiState.update { it.copy(error = error.message) }
+        }
     }
   }
 
@@ -523,14 +529,16 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
     scope.launch(Dispatchers.IO) {
       val convId = conversationId.toLongOrNull() ?: return@launch
-      _uiState.value = _uiState.value.copy(pendingMessageActionId = messageId, error = null)
+      _uiState.update { it.copy(pendingMessageActionId = messageId, error = null) }
       runCatching {
         messageManager.editMessage(convId, messageId, text, entities)
-      }.onSuccess {
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null)
-        loadMessages()
-      }.onFailure { error ->
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null, error = error.message)
+      }
+        .onSuccess {
+          _uiState.update { it.copy(pendingMessageActionId = null) }
+          loadMessages()
+        }
+        .onFailure { error ->
+        _uiState.update { it.copy(pendingMessageActionId = null, error = error.message) }
       }
     }
   }
@@ -538,14 +546,16 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   fun recallMessage(messageId: Long) {
     scope.launch(Dispatchers.IO) {
       val convId = conversationId.toLongOrNull() ?: return@launch
-      _uiState.value = _uiState.value.copy(pendingMessageActionId = messageId, error = null)
+      _uiState.update { it.copy(pendingMessageActionId = messageId, error = null) }
       runCatching {
         messageManager.recallMessage(convId, messageId)
-      }.onSuccess {
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null)
-        loadMessages()
-      }.onFailure { error ->
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null, error = error.message)
+      }
+        .onSuccess {
+          _uiState.update { it.copy(pendingMessageActionId = null) }
+          loadMessages()
+        }
+        .onFailure { error ->
+        _uiState.update { it.copy(pendingMessageActionId = null, error = error.message) }
       }
     }
   }
@@ -553,21 +563,23 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   fun deleteMessage(messageId: Long) {
     scope.launch(Dispatchers.IO) {
       val convId = conversationId.toLongOrNull() ?: return@launch
-      _uiState.value = _uiState.value.copy(pendingMessageActionId = messageId, error = null)
+      _uiState.update { it.copy(pendingMessageActionId = messageId, error = null) }
       runCatching {
         messageManager.deleteMessages(convId, listOf(messageId))
-      }.onSuccess {
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null)
-        loadMessages()
-      }.onFailure { error ->
-        _uiState.value = _uiState.value.copy(pendingMessageActionId = null, error = error.message)
+      }
+        .onSuccess {
+          _uiState.update { it.copy(pendingMessageActionId = null) }
+          loadMessages()
+        }
+        .onFailure { error ->
+        _uiState.update { it.copy(pendingMessageActionId = null, error = error.message) }
       }
     }
   }
 
   fun revealMessage(messageId: Long, restoring: Boolean = false) {
     revealJob?.cancel()
-    _uiState.value = _uiState.value.copy(isLocatingMessage = true, scrollToMessageId = null, error = null)
+    _uiState.update { it.copy(isLocatingMessage = true, scrollToMessageId = null, error = null) }
     revealJob = scope.launch {
       try {
         val found = if (0 <= ChatMessageIndex.remoteIndexOf(_uiState.value.messages, messageId)) {
@@ -575,26 +587,30 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         } else {
           withContext(Dispatchers.IO) { locate(messageId, restoring) }
         }
-        _uiState.value = _uiState.value.copy(
-          isLocatingMessage = false,
-          scrollToMessageId = found,
-          error = if (null != found || restoring) null else context.getString(io.github.kerynex.android.R.string.chat_search_locate_missing)
-        )
+        _uiState.update {
+          it.copy(
+            isLocatingMessage = false,
+            scrollToMessageId = found,
+            error = if (null != found || restoring) null else context.getString(io.github.kerynex.android.R.string.chat_search_locate_missing)
+          )
+        }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(
-          isLocatingMessage = false,
-          error = if (restoring) null else context.getString(io.github.kerynex.android.R.string.chat_search_locate_failed)
-        )
+        _uiState.update {
+          it.copy(
+            isLocatingMessage = false,
+            error = if (restoring) null else context.getString(io.github.kerynex.android.R.string.chat_search_locate_failed)
+          )
+        }
       }
     }
   }
 
   fun consumeScrollTarget(messageId: Long) {
     if (_uiState.value.scrollToMessageId == messageId) {
-      _uiState.value = _uiState.value.copy(scrollToMessageId = null)
+      _uiState.update { it.copy(scrollToMessageId = null) }
     }
   }
 
@@ -607,7 +623,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       .filterIsInstance<ChatMessageItem.Remote>()
       .lastOrNull()
       ?: return
-    _uiState.value = _uiState.value.copy(isLoadingMore = true)
+    _uiState.update { it.copy(isLoadingMore = true) }
     scope.launch {
       try {
         val page = withContext(Dispatchers.IO) {
@@ -619,19 +635,23 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
           }
         }
         expandMessageWindow(page.messages)
-        _uiState.value = _uiState.value.copy(
-          isLoadingMore = false,
-          hasMore = page.hasMore,
-          error = null
-        )
+        _uiState.update {
+          it.copy(
+            isLoadingMore = false,
+            hasMore = page.hasMore,
+            error = null
+          )
+        }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(
-          isLoadingMore = false,
-          error = x.message
-        )
+        _uiState.update {
+          it.copy(
+            isLoadingMore = false,
+            error = x.message
+          )
+        }
       }
     }
   }
@@ -642,23 +662,25 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
+  private val resolving = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+  suspend fun localMedia(fileId: String) = mediaManager.localMedia(fileId)
+
   fun resolveMediaURL(fileId: String) {
-    if (fileId.isBlank() || _uiState.value.mediaURLs.containsKey(fileId)) {
-      return
-    }
-    mediaManager.getCachedMediaUrl(fileId)?.let { cachedURL ->
-      _uiState.value = _uiState.value.copy(
-        mediaURLs = _uiState.value.mediaURLs + (fileId to cachedURL)
-      )
+    if (fileId.isBlank() || !resolving.add(fileId)) {
       return
     }
     scope.launch(Dispatchers.IO) {
-      runCatching { mediaManager.getDownloadUrl(fileId) }
-        .onSuccess { url ->
-          _uiState.value = _uiState.value.copy(
-            mediaURLs = _uiState.value.mediaURLs + (fileId to url)
-          )
+      try {
+        val uri = localMedia(fileId)
+        _uiState.update { it.copy(mediaURLs = it.mediaURLs + (fileId to uri)) }
+      } catch (x: Throwable) {
+        if (x is kotlinx.coroutines.CancellationException) {
+          throw x
         }
+      } finally {
+        resolving.remove(fileId)
+      }
     }
   }
 
@@ -678,11 +700,13 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         return@launch
       }
       val fileName = "voice-${System.currentTimeMillis()}.m4a"
-      _uiState.value = _uiState.value.copy(
-        isSending = true,
-        mediaUploadName = context.getString(io.github.kerynex.android.R.string.voice_message),
-        error = null
-      )
+      _uiState.update {
+        it.copy(
+          isSending = true,
+          mediaUploadName = context.getString(io.github.kerynex.android.R.string.voice_message),
+          error = null
+        )
+      }
       try {
         val uploaded = mediaManager.uploadStream(
           openInput = recording.file::inputStream,
@@ -694,26 +718,27 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         val localMessage = messageManager.enqueueAudioMessage(
           conversationId = convId,
           fileId = uploaded.fileId,
-          durationMs = uploaded.durationMs.toInt().takeIf { 0 < it }
+          durationMs = uploaded.durationMs.toInt()
+            .takeIf { 0 < it }
             ?: recording.durationMs,
           sizeBytes = uploaded.size
         )
-        refreshLocalMessages(isSending = true, error = null)
         messageSendScheduler.enqueue(localMessage.clientMessageId)
-        refreshLocalMessages(isSending = false, error = null)
-        _uiState.value = _uiState.value.copy(mediaUploadName = null)
+        _uiState.update { it.copy(isSending = false, mediaUploadName = null, error = null) }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(
-          isSending = false,
-          mediaUploadName = null,
-          error = context.getString(
-            io.github.kerynex.android.R.string.media_send_failed,
-            x.message?.takeIf { it.isNotBlank() } ?: x.javaClass.simpleName
+        _uiState.update {
+          it.copy(
+            isSending = false,
+            mediaUploadName = null,
+            error = context.getString(
+              io.github.kerynex.android.R.string.media_send_failed,
+              context.getString(io.github.kerynex.android.R.string.request_error)
+            )
           )
-        )
+        }
       } finally {
         recording.file.delete()
       }
@@ -723,14 +748,16 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private fun sendMedia(uri: Uri, visualOnly: Boolean) {
     scope.launch(Dispatchers.IO) {
       val convId = conversationId.toLongOrNull() ?: return@launch
-      _uiState.value = _uiState.value.copy(
-        isSending = true,
-        mediaUploadName = context.getString(io.github.kerynex.android.R.string.media_attachment),
-        error = null
-      )
+      _uiState.update {
+        it.copy(
+          isSending = true,
+          mediaUploadName = context.getString(io.github.kerynex.android.R.string.media_attachment),
+          error = null
+        )
+      }
       try {
         val metadata = readMediaMetadata(uri)
-        _uiState.value = _uiState.value.copy(mediaUploadName = metadata.fileName)
+        _uiState.update { it.copy(mediaUploadName = metadata.fileName) }
         Log.i(
           "KerynexMedia",
           "Selected media prepared: type=${metadata.contentType} size=${metadata.size} " +
@@ -760,9 +787,11 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
               contentType = "image/jpeg",
               purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
             ).fileId
-          }.onFailure { error ->
-            Log.w("KerynexMedia", "Video thumbnail generation failed", error)
-          }.getOrDefault("")
+          }
+            .onFailure { error ->
+              Log.w("KerynexMedia", "Video thumbnail generation failed", error)
+            }
+            .getOrDefault("")
         } else {
           uploaded.thumbnailFileId
         }
@@ -779,14 +808,16 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
             uploaded.fileId,
             uploaded.width.takeIf { 0 < it } ?: metadata.width,
             uploaded.height.takeIf { 0 < it } ?: metadata.height,
-            uploaded.durationMs.toInt().takeIf { 0 < it } ?: metadata.durationMs,
+            uploaded.durationMs.toInt()
+              .takeIf { 0 < it } ?: metadata.durationMs,
             thumbnailFileId,
             uploaded.size
           )
           metadata.contentType.startsWith("audio/") -> messageManager.enqueueAudioMessage(
             convId,
             uploaded.fileId,
-            uploaded.durationMs.toInt().takeIf { 0 < it } ?: metadata.durationMs,
+            uploaded.durationMs.toInt()
+              .takeIf { 0 < it } ?: metadata.durationMs,
             uploaded.size
           )
           else                                      -> messageManager.enqueueFileMessage(
@@ -797,24 +828,24 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
             mimeType = metadata.contentType
           )
         }
-        refreshLocalMessages(isSending = true, error = null)
         Log.i("KerynexMedia", "Media message queued: clientMessageId=${localMessage.clientMessageId}")
         messageSendScheduler.enqueue(localMessage.clientMessageId)
-        refreshLocalMessages(isSending = false, error = null)
-        _uiState.value = _uiState.value.copy(mediaUploadName = null)
+        _uiState.update { it.copy(isSending = false, mediaUploadName = null, error = null) }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
         Log.e("KerynexMedia", "Selected media send failed", x)
-        _uiState.value = _uiState.value.copy(
-          isSending = false,
-          mediaUploadName = null,
-          error = context.getString(
-            io.github.kerynex.android.R.string.media_send_failed,
-            x.message?.takeIf { it.isNotBlank() } ?: x.javaClass.simpleName
+        _uiState.update {
+          it.copy(
+            isSending = false,
+            mediaUploadName = null,
+            error = context.getString(
+              io.github.kerynex.android.R.string.media_send_failed,
+              context.getString(io.github.kerynex.android.R.string.request_error)
+            )
           )
-        )
+        }
       }
     }
   }
@@ -830,20 +861,23 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         val scale = VIDEO_THUMBNAIL_MAX_PX.toFloat() / largestSide
         Bitmap.createScaledBitmap(
           frame,
-          (frame.width * scale).toInt().coerceAtLeast(1),
-          (frame.height * scale).toInt().coerceAtLeast(1),
+          (frame.width * scale).toInt()
+            .coerceAtLeast(1),
+          (frame.height * scale).toInt()
+            .coerceAtLeast(1),
           true
         )
       } else {
         frame
       }
       try {
-        ByteArrayOutputStream().use { output ->
-          check(scaled.compress(Bitmap.CompressFormat.JPEG, VIDEO_THUMBNAIL_QUALITY, output)) {
-            "Unable to encode the video thumbnail"
+        ByteArrayOutputStream()
+          .use { output ->
+            check(scaled.compress(Bitmap.CompressFormat.JPEG, VIDEO_THUMBNAIL_QUALITY, output)) {
+              "Unable to encode the video thumbnail"
+            }
+            output.toByteArray()
           }
-          output.toByteArray()
-        }
       } finally {
         if (scaled !== frame) {
           scaled.recycle()
@@ -873,7 +907,8 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         }
       }
     if (0 > size) {
-      size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+      size = resolver.openAssetFileDescriptor(uri, "r")
+        ?.use { it.length } ?: -1L
     }
     require(0 <= size) { "Unable to determine selected file size" }
 
@@ -882,8 +917,10 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     var height = 0
     var durationMs = 0
     if (contentType.startsWith("image/")) {
-      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+      val options = BitmapFactory.Options()
+        .apply { inJustDecodeBounds = true }
+      resolver.openInputStream(uri)
+        ?.use { BitmapFactory.decodeStream(it, null, options) }
       width = options.outWidth.coerceAtLeast(0)
       height = options.outHeight.coerceAtLeast(0)
     } else if (contentType.startsWith("video/") || contentType.startsWith("audio/")) {
@@ -891,7 +928,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       try {
         retriever.setDataSource(context, uri)
         durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-          ?.toLongOrNull()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+          ?.toLongOrNull()
+          ?.coerceAtMost(Int.MAX_VALUE.toLong())
+          ?.toInt() ?: 0
         width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
           ?.toIntOrNull() ?: 0
         height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
@@ -913,7 +952,8 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   // Jump to a distant result directly. A forward cursor fills any gap to the live history.
   private suspend fun locate(id: Long, restoring: Boolean): Long? {
     val cached = messageManager.getCachedMessages(conversationId, 32, id + 1)
-    val hit = cached.firstOrNull()?.takeIf { id == it.messageId }
+    val hit = cached.firstOrNull()
+      ?.takeIf { id == it.messageId }
     if (null != hit) {
       withContext(Dispatchers.Main) {
         expandMessageWindow(cached)
@@ -921,9 +961,11 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       return id
     }
     val target = withTimeoutOrNull(4.seconds) {
-      runCatching { messageManager.fetchMessage(conversationId.toLong(), id) }.getOrNull()
+      runCatching { messageManager.fetchMessage(conversationId.toLong(), id) }
+        .getOrNull()
     }
-    currentCoroutineContext().ensureActive()
+    currentCoroutineContext()
+      .ensureActive()
     if (null == target && !restoring) {
       return null
     }
@@ -933,19 +975,23 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       return cached.first().messageId
     }
     val older = withTimeoutOrNull(4.seconds) {
-      runCatching { messageManager.fetchMessagePage(conversationId, 32, beforeId = id) }.getOrNull()
+      runCatching { messageManager.fetchMessagePage(conversationId, 32, beforeId = id) }
+        .getOrNull()
     }
     val rows = listOfNotNull(target) + (older?.messages ?: cached)
-    currentCoroutineContext().ensureActive()
+    currentCoroutineContext()
+      .ensureActive()
     val anchor = target ?: rows.firstOrNull()
     val after = anchor?.messageId ?: id
     val around = withTimeoutOrNull(4.seconds) {
-      runCatching { messageManager.fetchMessagePage(conversationId, 50, afterId = after) }.getOrNull()
+      runCatching { messageManager.fetchMessagePage(conversationId, 50, afterId = after) }
+        .getOrNull()
     }
     val newer = around?.messages.orEmpty()
     val nearest = (listOfNotNull(anchor) + newer).minByOrNull { kotlin.math.abs(it.messageId - id) } ?: return null
     withContext(Dispatchers.Main) {
-      nextNewer = newer.maxOfOrNull { it.messageId }?.takeIf { around?.hasMore ?: false }
+      nextNewer = newer.maxOfOrNull { it.messageId }
+        ?.takeIf { around?.hasMore ?: false }
       expandMessageWindow(rows + newer)
     }
     return nearest.messageId
@@ -961,10 +1007,12 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       try {
         val page = withContext(Dispatchers.IO) { messageManager.fetchMessagePage(conversationId, afterId = cursor) }
         if (cursor == nextNewer) {
-          nextNewer = page.messages.maxOfOrNull { it.messageId }?.takeIf { page.hasMore && it > cursor }
+          nextNewer = page.messages.maxOfOrNull { it.messageId }
+            ?.takeIf { page.hasMore && it > cursor }
         }
       } catch (x: Throwable) {
-        currentCoroutineContext().ensureActive()
+        currentCoroutineContext()
+          .ensureActive()
         _uiState.update { it.copy(error = x.message) }
       } finally {
         loadingNewer = false

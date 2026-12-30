@@ -5,35 +5,35 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.widgets.*
 
-internal class FriendRequestsActivity : Page(Routes.FRIEND_REQUESTS) {
-  override fun body(): View = with(host) {
+internal class FriendRequestsActivity : BaseActivity(Routes.FRIEND_REQUESTS) {
+  override fun onCreateView(): View = with(host) {
     val presenter = own(providers.friendRequests.get())
     val list = items()
     watch(presenter.uiState) { state ->
       list.showRows(buildList {
         if (state.requests.isEmpty()) {
-          add(ListRow("empty", state) {
-            action(getString(when {
+          list.emptyState(R.drawable.ic_ms_person_add, when {
               null != state.error -> R.string.friend_requests_retry
               state.isLoading     -> R.string.loading
               else                -> R.string.friend_requests_empty
-            }), click = presenter::loadRequests)
-          })
+            }, action = presenter::loadRequests)
         }
         state.requests.forEach { request ->
           add(ListRow(request.requestId.toString(), request) {
-            val controls = row().apply {
-              put(action(getString(R.string.friend_requests_reject)) { presenter.rejectRequest(request.requestId) })
-              put(action(getString(R.string.friend_requests_accept), true) { presenter.acceptRequest(request.requestId) })
-            }
+            val controls = row()
+              .apply {
+                put(action(caption(R.string.friend_requests_reject)) { presenter.rejectRequest(request.requestId) })
+                put(action(caption(R.string.friend_requests_accept), true) { presenter.acceptRequest(request.requestId) })
+              }
             entry(getString(R.string.friend_request_user, request.fromUserId), request.message.orEmpty(), suffix = controls)
           })
         }
       })
     }
-    column().apply {
-      put(top(getString(R.string.friend_requests_title), ::back))
-      grow(list)
-    }
+    column()
+      .apply {
+        put(top(caption(R.string.friend_requests_title), ::back))
+        grow(list)
+      }
   }
 }

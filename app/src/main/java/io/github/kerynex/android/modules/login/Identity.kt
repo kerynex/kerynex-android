@@ -14,7 +14,8 @@ internal fun isValidEmailIdentity(value: String): Boolean {
   }
   val at = trimmed.indexOf('@')
   return 0 < at && at == trimmed.lastIndexOf('@') && at < trimmed.lastIndex - 2 &&
-    trimmed.substring(at + 1).contains('.')
+    trimmed.substring(at + 1)
+      .contains('.')
 }
 
 internal fun maskLoginDestination(value: String, useEmail: Boolean): String {
@@ -24,7 +25,8 @@ internal fun maskLoginDestination(value: String, useEmail: Boolean): String {
     if (0 >= at) {
       return trimmed
     }
-    val visible = trimmed.substring(0, at).take(2)
+    val visible = trimmed.substring(0, at)
+      .take(2)
     return "$visible***${trimmed.substring(at)}"
   }
   if (7 >= value.length) {

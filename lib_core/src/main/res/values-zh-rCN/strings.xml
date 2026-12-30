@@ -1,0 +1,17 @@
+<resources>
+  <string name="notification_reaction_title">新的表情回应</string>
+  <string name="notification_reaction_body">%1$s 用 %2$s 回应了你的消息</string>
+  <string name="notification_you">你</string>
+  <string name="notification_reply">回复</string>
+  <string name="notification_mark_read">标为已读</string>
+  <string name="notification_channel_messages">消息</string>
+  <string name="notification_channel_friend_requests">好友请求</string>
+  <string name="notification_friend_request_title">好友请求</string>
+  <string name="notification_new_message">新消息</string>
+  <string name="notification_new_message_body">你收到了一条新消息</string>
+  <string name="notification_message_image">[图片]</string>
+  <string name="notification_message_audio">[语音]</string>
+  <string name="notification_message_video">[视频]</string>
+  <string name="notification_message_file">[文件]</string>
+  <string name="notification_message_card">[卡片]</string>
+</resources>

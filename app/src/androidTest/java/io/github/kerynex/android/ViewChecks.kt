@@ -20,16 +20,22 @@ internal fun View.tree(): Sequence<View> = sequence {
   yield(this@tree)
   if (this@tree is ViewGroup) {
     for (index in 0 until childCount) {
-      yieldAll(getChildAt(index).tree())
+      yieldAll(getChildAt(index)
+        .tree())
     }
   }
 }
 
-internal fun View.text(value: String) = tree().filterIsInstance<TextView>().firstOrNull { value == it.text.toString() }
-internal val MainActivity.stack get() = window.decorView.tree().filterIsInstance<ActivityLayout>().first()
-internal val MainActivity.front get() = stack.getChildAt(stack.childCount - 1)
-internal fun MainActivity.button(description: Int) = front.tree().first { getString(description) == it.contentDescription }
-internal fun ActivityScenario<MainActivity>.awaitView(description: String, check: MainActivity.() -> Boolean) {
+internal fun View.text(value: String) = tree()
+  .filterIsInstance<TextView>()
+  .firstOrNull { value == it.text.toString() }
+internal val LauncherActivity.stack get() = window.decorView.tree()
+  .filterIsInstance<ActivityLayout>()
+  .first()
+internal val LauncherActivity.front get() = stack.getChildAt(stack.childCount - 1)
+internal fun LauncherActivity.button(description: Int) = front.tree()
+  .first { getString(description) == it.contentDescription }
+internal fun ActivityScenario<LauncherActivity>.awaitView(description: String, check: LauncherActivity.() -> Boolean) {
   val end = SystemClock.elapsedRealtime() + 14000
   do {
     var ok = false
@@ -42,11 +48,12 @@ internal fun ActivityScenario<MainActivity>.awaitView(description: String, check
   fail("Timed out waiting for $description")
 }
 
-internal fun onHost(block: ActivityScenario<MainActivity>.() -> Unit) {
-  ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-    scenario.awaitView("application root") { 0 < stack.childCount && front.isLaidOut }
-    scenario.block()
-  }
+internal fun onHost(block: ActivityScenario<LauncherActivity>.() -> Unit) {
+  ActivityScenario.launch(LauncherActivity::class.java)
+    .use { scenario ->
+      scenario.awaitView("application root") { 0 < stack.childCount && front.isLaidOut }
+      scenario.block()
+    }
 }
 
 internal fun onMain(block: (android.content.Context) -> Unit) {

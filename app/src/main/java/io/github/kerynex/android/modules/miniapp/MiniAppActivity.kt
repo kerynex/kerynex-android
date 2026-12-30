@@ -67,23 +67,29 @@ class MiniAppActivity : AppCompatActivity() {
       finish()
       return
     }
-    val name = intent.getStringExtra(EXTRA_AGENT_NAME).orEmpty()
+    val name = intent.getStringExtra(EXTRA_AGENT_NAME)
+      .orEmpty()
     val back = iconButton(Glyph.BACK, R.string.back) { bridge?.dispatchEvent("back_button_pressed") }
     val button = action("", true) { bridge?.dispatchEvent("main_button_pressed") }
-    val loading = label(getString(R.string.loading)).center()
+    val loading = label(caption(R.string.loading))
+      .center()
     val frame = FrameLayout(this)
     back.isVisible = false
     button.isVisible = false
     val activity = this
-    content(column().apply {
-      put(row().apply {
-        put(back)
-        grow(label(name, 18, bold = true).single().apply { pad(16, 8) })
-        put(iconButton(Glyph.CLOSE, R.string.miniapp_close) { finish() })
+    content(column()
+      .apply {
+        put(row()
+          .apply {
+            put(back)
+            grow(label(name, 18, bold = true)
+              .single()
+              .apply { pad(16, 8) })
+            put(iconButton(Glyph.CLOSE, R.string.miniapp_close) { finish() })
+          })
+        grow(frame)
+        put(button)
       })
-      grow(frame)
-      put(button)
-    })
     frame.addView(loading, MATCH_PARENT, MATCH_PARENT)
     onBackPressedDispatcher.addCallback(this) {
       if (back.isVisible && back.isEnabled) {
@@ -95,13 +101,18 @@ class MiniAppActivity : AppCompatActivity() {
     lifecycleScope.launch {
       try {
         val data = withContext(Dispatchers.IO) {
-          agents.getMiniAppLaunchData(agent, intent.getLongExtra(EXTRA_CONVERSATION_ID, 0), intent.getStringExtra(EXTRA_START_PARAM).orEmpty())
+          agents.getMiniAppLaunchData(agent, intent.getLongExtra(EXTRA_CONVERSATION_ID, 0), intent.getStringExtra(EXTRA_START_PARAM)
+            .orEmpty())
         }
         val profile = withContext(Dispatchers.IO) { users.getCachedMyProfile() }
-        val user = JSONObject().put("user_id", profile?.userId ?: 0).put("username", profile?.username.orEmpty())
-          .put("nickname", profile?.nickname.orEmpty()).put("avatar_url", profile?.avatarUrl.orEmpty()).toString()
+        val user = JSONObject()
+          .put("user_id", profile?.userId ?: 0)
+          .put("username", profile?.username.orEmpty())
+          .put("nickname", profile?.nickname.orEmpty())
+          .put("avatar_url", profile?.avatarURL.orEmpty())
+          .toString()
         val theme = MiniAppTheme.getThemeParams(colors)
-        val address = data.miniAppUrl.substringBefore('#') + "#kerynexAppData=" + URLEncoder.encode(data.initData, "UTF-8") +
+        val address = data.miniAppURL.substringBefore('#') + "#kerynexAppData=" + URLEncoder.encode(data.initData, "UTF-8") +
           "&kerynexAppVersion=1.0&kerynexAppPlatform=android&kerynexAppThemeParams=" + URLEncoder.encode(theme, "UTF-8")
         val native = MiniAppBridge(activity, intent.getIntExtra(EXTRA_PERMISSIONS, 0), ::finish, {
           ready = true
@@ -112,13 +123,16 @@ class MiniAppActivity : AppCompatActivity() {
             isVisible = state.isVisible
             text = state.text
             isEnabled = state.isActive
-            background = box(runCatching { Color.parseColor(state.color) }.getOrDefault(colors.primary), 20)
+            background = box(runCatching { Color.parseColor(state.color) }
+              .getOrDefault(colors.primary), 20)
           }
         }, { state ->
           back.isVisible = state.isVisible
           back.isEnabled = state.isActive
         }, { text, _, _ ->
-          startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+          startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text), null))
         }, { theme }, { user }, { scan.launch(Intent(activity, QrScannerActivity::class.java)) })
         bridge = native
         val browser = browser(address, native)
@@ -132,7 +146,7 @@ class MiniAppActivity : AppCompatActivity() {
         }
       } catch (x: Throwable) {
         ensureActive()
-        loading.text = x.message ?: getString(R.string.miniapp_open_failed)
+        loading.text = getString(R.string.miniapp_open_failed)
       }
     }
   }
@@ -142,35 +156,36 @@ class MiniAppActivity : AppCompatActivity() {
     val origin = Uri.parse(address)
     require(null != origin.host && origin.scheme in listOf("https", "http"))
     fun same(uri: Uri) = origin.scheme == uri.scheme && origin.host == uri.host && origin.port == uri.port
-    return WebView(this).apply {
-      settings.run {
-        javaScriptEnabled = true
-        domStorageEnabled = true
-        mediaPlaybackRequiresUserGesture = false
-        allowFileAccess = false
-        allowContentAccess = false
-      }
-      addJavascriptInterface(native, "KerynexBridgeNative")
-      native.attachWebView(this)
-      this.webViewClient = object : WebViewClient() {
-        override fun onPageFinished(view: WebView, url: String) {
-          if (same(Uri.parse(url))) {
-            view.evaluateJavascript(MiniAppBridge.BRIDGE_JS, null)
-          }
+    return WebView(this)
+      .apply {
+        settings.run {
+          javaScriptEnabled = true
+          domStorageEnabled = true
+          mediaPlaybackRequiresUserGesture = false
+          allowFileAccess = false
+          allowContentAccess = false
         }
+        addJavascriptInterface(native, "KerynexBridgeNative")
+        native.attachWebView(this)
+        this.webViewClient = object : WebViewClient() {
+          override fun onPageFinished(view: WebView, url: String) {
+            if (same(Uri.parse(url))) {
+              view.evaluateJavascript(MiniAppBridge.BRIDGE_JS, null)
+            }
+          }
 
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-          if (same(request.url)) {
-            return false
+          override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (same(request.url)) {
+              return false
+            }
+            if (request.isForMainFrame && request.url.scheme in listOf("http", "https", "mailto", "tel", "kerynex")) {
+              runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            }
+            return true
           }
-          if (request.isForMainFrame && request.url.scheme in listOf("http", "https", "mailto", "tel", "kerynex")) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
-          }
-          return true
         }
+        this.webChromeClient = WebChromeClient()
       }
-      this.webChromeClient = WebChromeClient()
-    }
   }
 
   override fun onDestroy() {

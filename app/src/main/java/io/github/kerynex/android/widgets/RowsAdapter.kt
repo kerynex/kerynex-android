@@ -21,14 +21,18 @@ internal class RowsAdapter : ListAdapter<ListRow, RowsAdapter.Holder>(Diff) {
     stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
   }
 
-  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context).apply {
-    this.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-  })
+  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context)
+    .apply {
+      val horizontal = (parent as? RecyclerView)?.layoutManager?.canScrollHorizontally() ?: false
+      val width = if (horizontal) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+      this.layoutParams = RecyclerView.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+    })
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
     holder.slot.run {
       removeAllViews()
-      addView(getItem(position).create(), ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      addView(getItem(position)
+        .create(), ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
   }
 

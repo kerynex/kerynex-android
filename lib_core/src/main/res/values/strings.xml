@@ -1,0 +1,17 @@
+<resources>
+  <string name="notification_reaction_title">New reaction</string>
+  <string name="notification_reaction_body">%1$s reacted %2$s to your message</string>
+  <string name="notification_you">You</string>
+  <string name="notification_reply">Reply</string>
+  <string name="notification_mark_read">Mark as read</string>
+  <string name="notification_channel_messages">Messages</string>
+  <string name="notification_channel_friend_requests">Friend Requests</string>
+  <string name="notification_friend_request_title">Friend Request</string>
+  <string name="notification_new_message">New Message</string>
+  <string name="notification_new_message_body">You have a new message</string>
+  <string name="notification_message_image">[Image]</string>
+  <string name="notification_message_audio">[Voice message]</string>
+  <string name="notification_message_video">[Video]</string>
+  <string name="notification_message_file">[File]</string>
+  <string name="notification_message_card">[Card]</string>
+</resources>

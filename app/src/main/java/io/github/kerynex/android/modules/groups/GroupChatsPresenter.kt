@@ -80,7 +80,7 @@ class GroupChatsPresenter @Inject constructor(
     if (!KerynexError.requiresRelogin(this)) {
       return false
     }
-    appEventBus.emitForceLogout(message ?: "Authentication expired")
+    appEventBus.emitForceLogout(message ?: "session_expired")
     return true
   }
 }

@@ -13,6 +13,13 @@ data class ChatReplyPreview(
   val text: String
 )
 
+private fun clientKey(conversationId: String, senderId: Int, clientId: Long) =
+  "client:$conversationId:$senderId:$clientId"
+
+private fun LocalMessageData.clientKey() = clientKey(conversationId, senderId, clientMessageId)
+
+private fun MessageData.clientKey() = clientKey(conversationId, senderId, clientMessageId)
+
 sealed interface ChatMessageItem {
   val stableId: String
   val senderId: Int
@@ -28,7 +35,11 @@ sealed interface ChatMessageItem {
     val data: MessageData,
     override val replyPreview: ChatReplyPreview? = null
   ) : ChatMessageItem {
-    override val stableId: String = "remote:${data.conversationId}:${data.messageId}"
+    override val stableId: String = if (0L < data.clientMessageId) {
+      data.clientKey()
+    } else {
+      "remote:${data.conversationId}:${data.messageId}"
+    }
     override val senderId: Int = data.senderId
     override val content: MessageContent = data.content
     override val createdAt: Long = data.createdAt
@@ -42,7 +53,7 @@ sealed interface ChatMessageItem {
     val data: LocalMessageData,
     override val replyPreview: ChatReplyPreview? = null
   ) : ChatMessageItem {
-    override val stableId: String = "local:${data.clientMessageId}"
+    override val stableId: String = data.clientKey()
     override val senderId: Int = data.senderId
     override val content: MessageContent = data.content
     override val createdAt: Long = data.createdAt
@@ -58,8 +69,13 @@ object ChatMessageMerger {
     remoteMessages: List<MessageData>,
     localMessages: List<LocalMessageData>
   ): List<ChatMessageItem> {
-    val remoteIds = remoteMessages.mapTo(mutableSetOf()) { it.messageId }
-    val replyPreviewByMessageId = remoteMessages.associate { message ->
+    val uniqueMessages = remoteMessages.distinctBy { it.conversationId to it.messageId }
+    val remoteIds = uniqueMessages.mapTo(mutableSetOf()) { it.conversationId to it.messageId }
+    val confirmed = uniqueMessages.mapNotNullTo(mutableSetOf()) { message ->
+      message.takeIf { 0L < it.clientMessageId }
+        ?.clientKey()
+    }
+    val replyPreviewByMessageId = uniqueMessages.associate { message ->
       message.messageId to ChatReplyPreview(
         messageId = message.messageId,
         senderId = message.senderId,
@@ -68,9 +84,14 @@ object ChatMessageMerger {
       )
     }
     val visibleLocal = localMessages.filter { local ->
-      null == local.serverMessageId || local.serverMessageId !in remoteIds
+      val serverId = local.serverMessageId
+      if (null != serverId) {
+        (local.conversationId to serverId) !in remoteIds
+      } else {
+        local.clientKey() !in confirmed
+      }
     }
-    val remoteItems = remoteMessages.map { message ->
+    val remoteItems = uniqueMessages.map { message ->
       val persistedReplyPreview = message.replyContext?.let { replyContext ->
         ChatReplyPreview(
           messageId = replyContext.messageId,
