@@ -4,7 +4,7 @@
 
 <h1 align="center">Kerynex Android</h1>
 
-<p align="center">在 Android 上收发消息、管理联系人和群组。Kotlin 与 Jetpack Compose 构建界面，本地数据库和后台任务负责离线缓存与同步。</p>
+<p align="center">在 Android 上收发消息、管理联系人和群组。Kotlin、原生 View 和 MVP 构建界面，本地数据库和后台任务负责离线缓存与同步。</p>
 
 <p align="center">简体中文 · <a href="README.en.md">English</a></p>
 
@@ -89,7 +89,8 @@ python3 scripts/verify-release.py app/build/outputs/apk/release/*.apk app/build/
 | 路径 | 用途 |
 | --- | --- |
 | [`app/src/main/`](app/src/main/) | 应用、界面和资源 |
-| [`ui/screens/`](app/src/main/java/io/github/kerynex/android/ui/screens/) | 登录、会话、群组与设置页面 |
+| [`lib_ktv/`](lib_ktv/) | 页面栈、生命周期和转场动画 |
+| [`modules/`](app/src/main/java/io/github/kerynex/android/modules/) | 登录、会话、群组与设置页面 |
 | [`protocol/`](protocol/) | 本地协议生成和 Kotlin 绑定 |
 | [`app/src/test/`](app/src/test/) | JVM 测试 |
 | [`app/src/androidTest/`](app/src/androidTest/) | Android 设备测试 |

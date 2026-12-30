@@ -1,0 +1,97 @@
+package io.github.kerynex.android.modules.settings
+
+import android.view.View
+import android.widget.*
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import io.github.kerynex.android.BuildConfig
+import io.github.kerynex.android.R
+import io.github.kerynex.android.base.*
+import io.github.kerynex.android.modules.theme.*
+import io.github.kerynex.android.widgets.*
+import kotlinx.coroutines.*
+
+internal class AboutActivity : Page(Routes.ABOUT) {
+  private lateinit var root: LinearLayout
+  private var selection: String? = null
+  private var browser = false
+  private var filter = ""
+  private var reading: Job? = null
+
+  override fun body(): View {
+    root = host.column()
+    display()
+    return root
+  }
+
+  override fun interceptBack(): Boolean {
+    if (!browser) {
+      return false
+    }
+    if (null != selection) {
+      selection = null
+    } else {
+      browser = false
+    }
+    display()
+    return true
+  }
+
+  private fun display(): Unit = with(host) {
+    reading?.cancel()
+    root.removeAllViews()
+    val selected = selection
+    root.put(top(selected ?: getString(if (browser) R.string.about_notices else R.string.about_title), {
+      if (!interceptBack()) {
+        back()
+      }
+    }))
+    if (!browser) {
+      root.put(ImageView(host).apply {
+        setImageResource(R.drawable.ic_kerynex_logo)
+        setColorFilter(colors.primary)
+      }, height = dp(96), gap = 40)
+      root.put(label(getString(R.string.app_name), 26, bold = true).center(), gap = 16)
+      root.put(label(getString(R.string.about_version, BuildConfig.VERSION_NAME)).center(), gap = 10)
+      root.put(label(getString(R.string.about_copyright), 13, colors.secondary).center(), gap = 10)
+      root.put(action(getString(R.string.about_notices)) {
+        browser = true
+        display()
+      }, gap = 32)
+      return@with
+    }
+    val search = root.put(field(R.string.notice_search))
+    search.isVisible = null == selected
+    val list = root.grow(items())
+    reading = lifetime.launch {
+      val index = withContext(Dispatchers.IO) {
+        assets.open("third-party/index.tsv").bufferedReader().useLines { lines ->
+          lines.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
+        }
+      }
+      if (null == selected) {
+        search.doAfterTextChanged { text ->
+          filter = text.toString()
+          val entries = index.keys.filter { it.contains(filter.trim(), true) }
+          list.showRows(entries.map { name ->
+            ListRow(name, name) {
+              entry(name) {
+                search.hideIme()
+                selection = name
+                display()
+              }
+            }
+          }.ifEmpty { listOf(ListRow("empty", Unit) { section(getString(R.string.notice_empty)) }) })
+        }
+        search.setText(filter)
+      } else {
+        val parts = withContext(Dispatchers.IO) {
+          index[selected].orEmpty().flatMap { hash ->
+            assets.open("third-party/$hash.txt").bufferedReader().useLines { it.chunked(32).map { lines -> lines.joinToString("\n") }.toList() }
+          }
+        }
+        list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 13).apply { pad(14, 4) } } })
+      }
+    }
+  }
+}

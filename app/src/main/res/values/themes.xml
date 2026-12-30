@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Kerynex" parent="Theme.AppCompat.Light.NoActionBar" />
+    <style name="Theme.Kerynex" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorAccent">@color/kerynex_accent</item>
+        <item name="colorPrimary">@color/kerynex_accent</item>
+        <item name="android:windowBackground">?android:attr/colorBackground</item>
+    </style>
 </resources>

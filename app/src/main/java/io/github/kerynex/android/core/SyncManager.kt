@@ -21,7 +21,15 @@ class SyncManager @Inject constructor(
         get() = syncCoordinator.activeConversationId
         set(value) { syncCoordinator.activeConversationId = value }
 
-    fun initialize() = syncCoordinator.initialize()
+    private var initialized = false
+
+    @Synchronized
+    fun initialize() {
+        if (!initialized) {
+            syncCoordinator.initialize()
+            initialized = true
+        }
+    }
 
     suspend fun tryRestoreSession(): Boolean = sessionManager.tryRestoreSession()
 

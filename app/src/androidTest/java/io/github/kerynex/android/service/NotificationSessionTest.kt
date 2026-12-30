@@ -17,7 +17,7 @@ import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.local.LocalDataStore
 import io.github.kerynex.android.local.NotificationLedger
-import io.github.kerynex.android.ui.navigation.Routes
+import io.github.kerynex.android.base.Routes
 import io.github.kerynex.android.util.NotificationHelper
 import java.util.UUID
 import kotlinx.coroutines.delay

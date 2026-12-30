@@ -1,0 +1,151 @@
+package io.github.kerynex.android.modules.groups
+
+import android.app.AlertDialog
+import android.content.Intent
+import android.view.View
+import androidx.recyclerview.widget.RecyclerView
+import com.shared.v1.MemberRole
+import io.github.kerynex.android.R
+import io.github.kerynex.android.base.*
+import io.github.kerynex.android.modules.theme.*
+import io.github.kerynex.android.widgets.*
+import kotlinx.coroutines.*
+
+internal class GroupDetailActivity(private val groupID: Int) : Page(Routes.groupDetailRoute(groupID)) {
+  private val presenter by lazy { own(providers.groupDetail.create(groupID)) }
+  private lateinit var list: RecyclerView
+  private var mediaEnabled = false
+  private var leaving = false
+
+  override fun body(): View = with(host) {
+    list = items()
+    watch(presenter.uiState, ::render)
+    watch(client.get().features) {
+      mediaEnabled = it?.media ?: false
+      render(presenter.uiState.value)
+    }
+    watch(presenter.groupExited) { if (it) { leave() } }
+    column().apply {
+      put(top(getString(R.string.group_details), ::back))
+      grow(list)
+    }
+  }
+
+  private fun leave() {
+    if (!leaving) {
+      leaving = true
+      list.post { if (lifetime.isActive) { back() } }
+    }
+  }
+
+  private fun render(state: GroupDetailUiState) = with(host) {
+    if (state.leftGroup) {
+      leave()
+      return@with
+    }
+    val group = state.group
+    val owner = GroupDetailActionPolicy.canEditGroupInfo(group, state.currentUserId)
+    list.showRows(buildList {
+      if (null != state.error || null == group) {
+        add(ListRow("status", state.error to state.isLoading) {
+          action(state.error ?: getString(R.string.loading), click = presenter::loadGroupDetail)
+        })
+      }
+      if (null != group) {
+        add(ListRow("group", group) { entry(group.name, group.description, avatar(group.name, group.avatarUrl, 60)) })
+        if (owner) {
+          add(ListRow("name", group.name) { entry(getString(R.string.group_name), group.name) { edit(true, group.name) } })
+          add(ListRow("description", group.description) { entry(getString(R.string.group_description), group.description) { edit(false, group.description) } })
+          if (mediaEnabled) {
+            add(ListRow("avatar", state.isSavingAvatar) { action(getString(R.string.group_update_avatar), click = ::avatarPicker) })
+          }
+        }
+        if (GroupDetailActionPolicy.canInviteMembers(group, state.currentUserId)) {
+          add(ListRow("invite", state.isInviting) {
+            action(getString(if (state.isInviting) R.string.invite_processing else R.string.invite_title)) { invite(presenter.uiState.value) }
+          })
+        }
+        add(ListRow("count", state.members.size) { section(getString(R.string.group_members, state.members.size)) })
+        state.members.forEach { member ->
+          val user = state.memberProfiles[member.userId]
+          val name = user?.displayName() ?: member.displayName.ifBlank { getString(R.string.group_user_fallback, member.userId) }
+          val role = when (member.role) {
+            MemberRole.MEMBER_ROLE_OWNER -> R.string.group_role_owner
+            else                         -> R.string.group_role_member
+          }
+          val remove = GroupDetailActionPolicy.canRemoveMember(group, state.currentUserId, member)
+          add(ListRow("member" + member.userId, Triple(member, user, remove)) {
+            val end = if (!remove) null else iconButton(Glyph.CLOSE, R.string.group_remove_member) {
+              confirm(R.string.group_remove_member_confirm_title, getString(R.string.group_remove_member_confirm_message, name)) { presenter.removeMember(member) }
+            }
+            entry(name, getString(role), avatar(name, user?.avatarUrl), end) { contact(member.userId) }
+          })
+        }
+        val dissolve = GroupExitAction.DISSOLVE == GroupDetailActionPolicy.exitAction(group, state.currentUserId)
+        add(ListRow("exit", state.isExiting to dissolve) {
+          action(getString(if (dissolve) R.string.group_dissolve else R.string.group_leave)) {
+            confirm(if (dissolve) R.string.group_dissolve_confirm_title else R.string.group_leave_confirm_title,
+              getString(if (dissolve) R.string.group_dissolve_confirm_message else R.string.group_leave_confirm_message), presenter::exitGroup)
+          }.apply {
+            setTextColor(colors.error)
+            this.isEnabled = !state.isExiting
+          }
+        })
+      }
+    })
+  }
+
+  private fun edit(name: Boolean, value: String) = with(host) {
+    val label = if (name) R.string.group_name else R.string.group_description
+    val field = field(label)
+    field.setText(value)
+    show(AlertDialog.Builder(host).setTitle(label).setView(field).setNegativeButton(R.string.cancel, null)
+      .setPositiveButton(R.string.save) { _, _ ->
+        val text = field.text.toString().trim()
+        if (name) {
+          presenter.updateGroupName(text)
+        } else {
+          presenter.updateGroupDescription(text)
+        }
+      })
+  }
+
+  private fun invite(state: GroupDetailUiState) = with(host) {
+    val members = state.members.map { it.userId }.toSet()
+    val available = state.contacts.filterNot { it.userId in members }
+    if (available.isEmpty()) {
+      notice(getString(R.string.invite_all_added))
+      return@with
+    }
+    val selected = mutableSetOf<Int>()
+    show(AlertDialog.Builder(host).setTitle(R.string.invite_title)
+      .setMultiChoiceItems(available.map { it.displayName() }.toTypedArray(), null) { _, index, checked ->
+        val user = available[index].userId
+        if (checked) {
+          selected.add(user)
+        } else {
+          selected.remove(user)
+        }
+      }.setNegativeButton(R.string.cancel, null)
+      .setPositiveButton(R.string.invite_action) { _, _ -> presenter.inviteMembers(selected.toList()) })
+  }
+
+  private fun avatarPicker() {
+    host.launch(this, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")) { result ->
+      val uri = result?.data ?: return@launch
+      lifetime.launch {
+        try {
+          val resolver = host.contentResolver
+          val (bytes, type) = withContext(Dispatchers.IO) {
+            val data = requireNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+            data to (resolver.getType(uri) ?: "image/jpeg")
+          }
+          presenter.updateGroupAvatar(bytes, "group." + type.substringAfter('/'), type)
+        } catch (x: Throwable) {
+          ensureActive()
+          host.notice(x.message)
+        }
+      }
+    }
+  }
+}

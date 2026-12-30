@@ -56,13 +56,16 @@ class MessageApi @Inject constructor(
     suspend fun getMessagePage(
         conversationId: Long,
         limit: Int = 50,
-        beforeId: Long? = null
+        beforeId: Long? = null,
+        afterId: Long? = null
     ): MessagePageData {
+        require(null == beforeId || null == afterId)
         val request = GetMessageHistoryRequest.newBuilder()
             .setConversationId(conversationId)
             .setLimit(limit)
             .apply {
                 beforeId?.let { setBeforeMessageId(it) }
+                afterId?.let { setAfterMessageId(it) }
             }
             .build()
 

@@ -1,6 +1,7 @@
 package io.github.kerynex.android.core
 
 import android.content.Context
+import io.github.kerynex.android.local.clearReadingPositions
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -120,6 +121,7 @@ class SecureStorage @Inject constructor(
 
     @Synchronized
     fun clearTokens() {
+        context.clearReadingPositions()
         prefs.edit()
             .remove("notification_session")
             .remove(KEY_ACCESS_TOKEN)

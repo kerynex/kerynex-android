@@ -4,7 +4,7 @@
 
 <h1 align="center">Kerynex Android</h1>
 
-<p align="center">Chat, manage contacts and join groups on Android. The Kotlin client uses Jetpack Compose for the UI, Room for local storage and WorkManager for background sync.</p>
+<p align="center">Chat, manage contacts and join groups on Android. The Kotlin client uses Kotlin-built Views and MVP for the UI, Room for local storage and WorkManager for background sync.</p>
 
 <p align="center"><a href="README.md">简体中文</a> · English</p>
 
@@ -89,7 +89,8 @@ Search by library name or Maven coordinate under **Settings → About → Third-
 | Path | Purpose |
 | --- | --- |
 | [`app/src/main/`](app/src/main/) | Application, UI and resources |
-| [`ui/screens/`](app/src/main/java/io/github/kerynex/android/ui/screens/) | Sign-in, conversations, groups and settings |
+| [`lib_ktv/`](lib_ktv/) | Page stack, lifecycle and transitions |
+| [`modules/`](app/src/main/java/io/github/kerynex/android/modules/) | Sign-in, conversations, groups and settings |
 | [`protocol/`](protocol/) | Local code generation and Kotlin bindings |
 | [`app/src/test/`](app/src/test/) | JVM tests |
 | [`app/src/androidTest/`](app/src/androidTest/) | Android instrumentation tests |

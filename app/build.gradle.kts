@@ -7,7 +7,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
@@ -117,7 +116,6 @@ android {
     }
 
     buildFeatures {
-        compose = true
         buildConfig = true
         resValues = true
     }
@@ -232,42 +230,25 @@ room {
 dependencies {
     implementation(project(":protocol"))
 
-    // Compose
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.ui)
-    implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.material3)
-    implementation(libs.compose.icons)
-    implementation(libs.compose.tooling.preview)
-    debugImplementation(libs.compose.tooling)
-
-    // Activity & Core
-    implementation(libs.activity.compose)
+    implementation(project(":lib_ktv"))
+    implementation(libs.activity)
     implementation(libs.appcompat)
     implementation(libs.core.ktx)
-
-    // Navigation
-    implementation(libs.navigation.compose)
-
-    // Hilt
+    implementation(libs.lifecycle.runtime)
+    implementation(libs.recyclerview)
+    implementation(libs.pager)
+    implementation(libs.refresh)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    implementation(libs.hilt.navigation)
 
-    // Lifecycle
-    implementation(libs.lifecycle.viewmodel)
-    implementation(libs.lifecycle.runtime)
-
-    // Image loading
-    implementation(libs.coil.compose)
+    implementation(libs.coil.views)
     implementation(libs.coil.network)
-    implementation(libs.telephoto.zoomable)
-    implementation(libs.markdown.renderer.m3)
-    implementation(libs.markdown.renderer.coil3)
-
-    // Audio and video playback
+    implementation(libs.markdown.core)
+    implementation(libs.markdown.tables)
+    implementation(libs.markdown.strike)
+    implementation(libs.markdown.images)
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui.compose.material3)
+    implementation(libs.media3.ui)
 
     // Coroutines
     implementation(libs.coroutines.android)
@@ -294,8 +275,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.room.testing)
     testImplementation(libs.work.testing)
-    androidTestImplementation(platform(libs.compose.bom))
-    androidTestImplementation(libs.compose.test)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.rules)
+    androidTestImplementation(libs.test.ext)
     androidTestImplementation(libs.room.testing)
-    debugImplementation(libs.compose.test.manifest)
 }

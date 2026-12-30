@@ -43,14 +43,22 @@ class MessageManager @Inject constructor(
     suspend fun fetchMessagePage(
         conversationId: String,
         limit: Int = 50,
-        beforeId: Long? = null
+        beforeId: Long? = null,
+        afterId: Long? = null
     ): MessagePageData {
         val convId = conversationId.toLongOrNull()
             ?: return MessagePageData(emptyList(), emptyList(), hasMore = false)
-        val page = messageApi.getMessagePage(convId, limit, beforeId)
+        val page = messageApi.getMessagePage(convId, limit, beforeId, afterId)
         localDataStore.upsertUsers(page.relatedUsers)
         localDataStore.upsertMessages(page.messages)
         return page
+    }
+
+    suspend fun fetchMessage(conversation: Long, message: Long): MessageData {
+        val item = messageApi.getMessage(conversation, message)
+        require(item.conversationId == conversation.toString() && message == item.messageId)
+        localDataStore.upsertMessage(item)
+        return item
     }
 
     suspend fun recoverIncompleteStreams(conversationId: Long): Int {

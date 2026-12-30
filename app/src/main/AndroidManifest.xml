@@ -34,6 +34,8 @@
 
         <activity
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTop"
             android:exported="true"
             android:theme="@style/Theme.Kerynex">
             <intent-filter>
@@ -49,12 +51,12 @@
         </activity>
 
         <activity
-            android:name=".ui.screens.miniapp.MiniAppActivity"
+            android:name=".modules.miniapp.MiniAppActivity"
             android:exported="false"
             android:theme="@style/Theme.Kerynex" />
 
         <activity
-            android:name=".ui.screens.miniapp.QrScannerActivity"
+            android:name=".modules.miniapp.QrScannerActivity"
             android:exported="false"
             android:theme="@style/Theme.Kerynex" />
 
