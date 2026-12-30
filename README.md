@@ -55,7 +55,7 @@ kerynex.wsUrl=wss://gateway.example.invalid/ws
 未配置 Firebase 时，应用仍可通过实时连接和历史同步收取消息。若需要在应用离线时接收系统推送，请同时配置 Android 和服务端。
 
 1. 在 Firebase 项目中注册 Android 应用，包名为 `io.github.kerynex.android`。在本地构建配置中提供下表四项，重新构建应用。这些值会进入应用资源。服务账号文件只能由服务端读取。
-2. 在同一项目下配置服务端 worker 的 `fcm.enabled`、`fcm.project_id` 和服务账号凭据。检查设备包名与 `fcm.package_name` 一致。单机模板默认禁用推送。仅在服务就绪后，才允许已认证客户端访问 `PushService` 的三个接口，并从 `Kerynex-Disabled-Features` 中移除 `push`。
+2. 在同一项目下配置服务端 worker 的 `fcm.enabled`、`fcm.project_id` 和服务账号凭据。检查设备包名与 `fcm.package_name` 一致。单机模板默认禁用推送。仅在服务就绪后，才允许已认证客户端访问 `PushService` 的注册和注销接口，并从 `Kerynex-Disabled-Features` 中移除 `push`。
 3. 在有 Google Play 服务的设备上登录并授予通知权限。将应用切到后台，用另一账号发送消息。核对通知点击、已读与回复，再退出或切换账号，确认旧通知和快捷方式已清除。
 
 | 构建属性 | Firebase 设置 |

@@ -13,7 +13,7 @@ class RemotePushPayloadTest {
         "sender_name" to "Alice",
         "group_name" to "Kerynex",
         "message" to "hello",
-        "message_type" to "1",
+        "content_type" to "1",
         "conversation_id" to "42"
       )
     )
@@ -29,7 +29,7 @@ class RemotePushPayloadTest {
   @Test
   fun `defaults unknown and malformed values safely`() {
     val payload = RemotePushPayload.from(
-      mapOf("type" to "other", "message_type" to "not-a-number")
+      mapOf("type" to "other", "content_type" to "not-a-number")
     )
 
     assertEquals(RemotePushPayload.Type.UNKNOWN, payload.type)

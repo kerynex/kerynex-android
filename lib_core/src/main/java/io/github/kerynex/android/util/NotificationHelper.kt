@@ -126,7 +126,7 @@ class NotificationHelper @Inject constructor(
             .orEmpty()
           values["message"] = env.toMessageData()
             .previewText()
-          values["message_type"] = "${env.body.type.number}"
+          values["content_type"] = "${env.body.type.number}"
           values["group_name"] = if (env.conversationId shr 32 == 0L) conversation?.displayName.orEmpty() else ""
           values["mention"] = (!NotificationPolicy.shouldAlert(env, owner, true)).not()
             .toString()
@@ -300,7 +300,7 @@ class NotificationHelper @Inject constructor(
         .setKey(row["sender_id"])
         .setIcon(cachedAvatar(row["avatar_url"]))
         .build()
-      style.addMessage(if (settings.notificationPreview) messagePreview(row["message"], row["message_type"]?.toIntOrNull() ?: 0) else newMessageBody(), row["created_at"]?.toLongOrNull() ?: System.currentTimeMillis(), person)
+      style.addMessage(if (settings.notificationPreview) messagePreview(row["message"], row["content_type"]?.toIntOrNull() ?: 0) else newMessageBody(), row["created_at"]?.toLongOrNull() ?: System.currentTimeMillis(), person)
     }
     val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)
       .setShortLabel(title.take(40))

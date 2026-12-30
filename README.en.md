@@ -55,7 +55,7 @@ Uploads back off on HTTP 429. With a create-only signature, the client can also 
 Live updates and history sync work without Firebase. Configure both Android and the server to receive system notifications while the app is offline.
 
 1. Register the Android package `io.github.kerynex.android` in Firebase. Set the four build properties below locally and rebuild the app. These values become application resources. Keep service account credentials on the server.
-2. Configure the worker with `fcm.enabled`, `fcm.project_id` and service account credentials for the same project. Match `fcm.package_name` to the app package. The single-host template disables push by default. Once delivery is ready, allow authenticated calls to the three `PushService` methods and remove `push` from `Kerynex-Disabled-Features`.
+2. Configure the worker with `fcm.enabled`, `fcm.project_id` and service account credentials for the same project. Match `fcm.package_name` to the app package. The single-host template disables push by default. Once delivery is ready, allow authenticated calls to the `PushService` registration and unregistration methods and remove `push` from `Kerynex-Disabled-Features`.
 3. Sign in on a device with Google Play services and allow notifications. Move the app to the background and send a message from a second account. Check opening, marking as read and replying. Sign out or switch accounts and verify that old notifications and conversation shortcuts disappear.
 
 | Build property | Firebase setting |

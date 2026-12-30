@@ -56,7 +56,7 @@ class NotificationSessionTest {
     "recipient_id" to owner.toString(), "session" to storage.notificationSession(),
     "type" to "message", "message_id" to "11", "conversation_id" to conversation,
     "sender_id" to "7103", "sender_name" to "Test", "message" to "Example",
-    "message_type" to "1", "created_at" to System.currentTimeMillis()
+    "content_type" to "1", "created_at" to System.currentTimeMillis()
       .toString()
   )
 

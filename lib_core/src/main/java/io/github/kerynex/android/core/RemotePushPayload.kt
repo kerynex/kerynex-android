@@ -28,7 +28,7 @@ data class RemotePushPayload(
         senderName = data["sender_name"].orEmpty(),
         groupName = data["group_name"].orEmpty(),
         message = data["message"]?.takeIf { it.isNotBlank() },
-        messageType = data["message_type"]?.toIntOrNull() ?: 0,
+        messageType = data["content_type"]?.toIntOrNull() ?: 0,
         conversationId = data["conversation_id"]?.takeIf { it.isNotBlank() }
       )
     }

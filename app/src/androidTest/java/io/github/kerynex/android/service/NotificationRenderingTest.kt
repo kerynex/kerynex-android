@@ -40,7 +40,7 @@ class NotificationRenderingTest {
     val manager = context.getSystemService(NotificationManager::class.java)
     try {
       helper.cancelAll()
-      val data = mapOf("type" to "message", "recipient_id" to "7001", "session" to secure.notificationSession(), "conversation_id" to "7002", "sender_id" to "7003", "sender_name" to "Test sender", "group_name" to "Notification test", "message_type" to "1", "message" to "hello", "created_at" to "${System.currentTimeMillis()}")
+      val data = mapOf("type" to "message", "recipient_id" to "7001", "session" to secure.notificationSession(), "conversation_id" to "7002", "sender_id" to "7003", "sender_name" to "Test sender", "group_name" to "Notification test", "content_type" to "1", "message" to "hello", "created_at" to "${System.currentTimeMillis()}")
       helper.process(data + ("message_id" to "1"))
       helper.process(data + ("message_id" to "2"))
       helper.process(data + ("message_id" to "2"))
