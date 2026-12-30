@@ -154,11 +154,11 @@ class MessageManager @Inject constructor(
     return enqueueMessage(conversationId, MessageContent.Card(cardJson, fallbackText))
   }
 
-  private fun prepareMessage(
+  fun prepareMessage(
     conversationId: Long,
     senderId: Int,
     content: MessageContent,
-    replyToMessageId: Long?
+    replyToMessageId: Long? = null
   ) = LocalMessageData(
     clientMessageId = messageApi.nextClientMessageId(),
     conversationId = conversationId.toString(),

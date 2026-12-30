@@ -22,11 +22,11 @@ internal class PasswordVisibilityDrawable(tint: Int) : Drawable() {
     }
   private val outline = Path()
     .apply {
-      moveTo(2f, 12f)
-      cubicTo(6f, 3f, 18f, 3f, 22f, 12f)
-      cubicTo(18f, 21f, 6f, 21f, 2f, 12f)
-      close()
-      addCircle(12f, 12f, 3.25f, Path.Direction.CW)
+      this.moveTo(2f, 12f)
+      this.cubicTo(6f, 3f, 18f, 3f, 22f, 12f)
+      this.cubicTo(18f, 21f, 6f, 21f, 2f, 12f)
+      this.close()
+      this.addCircle(12f, 12f, 3.25f, Path.Direction.CW)
     }
   private val slash = Path()
   private val gap = Path()
@@ -37,9 +37,9 @@ internal class PasswordVisibilityDrawable(tint: Int) : Drawable() {
   private val motion = ValueAnimator()
     .apply {
       this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-      addUpdateListener {
-        progress = it.animatedValue as Float
-        invalidateSelf()
+      this.addUpdateListener {
+        this@PasswordVisibilityDrawable.progress = it.animatedValue as Float
+        this@PasswordVisibilityDrawable.invalidateSelf()
       }
     }
 

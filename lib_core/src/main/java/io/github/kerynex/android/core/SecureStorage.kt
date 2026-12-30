@@ -24,6 +24,7 @@ class SecureStorage @Inject constructor(
     const val KEY_REFRESH_TOKEN = "refresh_token"
     const val KEY_EXPIRES_IN = "expires_in"
     const val KEY_USER_ID = "user_id"
+    const val KEY_RECENT_CHATS = "recent_search_chats"
     const val KEY_SAVED_AT = "saved_at"
     const val KEY_API_BASE_URL = "api_base_url"
     const val KEY_WS_URL = "ws_url"
@@ -46,6 +47,7 @@ class SecureStorage @Inject constructor(
   fun saveTokens(accessToken: String, refreshToken: String, expiresIn: Int, userId: Int, newLogin: Boolean = false) {
     val edit = prefs.edit()
     if (newLogin || !hasTokens() || getUserId() != userId) {
+      edit.remove(KEY_RECENT_CHATS)
       edit.putString("notification_session", UUID.randomUUID()
         .toString())
     }
@@ -85,6 +87,13 @@ class SecureStorage @Inject constructor(
           .commit())
       }
   }
+
+  internal var recentSearchChats: List<Long>
+    get() = readEncrypted(KEY_RECENT_CHATS)?.split(',')?.mapNotNull(String::toLongOrNull).orEmpty()
+    set(ids) {
+      val value = if (ids.isEmpty()) null else encrypt(ids.joinToString(","))
+      prefs.edit().putString(KEY_RECENT_CHATS, value).apply()
+    }
 
   fun getCacheOwnerUserId(): Int = cacheBindingPrefs.getInt(KEY_CACHE_OWNER_USER_ID, 0)
 
@@ -142,6 +151,7 @@ class SecureStorage @Inject constructor(
     context.clearReadingPositions()
     prefs.edit()
       .remove("notification_session")
+      .remove(KEY_RECENT_CHATS)
       .remove(KEY_ACCESS_TOKEN)
       .remove(KEY_REFRESH_TOKEN)
       .remove(KEY_EXPIRES_IN)
@@ -183,7 +193,7 @@ class SecureStorage @Inject constructor(
 
   private fun getOrCreateSecretKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE)
-      .apply { load(null) }
+      .apply { this.load(null) }
     (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
 
     val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)

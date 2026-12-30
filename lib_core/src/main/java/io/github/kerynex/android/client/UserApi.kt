@@ -40,9 +40,9 @@ class UserApi @Inject constructor(
   ): ProfileData {
     val request = UpdateProfileRequest.newBuilder()
       .apply {
-        nickname?.let { setNickname(it) }
-        signature?.let { setSignature(it) }
-        avatarURL?.let { setAvatarUrl(it) }
+        nickname?.let { this.setNickname(it) }
+        signature?.let { this.setSignature(it) }
+        avatarURL?.let { this.setAvatarUrl(it) }
       }
       .build()
 

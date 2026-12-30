@@ -23,8 +23,8 @@ internal class SettingsActivity : BaseActivity(Routes.SETTINGS) {
     }
     column()
       .apply {
-        put(top(caption(R.string.settings_title), ::back))
-        grow(items()
+        this.put(top(caption(R.string.settings_title), ::back))
+        this.grow(items()
           .apply {
             val rows = listOf(
               Triple(R.string.settings_account, R.string.settings_account_desc, Routes.ACCOUNT_SECURITY),
@@ -35,14 +35,14 @@ internal class SettingsActivity : BaseActivity(Routes.SETTINGS) {
               Triple(R.string.cache_title, R.string.cache_desc, Routes.CACHE),
               Triple(R.string.settings_about, R.string.settings_about_desc, Routes.ABOUT)
             )
-            showRows(rows.map { (title, subtitle, route) ->
+            this.showRows(rows.map { (title, subtitle, route) ->
               ListRow(route, title) {
                 val detail = if (Routes.ABOUT == route) getString(subtitle, BuildConfig.VERSION_NAME) else getString(subtitle)
                 entry(getString(title), detail) { open(route) }
               }
             })
           })
-        put(logout, gap = 12)
+        this.put(logout, gap = 12)
           .setTextColor(colors.error)
       }
   }

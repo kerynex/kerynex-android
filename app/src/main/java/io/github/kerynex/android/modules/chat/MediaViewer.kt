@@ -95,8 +95,8 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
     area.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
     val controls = row()
       .apply {
-        setBackgroundColor(0x90000000.toInt())
-        pad(12, 10)
+        this.setBackgroundColor(0x90000000.toInt())
+        this.pad(12, 10)
         this.isVisible = hasPlayer
         if (PreviewKind.VIDEO == kind) {
           ViewCompat.setOnApplyWindowInsetsListener(this) { view, value ->
@@ -154,9 +154,9 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
         player = playback
         val button = controls.put(ImageButton(host)
           .apply {
-            setImageDrawable(glyph)
+            this.setImageDrawable(glyph)
             this.contentDescription = getString(R.string.preview_play)
-            press(radius = 24) {
+            this.press(radius = 24) {
               if (playback.isPlaying) {
                 playback.pause()
               } else {
@@ -166,7 +166,7 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
                 playback.play()
               }
             }
-            pad(10, 10)
+            this.pad(10, 10)
             this.scaleType = ImageView.ScaleType.FIT_CENTER
           }, 48.dpi, 48.dpi)
         val bar = controls.grow(SeekBar(host))

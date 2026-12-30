@@ -52,8 +52,8 @@ internal class ProgressButton(context: Context, attrs: AttributeSet?, style: Int
         .apply {
           this.duration = 190L
           this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-          addUpdateListener { render(it.animatedValue as Float) }
-          start()
+          this.addUpdateListener { render(it.animatedValue as Float) }
+          this.start()
         }
     }
   private var available = true
@@ -115,6 +115,6 @@ internal class ProgressButton(context: Context, attrs: AttributeSet?, style: Int
 
 internal fun Context.progressButton(title: Int, click: () -> Unit) = ProgressButton(this)
   .apply {
-    setText(title)
-    press(colors.primary, 24, click)
+    this.setText(title)
+    this.press(colors.primary, 24, click)
   }

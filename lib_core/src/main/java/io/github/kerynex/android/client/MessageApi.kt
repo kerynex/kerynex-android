@@ -64,8 +64,8 @@ class MessageApi @Inject constructor(
       .setConversationId(conversationId)
       .setLimit(limit)
       .apply {
-        beforeId?.let { setBeforeMessageId(it) }
-        afterId?.let { setAfterMessageId(it) }
+        beforeId?.let { this.setBeforeMessageId(it) }
+        afterId?.let { this.setAfterMessageId(it) }
       }
       .build()
 
@@ -234,7 +234,7 @@ class MessageApi @Inject constructor(
           .setMessageId(messageId)
           .setActionData(actionData)
           .apply {
-            verb?.let { setVerb(it) }
+            verb?.let { this.setVerb(it) }
           }
           .build(),
         headers = headers.current()
@@ -255,7 +255,7 @@ class MessageApi @Inject constructor(
       .setConversationId(conversationId)
       .setBody(body)
       .apply {
-        replyToMessageId?.let { setReplyToMessageId(it) }
+        replyToMessageId?.let { this.setReplyToMessageId(it) }
       }
       .build()
 

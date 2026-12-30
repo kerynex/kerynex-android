@@ -1,6 +1,7 @@
 package io.github.kerynex.android.modules.main
 
 import io.github.kerynex.android.ktv.dpi
+import io.github.kerynex.android.ktv.dpf
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -17,7 +18,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
-import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.viewpager2.widget.ViewPager2
@@ -48,13 +48,17 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
     stage = FrameLayout(host)
     pager = ViewPager2(host)
     bar = row()
+      .apply {
+        this.setBackgroundColor(colors.surface)
+        this.elevation = 4.dpf
+      }
     tabs.forEachIndexed { index, title ->
       bar.grow(label(caption(title), 12)
         .center()
         .apply {
-          press { switchTo(index) }
-          setCompoundDrawablesWithIntrinsicBounds(null, symbol(icons[index]), null, null)
-          pad(4, 10)
+          this.press { switchTo(index) }
+          this.setCompoundDrawablesWithIntrinsicBounds(null, symbol(icons[index]), null, null)
+          this.pad(4, 10)
           this.compoundDrawablePadding = 4.dpi
         })
     }
@@ -76,10 +80,13 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           .create()
       }
     )
-    pager.adapter = HomeAdapter(pages)
+    pager.adapter = TabAdapter(pages)
     pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
       override fun onPageSelected(position: Int) {
         currentFocus?.hideIme()
+        if (0 != position) {
+          menu?.reset()
+        }
         selected = position
         tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
       }
@@ -89,15 +96,13 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       }
     })
     tint(0f)
-    val content = column()
+    // Even the expanded menu stays within the pager, above the navigation bar's top edge.
+    stage.addView(pager, MATCH_PARENT, MATCH_PARENT)
+    column()
       .apply {
-        grow(pager)
-        put(View(host)
-          .apply { setBackgroundColor(colors.outline) }, height = 1)
-        put(bar)
+        this.grow(stage)
+        this.put(bar)
       }
-    stage.addView(content, -1, -1)
-    stage
   }
 
   private fun switchTo(index: Int) {
@@ -175,23 +180,30 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
 
     fun create() = with(host) {
       val presenter = own(providers.conversationList.get())
-      val status = label(size = 14, color = colors.onSurfaceVariant)
-        .center()
       val list = items()
         .apply { this.adapter = rows }
-      val refresh = SwipeRefreshLayout(host)
+      val refresh = MessageRefreshLayout(host)
         .apply {
-          setColorSchemeColors(colors.primary)
-          setOnRefreshListener(presenter::refresh)
-          addView(list)
+          this.setColorSchemeColors(colors.primary)
+          this.setOnRefreshListener(presenter::refresh)
+          this.addView(list)
         }
+      val header = MessageSearchHeader(host) { progress ->
+        refresh.translationY = -32.dpf * progress
+        bar.translationY = bar.height * progress
+        menu?.setSearchProgress(progress)
+      }
+      searchHeader = header
+      header.pill.press(colors.surfaceVariant, 22) {
+        list.stopScroll()
+        presentActivity(SearchActivity(usersFirst = false, source = header))
+      }
       watch(own(providers.connection.get()).connectionStatus) { value ->
-        status.isVisible = ConnectionStatus.CONNECTED != value
-        status.setText(when (value) {
+        header.setTitle(when (value) {
           ConnectionStatus.CONNECTING   -> R.string.status_connecting
           ConnectionStatus.RECONNECTING -> R.string.status_reconnecting
           ConnectionStatus.DISCONNECTED -> R.string.status_disconnected
-          else                          -> R.string.status_connected
+          else                          -> R.string.app_name
         })
       }
       watch(presenter.uiState) { state ->
@@ -227,20 +239,19 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           }
         })
       }
-      val header = MessageSearchHeader(host)
-      searchHeader = header
-      header.pill.press(colors.surfaceVariant, 30) {
-        presentActivity(SearchActivity(usersFirst = false, source = header))
-      }
       list.setPadding(0, 0, 0, 88.dpi)
       column()
         .apply {
-          put(header.root)
-          put(status)
-          grow(FrameLayout(host)
+          this.put(header.root)
+          this.grow(FrameLayout(host)
             .apply {
-              addView(refresh)
-              menu = FloatingMenu(stage, this, list, ::scan) { open(Routes.CREATE_GROUP) }
+              this.addView(refresh)
+              this@HomeActivity.menu = FloatingMenu(
+                stage, this, list, ::scan,
+                onFriend = { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) },
+                onGroup = { open(Routes.CREATE_GROUP) }
+              )
+              refresh.menu = menu
             })
         }
     }
@@ -251,25 +262,25 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       val end = column()
         .apply {
           this.gravity = Gravity.END
-          put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
+          this.put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
           if (0 < item.unreadCount) {
             val count = if (99 < item.unreadCount) getString(R.string.unread_overflow) else item.unreadCount.toString()
-            put(label(count, 12, colors.onPrimary, true)
+            this.put(label(count, 12, colors.onPrimary, true)
               .center()
               .apply {
                 this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
                 this.minWidth = 22.dpi
-                pad(6, 4)
+                this.pad(6, 4)
               }, WRAP_CONTENT, gap = 4)
           } else if (item.isMuted) {
-            put(label(caption(R.string.conversations_muted), 12, colors.secondary), gap = 4)
+            this.put(label(caption(R.string.conversations_muted), 12, colors.secondary), gap = 4)
           }
         }
       val conversationId = item.conversationId
       entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end)
         .apply {
           this.tag = conversationId
-          press {
+          this.press {
             // Start with the title and avatar already on screen while the local chat opens.
             val chat = ChatActivity(conversationId, 0L, title, item.avatarURL)
               .apply {
@@ -307,12 +318,12 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       }
       column()
         .apply {
-          put(top(caption(R.string.contacts_title), null,
+          this.put(top(caption(R.string.contacts_title), null,
             iconButton(Glyph.ADD, R.string.contacts_add_friend) { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }))
-          grow(SwipeRefreshLayout(host)
+          this.grow(SwipeRefreshLayout(host)
             .apply {
-              addView(list)
-              setOnRefreshListener {
+              this.addView(list)
+              this.setOnRefreshListener {
                 presenter.refresh()
                 this.isRefreshing = false
               }
@@ -360,15 +371,15 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       }
       column()
         .apply {
-          put(top(caption(R.string.agents_title)))
-          put(field(R.string.agents_search)
-            .apply { doAfterTextChanged { presenter.search(it.toString()) } })
+          this.put(top(caption(R.string.agents_title)))
+          this.put(field(R.string.agents_search)
+            .apply { this.doAfterTextChanged { presenter.search(it.toString()) } })
             .layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
               .apply {
                 this.marginStart = 16.dpi
                 this.marginEnd = 16.dpi
               }
-          grow(list)
+          this.grow(list)
         }
     }
   }
@@ -378,60 +389,29 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
       val presenter = own(providers.profile.get())
       profile = presenter
       val header = FrameLayout(host)
-      val face = FrameLayout(host)
-      val name = label(size = 16, bold = true)
-        .single()
-      val details = label(size = 14, color = colors.onSurfaceVariant)
-        .single()
-      fun edit() {
-        open(Routes.EDIT_PROFILE) { face }
-      }
-      val account = row()
-        .apply {
-          press(action = ::edit)
-          pad(16, 10)
-          put(face, 70.dpi, 70.dpi)
-          grow(column()
-            .apply {
-              setPaddingRelative(12.dpi, 0, 8.dpi, 0)
-              put(name)
-              put(details, gap = 4)
-            })
-        }
-      var avatarKey: Pair<String?, String>? = null
+      val account = ProfileHeader(host) { face -> open(Routes.EDIT_PROFILE) { face } }
       watch(presenter.uiState) { state ->
         val user = state.profile
         if (null == user) {
-          if (null == account.parent) {
+          if (null == account.root.parent) {
             header.removeAllViews()
             header.addView(action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadProfile))
           }
           return@watch
         }
-        if (null == account.parent) {
+        if (null == account.root.parent) {
           header.removeAllViews()
-          header.addView(account)
+          header.addView(account.root)
         }
-        name.text = user.nickname
-        details.text = listOf(user.username, user.signature)
-          .filter(String::isNotBlank)
-          .joinToString(getString(R.string.details_separator))
-        details.isVisible = details.text.isNotBlank()
-        val key = user.nickname.takeIf { user.avatarURL.isBlank() } to user.avatarURL
-        if (avatarKey != key) {
-          avatarKey = key
-          face.removeAllViews()
-          face.addView(avatar(user.nickname, user.avatarURL, 70), MATCH_PARENT, MATCH_PARENT)
-        }
+        account.render(user)
       }
       column()
         .apply {
-          put(top(caption(R.string.tab_me)))
-          put(header)
-          grow(items()
+          this.put(top(caption(R.string.tab_me)))
+          this.put(header)
+          this.grow(items()
             .apply {
-              showRows(listOf(
-                ListRow(Routes.EDIT_PROFILE, Unit) { entry(caption(R.string.edit_profile_title)) { edit() } },
+              this.showRows(listOf(
                 ListRow(Routes.SETTINGS, Unit) { entry(caption(R.string.settings_title)) { open(Routes.SETTINGS) } },
                 ListRow(Routes.DEVICES, Unit) {
                   entry(caption(R.string.devices_title), caption(R.string.settings_devices_desc)) { open(Routes.DEVICES) }
@@ -452,10 +432,11 @@ internal fun contactProfileRow(
 ): ListRow {
   val key = user.userId.toString()
   return ListRow(key, user) {
-    val title = user.displayName()
+    val title = user.nickname.ifBlank { user.displayName() }
+    val signature = user.signature.takeUnless { it.isNullOrBlank() } ?: list.context.caption(R.string.contacts_no_signature)
     val face = list.context.avatar(title, user.avatarURL)
       .apply { this.tag = user.userId }
-    list.context.entry(title, user.username, face) {
+    list.context.entry(title, signature, face) {
       val page = UserProfileActivity(user)
         .apply {
           // A profile update can rebind or remove the tapped contact before the return trip.

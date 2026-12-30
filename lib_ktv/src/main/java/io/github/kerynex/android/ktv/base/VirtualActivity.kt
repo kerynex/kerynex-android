@@ -9,8 +9,8 @@ abstract class VirtualActivity {
   var origin: (() -> View?)? = null
   var originReady: (() -> Boolean)? = null
   open val rowTransitionTint: Int? get() = null
-  var pillTransition = false
-    protected set
+  open val drawsOwnTransition: Boolean get() = false
+  open val rootFromBottom: Boolean get() = false
   var sharedElement: View? = null
     protected set
   internal var progress = 1f
@@ -31,6 +31,7 @@ abstract class VirtualActivity {
   }
 
   protected fun presentActivity(activity: VirtualActivity, clicked: View? = null) = owner.present(this, activity, clicked)
+  protected fun isCurrentPage() = owner.currentActivity === this
   protected fun deferUntilTransitionEnds(action: () -> Unit) = owner.deferUntilTransitionEnds(this, action)
   protected fun finish() = owner.pop(this)
 

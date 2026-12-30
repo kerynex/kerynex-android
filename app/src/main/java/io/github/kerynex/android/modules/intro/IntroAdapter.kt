@@ -25,13 +25,13 @@ internal enum class IntroPage(val title: Int, val body: Int) {
 internal fun Context.introLayout(art: View, copy: View) = with(resources.configuration) {
   if (screenWidthDp > screenHeightDp && 600 > screenHeightDp) {
     row().apply {
-      grow(art)
-      grow(copy)
+      this.grow(art)
+      this.grow(copy)
     }
   } else {
     column().apply {
-      put(art, height = 0, weight = 3f)
-      put(copy, height = 0, weight = 2f)
+      this.put(art, height = 0, weight = 3f)
+      this.put(copy, height = 0, weight = 2f)
     }
   }
 }
@@ -53,9 +53,9 @@ internal class IntroAdapter : RecyclerView.Adapter<IntroAdapter.Holder>() {
         if (resources.configuration.screenWidthDp > resources.configuration.screenHeightDp) {
           this.gravity = Gravity.CENTER
         }
-        pad(24, 12)
-        put(title)
-        put(body, width = ViewGroup.LayoutParams.WRAP_CONTENT, gap = 14)
+        this.pad(24, 12)
+        this.put(title)
+        this.put(body, width = ViewGroup.LayoutParams.WRAP_CONTENT, gap = 14)
       }
     val root = introLayout(Space(this), scroll(copy))
     root.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, MATCH_PARENT)

@@ -30,7 +30,7 @@ internal fun View.refreshTranslations() {
   }
   if (this is RecyclerListView) {
     translateEmptyState()
-    if (adapter is RowsAdapter) {
+    if (adapter is RowSlots) {
       post { adapter?.notifyItemRangeChanged(0, adapter?.itemCount ?: 0) }
     }
   }

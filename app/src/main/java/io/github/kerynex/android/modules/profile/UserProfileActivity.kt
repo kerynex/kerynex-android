@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.isVisible
@@ -22,7 +23,7 @@ internal class UserProfileActivity(
   private val initialContact: ContactData? = null,
   private val updated: (ContactData) -> Unit = {}
 ) : BaseActivity(Routes.userProfileRoute(userId)) {
-  constructor(user: ContactData) : this(user.userId, user.displayName(), user.avatarURL, user)
+  constructor(user: ContactData) : this(user.userId, user.nickname.ifBlank { user.displayName() }, user.avatarURL, user)
 
   private val presenter by lazy { own(providers.userProfile.get()) }
 
@@ -31,14 +32,13 @@ internal class UserProfileActivity(
     sharedElement = face
     var imageURL = initialURL
     var imageName = initialName
-    face.addView(avatar(initialName, initialURL, 108))
+    face.bindProfilePhoto(initialName, initialURL, 108) { presentActivity(it) }
     val name = label(initialName, 22, bold = true)
       .center()
     val alias = label(size = 16, color = colors.secondary)
       .center()
-    val username = label(size = 18)
-    val signature = label(size = 18)
-    val signatureTitle = label(caption(R.string.edit_profile_signature), 14, colors.secondary)
+    val signature = label(size = 16, color = colors.onSurfaceVariant).center()
+    val username = label(size = 16, color = colors.primary).center()
     fun displayName() = name.text.ifBlank { getString(R.string.profile_unknown_user) }
     val controls = UserProfileActions(
       host,
@@ -64,42 +64,31 @@ internal class UserProfileActivity(
         confirm(R.string.profile_delete_friend, getString(R.string.profile_delete_friend_confirm, displayName()), presenter::deleteContact)
       }
     )
-    val details = column()
-      .apply {
-        this.background = box(colors.surface, 18)
-        pad(18, 18)
-        put(label(caption(R.string.edit_profile_username), 14, colors.secondary))
-        put(username, gap = 6)
-        put(signatureTitle, gap = 20)
-        put(signature, gap = 6)
-      }
     val loading = ProgressBar(host)
     val retry = column()
       .apply {
-        put(label(caption(R.string.profile_load_failed), color = colors.onSurfaceVariant)
+        this.put(label(caption(R.string.profile_load_failed), color = colors.onSurfaceVariant)
           .center())
-        put(action(caption(R.string.retry)) { presenter.load(userId) }, gap = 4)
+        this.put(action(caption(R.string.retry)) { presenter.load(userId) }, gap = 4)
       }
     watch(presenter.uiState) { state ->
       val user = state.user ?: initialContact
       controls.render(state)
       loading.isVisible = state.busy || null == user && !state.failed
       retry.isVisible = state.failed
-      details.isVisible = null != user
+      username.isVisible = null != user
+      signature.isVisible = !user?.signature.isNullOrBlank()
       alias.isVisible = !user?.alias.isNullOrBlank()
       if (null != user) {
         val nickname = user.nickname.ifBlank { user.username.ifBlank { getString(R.string.profile_unknown_user) } }
         name.text = nickname
         alias.text = user.alias?.let { getString(R.string.profile_alias, it) }
-        username.text = user.username.ifBlank { getString(R.string.profile_username_missing) }
+        username.text = user.username.asHandle().ifBlank { getString(R.string.profile_username_missing) }
         signature.text = user.signature
-        signature.isVisible = user.signature.isNotBlank()
-        signatureTitle.isVisible = signature.isVisible
         if (imageURL != user.avatarURL || imageName != nickname && user.avatarURL.isBlank()) {
           imageURL = user.avatarURL
           imageName = nickname
-          face.removeAllViews()
-          face.addView(avatar(nickname, imageURL, 108))
+          face.bindProfilePhoto(nickname, imageURL, 108) { presentActivity(it) }
         }
         updated(user)
       }
@@ -111,19 +100,22 @@ internal class UserProfileActivity(
     presenter.load(userId)
     column()
       .apply {
-        put(top(caption(R.string.user_profile_title), ::back))
-        grow(scroll(column()
+        this.put(top(caption(R.string.user_profile_title), ::back))
+        this.grow(scroll(column()
           .apply {
             this.gravity = Gravity.CENTER_HORIZONTAL
-            pad(18, 24)
-            put(face, 108.dpi, 108.dpi)
-            put(name, gap = 14)
-            put(alias, gap = 6)
-            put(details, gap = 24)
-            put(controls.root)
-            put(loading, 36.dpi, 36.dpi, gap = 24)
-            put(retry, gap = 20)
+            this.pad(18, 24)
+            this.put(face, 108.dpi, 108.dpi)
+            this.put(name, gap = 14)
+            this.put(signature, gap = 6)
+            this.put(username, gap = 6)
+            this.put(alias, gap = 6)
+            this.put(controls.root, gap = 12)
+            this.put(loading, 36.dpi, 36.dpi, gap = 24)
+            this.put(retry, gap = 20)
           }))
+        this.addView(controls.send, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+          .apply { this.setMargins(18.dpi, 8.dpi, 18.dpi, 16.dpi) })
       }
   }
 }
@@ -136,21 +128,21 @@ internal class UserProfileActions(
   remove: () -> Unit
 ) {
   private var state = UserProfileState()
-  private val send = context.action(context.caption(R.string.profile_message), primary = true) {
+  val send = context.action(context.caption(R.string.profile_message), primary = true) {
     state.conversationId?.let(message)
   }
   private val quiet = SwitchCompat(context)
     .apply {
       val title = context.caption(R.string.profile_mute)
-      setTag(R.id.localized_text, title)
+      this.setTag(R.id.localized_text, title)
       this.text = title
       this.textSize = 16f
       this.switchPadding = 12.dpi
       this.minHeight = 56.dpi
       this.background = context.box(context.colors.surface, 18)
-      setTextColor(context.colors.onSurface)
-      pad(16, 8)
-      setOnCheckedChangeListener { _, checked ->
+      this.setTextColor(context.colors.onSurface)
+      this.pad(16, 8)
+      this.setOnCheckedChangeListener { _, checked ->
         if (!state.busy && null != state.muted && state.muted != checked) {
           mute(checked)
         }
@@ -160,13 +152,12 @@ internal class UserProfileActions(
     state.blocked?.let { block(!it) }
   }
   private val delete = context.action(context.caption(R.string.profile_delete_friend), click = remove)
-    .apply { setTextColor(context.colors.error) }
+    .apply { this.setTextColor(context.colors.error) }
   val root = context.column()
     .apply {
-      put(send, gap = 24)
-      put(quiet, gap = 12)
-      put(blockUser, gap = 12)
-      put(delete)
+      this.put(quiet, gap = 12)
+      this.put(blockUser, gap = 12)
+      this.put(delete)
     }
 
   fun render(value: UserProfileState) {

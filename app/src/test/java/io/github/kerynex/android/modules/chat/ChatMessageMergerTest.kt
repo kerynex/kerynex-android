@@ -12,6 +12,22 @@ import org.junit.Test
 
 class ChatMessageMergerTest {
   @Test
+  fun uploadKeepsOneKeyAndADiscardOnlyRemovesItsOwnPreview() {
+    val queue = ChatOutbox()
+    val first = local(101L, 300L, state = MessageSendState.SENDING)
+      .copy(content = MessageContent.Image("", 0, 0))
+    val key = queue.stage(first).single().stableId
+    val second = first.copy(clientMessageId = 102L)
+    queue.stage(second)
+    val complete = first.copy(content = MessageContent.Image("stored", 400, 300))
+    assertEquals(2, queue.stage(complete).size)
+    val kept = queue.discard(second.clientMessageId).single()
+    assertEquals(key, kept.stableId)
+    assertEquals(complete.content, kept.content)
+    assertEquals(key, queue.accept(MessageTimelineData(emptyList(), listOf(complete))).single().stableId)
+  }
+
+  @Test
   fun pendingBubbleSurvivesStaleSnapshotsAndKeepsItsKeyThroughBothAcks() {
     val queue = ChatOutbox()
     val local = local(201L, 300L, state = MessageSendState.SENDING)

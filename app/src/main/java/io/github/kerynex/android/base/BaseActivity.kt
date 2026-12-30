@@ -32,14 +32,16 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     visible?.subscribe()
   }
 
-  protected fun contact(peer: Int) {
+  protected fun contact(peer: Int): String? {
     val self = host.storage.getUserId()
     if (0 < self && 0 < peer) {
       val id = (maxOf(self, peer)
         .toLong() shl 32) or minOf(self, peer)
           .toLong()
       open(Routes.chatRoute(id.toString()))
+      return id.toString()
     }
+    return null
   }
 
   protected fun open(route: String, origin: (() -> View?)? = null) {

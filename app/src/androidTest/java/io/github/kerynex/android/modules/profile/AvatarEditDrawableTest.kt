@@ -12,7 +12,7 @@ class AvatarEditDrawableTest {
   fun pencilApertureMovesIntoLensAndReversesExactly() {
     val drawable = AvatarEditDrawable(Color.BLACK, Color.WHITE)
       .apply {
-        setBounds(0, 0, 480, 480)
+        this.setBounds(0, 0, 480, 480)
         this.progress = 1f
       }
     val bitmap = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)

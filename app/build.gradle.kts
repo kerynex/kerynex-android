@@ -16,7 +16,7 @@ val kerynexLocalProperties = Properties()
       rootProject.file("local.properties")
         .takeIf { it.isFile }
         ?.inputStream()
-        ?.use(::load)
+        ?.use { this.load(it) }
   }
 
 fun kerynexProperty(gradleName: String, environmentName: String) =

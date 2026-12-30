@@ -50,7 +50,7 @@ internal class ChatComposer(
   private val permission: (String, (Boolean) -> Unit) -> Unit,
   private val attachMedia: () -> Unit,
   private val sendText: () -> Unit,
-  private val onSent: () -> Unit
+  private val onSend: () -> Unit
 ) {
   var closeKeyboard: () -> Unit = {}
   private val scope = MainScope()
@@ -67,7 +67,6 @@ internal class ChatComposer(
   private var draft: RecordingDraft? = null
   private var player: ExoPlayer? = null
   private var elapsed = 0L
-  private val busy get() = uploading || presenter.uiState.value.isSending
 
   val layers = FrameLayout(host)
   private val overlay = lazy(LazyThreadSafetyMode.NONE) {
@@ -81,12 +80,12 @@ internal class ChatComposer(
 
   private fun button(icon: Int, description: Int, click: () -> Unit) = ImageButton(host)
     .apply {
-      setImageResource(icon)
-      setColorFilter(colors.onSurfaceVariant)
-      describe(description)
-      setPadding(0, 0, 0, 0)
+      this.setImageResource(icon)
+      this.setColorFilter(colors.onSurfaceVariant)
+      this.describe(description)
+      this.setPadding(0, 0, 0, 0)
       this.scaleType = ImageView.ScaleType.CENTER
-      press(radius = 24, action = click)
+      this.press(radius = 24, action = click)
     }
 
   private fun View.describe(description: Int) {
@@ -96,34 +95,34 @@ internal class ChatComposer(
 
   val emoji: ImageButton = button(Glyph.EMOJI.resource, R.string.chat_emoji) {}
     .apply {
-      clearColorFilter()
-      setImageDrawable(face)
+      this.clearColorFilter()
+      this.setImageDrawable(face)
     }
   val input: EditText = AppCompatEditText(host)
     .apply {
       this.background = null
       this.textSize = 16f
-      setHint(R.string.chat_placeholder)
-      setTag(R.id.localized_hint, R.string.chat_placeholder)
-      setTextColor(colors.onSurface)
-      setHintTextColor(colors.onSurfaceVariant)
-      setPadding(4.dpi, 8.dpi, 4.dpi, 8.dpi)
+      this.setHint(R.string.chat_placeholder)
+      this.setTag(R.id.localized_hint, R.string.chat_placeholder)
+      this.setTextColor(colors.onSurface)
+      this.setHintTextColor(colors.onSurfaceVariant)
+      this.setPadding(4.dpi, 8.dpi, 4.dpi, 8.dpi)
       this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
       this.minHeight = size
       this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-      setHorizontallyScrolling(false)
+      this.setHorizontallyScrolling(false)
       this.maxLines = (resources.configuration.screenHeightDp.dpi / 4 / lineHeight.coerceAtLeast(1)).coerceIn(1, 5)
       this.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
   private val attach = button(R.drawable.ic_ms_attach_file, R.string.chat_add_attachment) {
-    if (allowMedia && !busy && !recording) {
+    if (allowMedia && !uploading && !recording) {
       attachMedia()
     }
   }
   private val send: ImageButton = button(Glyph.SEND.resource, R.string.chat_send, ::submit)
     .apply {
-      clearColorFilter()
-      setImageDrawable(action)
+      this.clearColorFilter()
+      this.setImageDrawable(action)
       this.foreground = background
       this.background = null
     }
@@ -137,16 +136,16 @@ internal class ChatComposer(
     }
   private val thumbnail = FrameLayout(host)
     .apply {
-      addView(photo, FrameLayout.LayoutParams(36.dpi, 36.dpi, Gravity.CENTER))
-      describe(R.string.rec_preview_video)
-      press(action = ::preview)
+      this.addView(photo, FrameLayout.LayoutParams(36.dpi, 36.dpi, Gravity.CENTER))
+      this.describe(R.string.rec_preview_video)
+      this.press(action = ::preview)
     }
   private val label = host.label(color = colors.primary)
     .apply {
       this.minimumHeight = size
       this.gravity = Gravity.CENTER_VERTICAL
-      setPaddingRelative(8.dpi, 0, 0, 0)
-      setOnClickListener { preview() }
+      this.setPaddingRelative(8.dpi, 0, 0, 0)
+      this.setOnClickListener { this@ChatComposer.preview() }
     }
   private val bar = host.row()
     .apply {
@@ -154,37 +153,37 @@ internal class ChatComposer(
       this.gravity = Gravity.BOTTOM
       this.elevation = 2.dpf
       this.background = host.box(colors.surfaceVariant)
-      addView(emoji, size, size)
-      grow(input)
-      addView(attach, size, size)
-      addView(thumbnail, size, size)
-      grow(label)
-      addView(review, size, size)
-      addView(discard, size, size)
-      addView(send, size, size)
+      this.addView(emoji, size, size)
+      this.grow(input)
+      this.addView(attach, size, size)
+      this.addView(thumbnail, size, size)
+      this.grow(label)
+      this.addView(review, size, size)
+      this.addView(discard, size, size)
+      this.addView(send, size, size)
     }
   val root: View = host.column()
     .apply {
       this.clipToPadding = false
       val params = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       params.setMargins(12.dpi, 4.dpi, 12.dpi, 8.dpi)
-      addView(bar, params)
+      this.addView(bar, params)
     }
   private val record = HoldToRecord(send, overlay, camera, host, ::canRecord, ::requestPermission, ::captured)
     .apply {
       this.onStart = {
         stopVoicePlayback()
-        elapsed = 0L
+        this@ChatComposer.elapsed = 0L
         positionLayers()
       }
       this.onMode = ::updateMode
       this.onClock = { duration ->
         if (elapsed / 1000L != duration / 1000L) {
-          elapsed = duration
+          this@ChatComposer.elapsed = duration
           updateLabel()
         }
       }
-      bind()
+      this.bind()
     }
   val recording: Boolean get() = record.active || record.tracking || record.finishing
 
@@ -237,7 +236,7 @@ internal class ChatComposer(
       .show()
   }
 
-  private fun canRecord() = allowMedia && !editing && !busy && null == draft && input.text.isBlank()
+  private fun canRecord() = allowMedia && !editing && !uploading && null == draft && input.text.isBlank()
 
   fun refresh(allowMedia: Boolean, editing: Boolean = false) {
     this.allowMedia = allowMedia
@@ -257,21 +256,21 @@ internal class ChatComposer(
     emoji.isVisible = composing
     input.isVisible = composing
     attach.isVisible = composing && allowMedia && !editing
-    attach.isEnabled = !busy && !record.active
+    attach.isEnabled = !uploading && !record.active
     review.isVisible = record.locked && !record.finishing
     discard.isVisible = !composing && !record.finishing && !uploading
     thumbnail.isVisible = draft?.video ?: false
-    thumbnail.isEnabled = !busy
+    thumbnail.isEnabled = !uploading
     label.isVisible = !composing
-    label.isClickable = null != draft && !busy
+    label.isClickable = null != draft && !uploading
     label.isFocusable = label.isClickable
     updateLabel()
     val idle = !record.active && canRecord()
     val enabled = when {
       record.active -> !record.finishing
-      null != draft -> allowMedia && !busy
+      null != draft -> allowMedia && !uploading
       idle          -> true
-      else          -> input.text.isNotBlank() && !busy
+      else          -> input.text.isNotBlank() && !uploading
     }
     record.allowHandsFree(idle)
     send.let {
@@ -311,7 +310,7 @@ internal class ChatComposer(
       recording     -> return
       null != draft -> sendRecording()
       canRecord()   -> record.switchMode()
-      !busy         -> sendText()
+      !uploading    -> sendText()
     }
   }
 
@@ -350,10 +349,11 @@ internal class ChatComposer(
 
   private fun sendRecording() {
     val item = draft ?: return
-    if (busy || !allowMedia || recording) {
+    if (uploading || !allowMedia || recording) {
       return
     }
     releasePlayer()
+    onSend()
     uploading = true
     updateMode()
     scope.launch {
@@ -381,9 +381,7 @@ internal class ChatComposer(
     updateMode()
     val sent = pendingUploadResult ?: return
     pendingUploadResult = null
-    if (sent) {
-      onSent()
-    } else {
+    if (!sent) {
       notice(R.string.rec_upload_failed)
     }
   }
@@ -398,7 +396,7 @@ internal class ChatComposer(
 
   private fun preview() {
     val item = draft ?: return
-    if (busy) {
+    if (uploading) {
       return
     }
     stopVoicePlayback()

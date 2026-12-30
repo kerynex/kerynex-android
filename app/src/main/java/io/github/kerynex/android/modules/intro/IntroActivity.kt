@@ -44,8 +44,8 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
     pager.setCurrentItem(initialPage.coerceIn(0, last), false)
     val stage = FrameLayout(host)
       .apply {
-        addView(introLayout(art, Space(host)), MATCH_PARENT, MATCH_PARENT)
-        addView(pager, MATCH_PARENT, MATCH_PARENT)
+        this.addView(introLayout(art, Space(host)), MATCH_PARENT, MATCH_PARENT)
+        this.addView(pager, MATCH_PARENT, MATCH_PARENT)
       }
     val steps = row()
     IntroPage.entries.forEachIndexed { index, page ->
@@ -55,13 +55,13 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
       steps.put(FrameLayout(host)
         .apply {
           this.contentDescription = getString(page.title)
-          setTag(R.id.localized_description, page.title)
-          press(radius = 20) {
+          this.setTag(R.id.localized_description, page.title)
+          this.press(radius = 20) {
             if (!startButton.loading) {
               pager.setCurrentItem(index, ValueAnimator.areAnimatorsEnabled())
             }
           }
-          addView(dot, FrameLayout.LayoutParams(8.dpi, 8.dpi, Gravity.CENTER))
+          this.addView(dot, FrameLayout.LayoutParams(8.dpi, 8.dpi, Gravity.CENTER))
         }, 36.dpi, 48.dpi)
     }
     startButton = progressButton(R.string.intro_start) {
@@ -75,10 +75,10 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
     render(selectedPage.toFloat())
     column().apply {
       this.gravity = Gravity.CENTER_HORIZONTAL
-      setPadding(0, 0, 0, 18.dpi)
-      grow(stage)
-      put(steps, width = WRAP_CONTENT)
-      put(startButton, minOf(340.dpi, resources.configuration.screenWidthDp.dpi - 48.dpi), gap = 8)
+      this.setPadding(0, 0, 0, 18.dpi)
+      this.grow(stage)
+      this.put(steps, width = WRAP_CONTENT)
+      this.put(startButton, minOf(340.dpi, resources.configuration.screenWidthDp.dpi - 48.dpi), gap = 8)
     }
   }
 

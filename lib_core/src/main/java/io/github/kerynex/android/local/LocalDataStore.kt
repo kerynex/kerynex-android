@@ -133,10 +133,10 @@ class LocalDataStore @Inject constructor(
   private fun saveReactionState(state: io.github.kerynex.android.core.ReactionState, db: NativeDatabase) {
     db.insertWithOnConflict("reaction_snapshots", null, ContentValues()
       .apply {
-        put("conversation_id", "${state.view.state.conversationId}")
-        put("message_id", state.view.state.messageId)
-        put("own_revision", state.ownRevision)
-        put("payload", state.view.toByteArray())
+        this.put("conversation_id", "${state.view.state.conversationId}")
+        this.put("message_id", state.view.state.messageId)
+        this.put("own_revision", state.ownRevision)
+        this.put("payload", state.view.toByteArray())
       }, SQLiteDatabase.CONFLICT_REPLACE)
   }
 
@@ -147,9 +147,9 @@ class LocalDataStore @Inject constructor(
         ensureConversation(conversationId, this)
         insertWithOnConflict("drafts", null, ContentValues()
           .apply {
-            put("conversation_id", conversationId)
-            put("text", text)
-            put("text_entities", io.github.kerynex.android.core.validTextEntities(text, entities)
+            this.put("conversation_id", conversationId)
+            this.put("text", text)
+            this.put("text_entities", io.github.kerynex.android.core.validTextEntities(text, entities)
               .encodeTextEntities())
           }, SQLiteDatabase.CONFLICT_REPLACE)
       }
@@ -237,6 +237,27 @@ class LocalDataStore @Inject constructor(
       }
   }
 
+  fun searchConversations(query: String): List<ConversationData> {
+    val name = query.trim()
+    if (name.isEmpty()) {
+      return emptyList()
+    }
+    return readableDatabase.rawQuery(
+      """
+        SELECT * FROM conversations
+        WHERE deleted = 0 AND 0 < instr(lower(display_name), lower(?))
+        ORDER BY last_message_time DESC, last_message_id DESC
+        LIMIT 30
+      """.trimIndent(), arrayOf(name)
+    ).use { cursor ->
+      buildList {
+        while (cursor.moveToNext()) {
+          add(cursor.toConversationData())
+        }
+      }
+    }
+  }
+
   fun getConversation(conversationId: Long): ConversationData? {
     return readableDatabase.rawQuery(
       "SELECT * FROM conversations WHERE conversation_id = ? AND deleted = 0",
@@ -288,8 +309,8 @@ class LocalDataStore @Inject constructor(
   fun updateContactAlias(userId: Int, alias: String?) {
     val values = ContentValues()
       .apply {
-        putNullable("alias", alias)
-        put("updated_at", nextChangeVersion())
+        this.putNullable("alias", alias)
+        this.put("updated_at", nextChangeVersion())
       }
     writableDatabase.update("contacts", values, "user_id = ?", arrayOf(userId.toString()))
   }
@@ -437,9 +458,9 @@ class LocalDataStore @Inject constructor(
   fun updateAgentStatus(agentUserId: Int, status: Int) {
     val values = ContentValues()
       .apply {
-        put("user_id", agentUserId)
-        put("status", status)
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", agentUserId)
+        this.put("status", status)
+        this.put("updated_at", nextChangeVersion())
       }
     val updated = writableDatabase.update("agents_cache", values, "user_id = ?", arrayOf(agentUserId.toString()))
     if (updated == 0) {
@@ -448,21 +469,21 @@ class LocalDataStore @Inject constructor(
         null,
         ContentValues()
           .apply {
-            put("user_id", agentUserId)
-            put("username", "")
-            put("nickname", "")
-            put("avatar_url", "")
-            put("signature", "")
-            put("is_system_agent", 0)
-            put("mini_app_enabled", 0)
-            put("mini_app_url", "")
-            put("mini_app_permissions", 0)
-            put("commands", "[]")
-            put("created_at", 0L)
-            put("status", status)
-            put("is_featured", 0)
-            put("is_mine", 0)
-            put("updated_at", nextChangeVersion())
+            this.put("user_id", agentUserId)
+            this.put("username", "")
+            this.put("nickname", "")
+            this.put("avatar_url", "")
+            this.put("signature", "")
+            this.put("is_system_agent", 0)
+            this.put("mini_app_enabled", 0)
+            this.put("mini_app_url", "")
+            this.put("mini_app_permissions", 0)
+            this.put("commands", "[]")
+            this.put("created_at", 0L)
+            this.put("status", status)
+            this.put("is_featured", 0)
+            this.put("is_mine", 0)
+            this.put("updated_at", nextChangeVersion())
           },
         SQLiteDatabase.CONFLICT_REPLACE
       )
@@ -588,7 +609,7 @@ class LocalDataStore @Inject constructor(
           "blocked_users",
           null,
           ContentValues()
-            .apply { put("user_id", userId) },
+            .apply { this.put("user_id", userId) },
           SQLiteDatabase.CONFLICT_REPLACE
         )
       }
@@ -604,7 +625,7 @@ class LocalDataStore @Inject constructor(
           "blocked_users",
           null,
           ContentValues()
-            .apply { put("user_id", userId) },
+            .apply { this.put("user_id", userId) },
           SQLiteDatabase.CONFLICT_REPLACE
         )
       }
@@ -755,9 +776,9 @@ class LocalDataStore @Inject constructor(
   fun updateMediaPublicURL(fileId: String, publicURL: String) {
     val values = ContentValues()
       .apply {
-        put("file_id", fileId)
-        put("public_url", publicURL)
-        put("updated_at", nextChangeVersion())
+        this.put("file_id", fileId)
+        this.put("public_url", publicURL)
+        this.put("updated_at", nextChangeVersion())
       }
     val updated = writableDatabase.update("media_files", values, "file_id = ?", arrayOf(fileId))
     if (updated == 0) {
@@ -855,7 +876,10 @@ class LocalDataStore @Inject constructor(
   fun enqueueNotificationReply(message: LocalMessageData) {
     writableDatabase.transaction {
       val receipt = ContentValues()
-        .apply { put("client_message_id", message.clientMessageId); put("created_at", message.createdAt) }
+        .apply {
+          this.put("client_message_id", message.clientMessageId)
+          this.put("created_at", message.createdAt)
+        }
       if (insertWithOnConflict("notification_actions", null, receipt, SQLiteDatabase.CONFLICT_IGNORE) != -1L) {
         insertWithOnConflict("local_messages", null, message.toContentValues(), SQLiteDatabase.CONFLICT_IGNORE)
         ensureConversation(message.conversationId, this)
@@ -911,9 +935,9 @@ class LocalDataStore @Inject constructor(
     writableDatabase.transaction {
       val values = clearedMessageContentValues("text")
         .apply {
-          put("text", text)
-          put("text_entities", entities.encodeTextEntities())
-          put("edited", 1)
+          this.put("text", text)
+          this.put("text_entities", entities.encodeTextEntities())
+          this.put("edited", 1)
         }
       update(
         "messages",
@@ -929,7 +953,7 @@ class LocalDataStore @Inject constructor(
     writableDatabase.transaction {
       val values = clearedMessageContentValues("recalled")
         .apply {
-          put("recalled", 1)
+          this.put("recalled", 1)
         }
       update(
         "messages",
@@ -964,10 +988,10 @@ class LocalDataStore @Inject constructor(
         val title = contact?.let { it.alias?.takeIf(String::isNotBlank) ?: it.nickname.ifBlank { it.username } }
         val values = ContentValues()
           .apply {
-            put("conversation_type", ConversationType.CONVERSATION_TYPE_PRIVATE.number)
-            put("peer_id", profilePeer)
-            putNullable("display_name", title)
-            putNullable("avatar_url", contact?.avatarURL)
+            this.put("conversation_type", ConversationType.CONVERSATION_TYPE_PRIVATE.number)
+            this.put("peer_id", profilePeer)
+            this.putNullable("display_name", title)
+            this.putNullable("avatar_url", contact?.avatarURL)
           }
         update("conversations", values, "conversation_id = ? AND peer_id = 0", arrayOf(conversationId.toString()))
       }
@@ -1120,18 +1144,18 @@ class LocalDataStore @Inject constructor(
     val preserveMessage = old != null && (changedDuringFetch || old.lastMessageId > conversation.lastMessageId)
     val values = ContentValues()
       .apply {
-        put("conversation_id", conversation.conversationId)
-        put("conversation_type", conversation.conversationType.number)
-        put("peer_id", conversation.peerId)
-        putNullable("display_name", conversation.displayName)
-        putNullable("avatar_url", conversation.avatarURL)
-        put("last_message_id", if (preserveMessage) old!!.lastMessageId else conversation.lastMessageId)
-        put("last_message_time", if (preserveMessage) old!!.lastMessageTime else conversation.lastMessageTime)
-        putNullable("last_message_content", if (preserveMessage) old!!.lastMessageContent else conversation.lastMessageContent)
-        put("is_muted", (if (changedDuringFetch) old!!.isMuted else conversation.isMuted).toInt())
-        put("last_read_message_id", maxOf(old?.lastReadMessageId ?: 0L, conversation.lastReadMessageId))
-        put("deleted", if (changedDuringFetch) existing!!.third else 0)
-        put("updated_at", nextChangeVersion())
+        this.put("conversation_id", conversation.conversationId)
+        this.put("conversation_type", conversation.conversationType.number)
+        this.put("peer_id", conversation.peerId)
+        this.putNullable("display_name", conversation.displayName)
+        this.putNullable("avatar_url", conversation.avatarURL)
+        this.put("last_message_id", if (preserveMessage) old!!.lastMessageId else conversation.lastMessageId)
+        this.put("last_message_time", if (preserveMessage) old!!.lastMessageTime else conversation.lastMessageTime)
+        this.putNullable("last_message_content", if (preserveMessage) old!!.lastMessageContent else conversation.lastMessageContent)
+        this.put("is_muted", (if (changedDuringFetch) old!!.isMuted else conversation.isMuted).toInt())
+        this.put("last_read_message_id", maxOf(old?.lastReadMessageId ?: 0L, conversation.lastReadMessageId))
+        this.put("deleted", if (changedDuringFetch) existing!!.third else 0)
+        this.put("updated_at", nextChangeVersion())
       }
     db.insertWithOnConflict("conversations", null, values, SQLiteDatabase.CONFLICT_REPLACE)
   }
@@ -1190,11 +1214,11 @@ class LocalDataStore @Inject constructor(
     } else if (resolvedMessage.messageId >= existing) {
       val values = ContentValues()
         .apply {
-          put("last_message_id", resolvedMessage.messageId)
-          put("last_message_time", resolvedMessage.createdAt)
-          put("last_message_content", resolvedMessage.previewText())
-          put("deleted", 0)
-          put("updated_at", nextChangeVersion())
+          this.put("last_message_id", resolvedMessage.messageId)
+          this.put("last_message_time", resolvedMessage.createdAt)
+          this.put("last_message_content", resolvedMessage.previewText())
+          this.put("deleted", 0)
+          this.put("updated_at", nextChangeVersion())
         }
       db.update("conversations", values, "conversation_id = ?", arrayOf(conversationId))
     }
@@ -1203,18 +1227,18 @@ class LocalDataStore @Inject constructor(
   private fun insertStubConversation(message: MessageData, db: NativeDatabase) {
     val values = ContentValues()
       .apply {
-        put("conversation_id", message.conversationId)
-        put("conversation_type", 0)
-        put("peer_id", 0)
-        putNull("display_name")
-        putNull("avatar_url")
-        put("last_message_id", message.messageId)
-        put("last_message_time", message.createdAt)
-        put("last_message_content", message.previewText())
-        put("is_muted", 0)
-        put("last_read_message_id", 0L)
-        put("deleted", 0)
-        put("updated_at", nextChangeVersion())
+        this.put("conversation_id", message.conversationId)
+        this.put("conversation_type", 0)
+        this.put("peer_id", 0)
+        this.putNull("display_name")
+        this.putNull("avatar_url")
+        this.put("last_message_id", message.messageId)
+        this.put("last_message_time", message.createdAt)
+        this.put("last_message_content", message.previewText())
+        this.put("is_muted", 0)
+        this.put("last_read_message_id", 0L)
+        this.put("deleted", 0)
+        this.put("updated_at", nextChangeVersion())
       }
     db.insertWithOnConflict("conversations", null, values, SQLiteDatabase.CONFLICT_IGNORE)
   }
@@ -1229,18 +1253,18 @@ class LocalDataStore @Inject constructor(
 
     val values = ContentValues()
       .apply {
-        put("conversation_id", conversationId)
-        put("conversation_type", 0)
-        put("peer_id", 0)
-        putNull("display_name")
-        putNull("avatar_url")
-        put("last_message_id", 0L)
-        put("last_message_time", 0L)
-        putNull("last_message_content")
-        put("is_muted", 0)
-        put("last_read_message_id", 0L)
-        put("deleted", 0)
-        put("updated_at", nextChangeVersion())
+        this.put("conversation_id", conversationId)
+        this.put("conversation_type", 0)
+        this.put("peer_id", 0)
+        this.putNull("display_name")
+        this.putNull("avatar_url")
+        this.put("last_message_id", 0L)
+        this.put("last_message_time", 0L)
+        this.putNull("last_message_content")
+        this.put("is_muted", 0)
+        this.put("last_read_message_id", 0L)
+        this.put("deleted", 0)
+        this.put("updated_at", nextChangeVersion())
       }
     db.insert("conversations", null, values)
   }
@@ -1253,9 +1277,9 @@ class LocalDataStore @Inject constructor(
   ) {
     val values = ContentValues()
       .apply {
-        isMuted?.let { put("is_muted", it.toInt()) }
-        deleted?.let { put("deleted", it.toInt()) }
-        put("updated_at", nextChangeVersion())
+        isMuted?.let { this.put("is_muted", it.toInt()) }
+        deleted?.let { this.put("deleted", it.toInt()) }
+        this.put("updated_at", nextChangeVersion())
       }
     db.update("conversations", values, "conversation_id = ?", arrayOf(conversationId.toString()))
   }
@@ -1276,10 +1300,10 @@ class LocalDataStore @Inject constructor(
 
     val values = ContentValues()
       .apply {
-        put("last_message_id", latest?.messageId ?: 0L)
-        put("last_message_time", latest?.createdAt ?: 0L)
-        putNullable("last_message_content", latest?.previewText())
-        put("updated_at", nextChangeVersion())
+        this.put("last_message_id", latest?.messageId ?: 0L)
+        this.put("last_message_time", latest?.createdAt ?: 0L)
+        this.putNullable("last_message_content", latest?.previewText())
+        this.put("updated_at", nextChangeVersion())
       }
     db.update("conversations", values, "conversation_id = ?", arrayOf(conversationId))
   }
@@ -1287,221 +1311,221 @@ class LocalDataStore @Inject constructor(
   private fun MessageData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("conversation_id", conversationId)
-        put("message_id", messageId)
-        put("client_message_id", clientMessageId)
-        putNullable("metadata", metadata.takeIf { it.isNotEmpty() }
+        this.put("conversation_id", conversationId)
+        this.put("message_id", messageId)
+        this.put("client_message_id", clientMessageId)
+        this.putNullable("metadata", metadata.takeIf { it.isNotEmpty() }
           ?.let { JSONObject(it)
             .toString() })
-        putNullable("updated_at", updatedAt)
-        put("sender_id", senderId)
-        put("content_kind", content.kind)
-        putNullable("text", content.textValue)
-        putNullable("file_id", content.fileIdValue)
-        putNullable("thumbnail_file_id", content.thumbnailFileIdValue)
-        putNullable("transcript", content.transcriptValue)
-        putNullable("file_name", content.fileNameValue)
-        putNullable("file_size", content.fileSizeValue)
-        putNullable("mime_type", content.mimeTypeValue)
-        putNullable("width", content.widthValue)
-        putNullable("height", content.heightValue)
-        putNullable("duration", content.durationValue)
-        putNullable("card_json", content.cardJsonValue)
-        putNullable("fallback_text", content.fallbackValue)
-        putNullable("text_entities", (content as? MessageContent.Text)?.entities?.encodeTextEntities())
-        putNullable("stream_phase", content.streamPhaseValue)
-        putNullable("stream_seq", content.streamSequenceValue)
-        putNullable("stream_content_type", content.streamContentTypeValue)
-        putNullable("stream_error_message", content.streamErrorMessageValue)
-        putNullable("reply_to_message_id", replyToMessageId)
-        putNullable("reply_sender_id", replyContext?.senderId)
-        putNullable("reply_sender_nickname", replyContext?.senderNickname)
-        putNullable("reply_content_preview", replyContext?.contentPreview)
-        put("created_at", createdAt)
-        put("edited", edited.toInt())
-        put("recalled", recalled.toInt())
+        this.putNullable("updated_at", updatedAt)
+        this.put("sender_id", senderId)
+        this.put("content_kind", content.kind)
+        this.putNullable("text", content.textValue)
+        this.putNullable("file_id", content.fileIdValue)
+        this.putNullable("thumbnail_file_id", content.thumbnailFileIdValue)
+        this.putNullable("transcript", content.transcriptValue)
+        this.putNullable("file_name", content.fileNameValue)
+        this.putNullable("file_size", content.fileSizeValue)
+        this.putNullable("mime_type", content.mimeTypeValue)
+        this.putNullable("width", content.widthValue)
+        this.putNullable("height", content.heightValue)
+        this.putNullable("duration", content.durationValue)
+        this.putNullable("card_json", content.cardJsonValue)
+        this.putNullable("fallback_text", content.fallbackValue)
+        this.putNullable("text_entities", (content as? MessageContent.Text)?.entities?.encodeTextEntities())
+        this.putNullable("stream_phase", content.streamPhaseValue)
+        this.putNullable("stream_seq", content.streamSequenceValue)
+        this.putNullable("stream_content_type", content.streamContentTypeValue)
+        this.putNullable("stream_error_message", content.streamErrorMessageValue)
+        this.putNullable("reply_to_message_id", replyToMessageId)
+        this.putNullable("reply_sender_id", replyContext?.senderId)
+        this.putNullable("reply_sender_nickname", replyContext?.senderNickname)
+        this.putNullable("reply_content_preview", replyContext?.contentPreview)
+        this.put("created_at", createdAt)
+        this.put("edited", edited.toInt())
+        this.put("recalled", recalled.toInt())
       }
   }
 
   private fun LocalMessageData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("client_message_id", clientMessageId)
-        put("conversation_id", conversationId)
-        putNullable("server_message_id", serverMessageId)
-        put("sender_id", senderId)
-        put("content_kind", content.kind)
-        putNullable("text", content.textValue)
-        putNullable("file_id", content.fileIdValue)
-        putNullable("thumbnail_file_id", content.thumbnailFileIdValue)
-        putNullable("transcript", content.transcriptValue)
-        putNullable("file_name", content.fileNameValue)
-        putNullable("file_size", content.fileSizeValue)
-        putNullable("mime_type", content.mimeTypeValue)
-        putNullable("width", content.widthValue)
-        putNullable("height", content.heightValue)
-        putNullable("duration", content.durationValue)
-        putNullable("card_json", content.cardJsonValue)
-        putNullable("fallback_text", content.fallbackValue)
-        putNullable("text_entities", (content as? MessageContent.Text)?.entities?.encodeTextEntities())
-        putNullable("reply_to_message_id", replyToMessageId)
-        put("created_at", createdAt)
-        put("send_state", sendState.code)
+        this.put("client_message_id", clientMessageId)
+        this.put("conversation_id", conversationId)
+        this.putNullable("server_message_id", serverMessageId)
+        this.put("sender_id", senderId)
+        this.put("content_kind", content.kind)
+        this.putNullable("text", content.textValue)
+        this.putNullable("file_id", content.fileIdValue)
+        this.putNullable("thumbnail_file_id", content.thumbnailFileIdValue)
+        this.putNullable("transcript", content.transcriptValue)
+        this.putNullable("file_name", content.fileNameValue)
+        this.putNullable("file_size", content.fileSizeValue)
+        this.putNullable("mime_type", content.mimeTypeValue)
+        this.putNullable("width", content.widthValue)
+        this.putNullable("height", content.heightValue)
+        this.putNullable("duration", content.durationValue)
+        this.putNullable("card_json", content.cardJsonValue)
+        this.putNullable("fallback_text", content.fallbackValue)
+        this.putNullable("text_entities", (content as? MessageContent.Text)?.entities?.encodeTextEntities())
+        this.putNullable("reply_to_message_id", replyToMessageId)
+        this.put("created_at", createdAt)
+        this.put("send_state", sendState.code)
       }
   }
 
   private fun clearedMessageContentValues(contentKind: String): ContentValues {
     return ContentValues()
       .apply {
-        put("content_kind", contentKind)
-        putNull("text")
-        putNull("file_id")
-        putNull("thumbnail_file_id")
-        putNull("transcript")
-        putNull("file_name")
-        putNull("file_size")
-        putNull("mime_type")
-        putNull("width")
-        putNull("height")
-        putNull("duration")
-        putNull("card_json")
-        putNull("fallback_text")
-        putNull("text_entities")
-        putNull("stream_phase")
-        putNull("stream_seq")
-        putNull("stream_content_type")
-        putNull("stream_error_message")
+        this.put("content_kind", contentKind)
+        this.putNull("text")
+        this.putNull("file_id")
+        this.putNull("thumbnail_file_id")
+        this.putNull("transcript")
+        this.putNull("file_name")
+        this.putNull("file_size")
+        this.putNull("mime_type")
+        this.putNull("width")
+        this.putNull("height")
+        this.putNull("duration")
+        this.putNull("card_json")
+        this.putNull("fallback_text")
+        this.putNull("text_entities")
+        this.putNull("stream_phase")
+        this.putNull("stream_seq")
+        this.putNull("stream_content_type")
+        this.putNull("stream_error_message")
       }
   }
 
   private fun ContactData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("user_id", userId)
-        put("username", username)
-        put("nickname", nickname)
-        put("avatar_url", avatarURL)
-        putNullable("alias", alias)
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", userId)
+        this.put("username", username)
+        this.put("nickname", nickname)
+        this.put("avatar_url", avatarURL)
+        this.putNullable("alias", alias)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun ProfileData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("user_id", userId)
-        put("username", username)
-        put("nickname", nickname)
-        put("avatar_url", avatarURL)
-        put("signature", signature)
-        putNullable("phone", phone)
-        putNullable("email", email)
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", userId)
+        this.put("username", username)
+        this.put("nickname", nickname)
+        this.put("avatar_url", avatarURL)
+        this.put("signature", signature)
+        this.putNullable("phone", phone)
+        this.putNullable("email", email)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun ProfileData.toUserCacheContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("user_id", userId)
-        put("username", username)
-        put("nickname", nickname)
-        put("avatar_url", avatarURL)
-        put("signature", signature)
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", userId)
+        this.put("username", username)
+        this.put("nickname", nickname)
+        this.put("avatar_url", avatarURL)
+        this.put("signature", signature)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun ContactData.toUserCacheContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("user_id", userId)
-        put("username", username)
-        put("nickname", nickname)
-        put("avatar_url", avatarURL)
-        put("signature", signature)
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", userId)
+        this.put("username", username)
+        this.put("nickname", nickname)
+        this.put("avatar_url", avatarURL)
+        this.put("signature", signature)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun AgentInfoData.toContentValues(featured: Boolean, mine: Boolean): ContentValues {
     return ContentValues()
       .apply {
-        put("user_id", userId)
-        put("username", username)
-        put("nickname", nickname)
-        put("avatar_url", avatarURL)
-        put("signature", signature)
-        put("is_system_agent", isSystemAgent.toInt())
-        put("mini_app_enabled", miniAppEnabled.toInt())
-        put("mini_app_url", miniAppURL)
-        put("mini_app_permissions", miniAppPermissions)
-        put("commands", commands.toJsonString())
-        put("created_at", createdAt)
-        put("status", status)
-        put("is_featured", featured.toInt())
-        put("is_mine", mine.toInt())
-        put("updated_at", nextChangeVersion())
+        this.put("user_id", userId)
+        this.put("username", username)
+        this.put("nickname", nickname)
+        this.put("avatar_url", avatarURL)
+        this.put("signature", signature)
+        this.put("is_system_agent", isSystemAgent.toInt())
+        this.put("mini_app_enabled", miniAppEnabled.toInt())
+        this.put("mini_app_url", miniAppURL)
+        this.put("mini_app_permissions", miniAppPermissions)
+        this.put("commands", commands.toJsonString())
+        this.put("created_at", createdAt)
+        this.put("status", status)
+        this.put("is_featured", featured.toInt())
+        this.put("is_mine", mine.toInt())
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun PendingRequestData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("request_id", requestId)
-        put("from_user_id", fromUserId)
-        put("to_user_id", toUserId)
-        putNullable("message", message)
-        put("status", status)
-        put("created_at", createdAt)
+        this.put("request_id", requestId)
+        this.put("from_user_id", fromUserId)
+        this.put("to_user_id", toUserId)
+        this.putNullable("message", message)
+        this.put("status", status)
+        this.put("created_at", createdAt)
       }
   }
 
   private fun GroupData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("group_id", groupId)
-        put("name", name)
-        put("avatar_url", avatarURL)
-        put("description", description)
-        put("owner_id", ownerId)
-        put("status", status)
-        put("updated_at", nextChangeVersion())
+        this.put("group_id", groupId)
+        this.put("name", name)
+        this.put("avatar_url", avatarURL)
+        this.put("description", description)
+        this.put("owner_id", ownerId)
+        this.put("status", status)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun GroupMemberData.toContentValues(groupId: Int): ContentValues {
     return ContentValues()
       .apply {
-        put("group_id", groupId)
-        put("user_id", userId)
-        put("role", role.number)
-        put("joined_at", joinedAt)
-        put("display_name", displayName)
+        this.put("group_id", groupId)
+        this.put("user_id", userId)
+        this.put("role", role.number)
+        this.put("joined_at", joinedAt)
+        this.put("display_name", displayName)
       }
   }
 
   private fun MediaFileData.toContentValues(): ContentValues {
     return ContentValues()
       .apply {
-        put("file_id", fileId)
-        put("file_name", fileName)
-        put("content_type", contentType)
-        put("size", size)
-        put("width", width)
-        put("height", height)
-        put("duration_ms", durationMs)
-        put("thumbnail_file_id", thumbnailFileId)
-        put("public_url", publicURL)
-        put("updated_at", nextChangeVersion())
+        this.put("file_id", fileId)
+        this.put("file_name", fileName)
+        this.put("content_type", contentType)
+        this.put("size", size)
+        this.put("width", width)
+        this.put("height", height)
+        this.put("duration_ms", durationMs)
+        this.put("thumbnail_file_id", thumbnailFileId)
+        this.put("public_url", publicURL)
+        this.put("updated_at", nextChangeVersion())
       }
   }
 
   private fun updateGroupField(groupId: Int, field: String, value: String) {
     val values = ContentValues()
       .apply {
-        put(field, value)
-        put("updated_at", nextChangeVersion())
+        this.put(field, value)
+        this.put("updated_at", nextChangeVersion())
       }
     writableDatabase.update("groups", values, "group_id = ?", arrayOf(groupId.toString()))
   }
@@ -1869,12 +1893,12 @@ class LocalDataStore @Inject constructor(
 
   private fun MessageContent.GroupEvent.toStorageJson(): String = JSONObject()
     .apply {
-      put("group_id", groupId)
-      put("type", type.name)
-      put("member_ids", JSONArray(memberIds))
-      inviterId?.let { put("inviter_id", it) }
-      operatorId?.let { put("operator_id", it) }
-      changedField?.let { put("changed_field", it) }
+      this.put("group_id", groupId)
+      this.put("type", type.name)
+      this.put("member_ids", JSONArray(memberIds))
+      inviterId?.let { this.put("inviter_id", it) }
+      operatorId?.let { this.put("operator_id", it) }
+      changedField?.let { this.put("changed_field", it) }
     }
     .toString()
 

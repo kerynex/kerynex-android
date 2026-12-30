@@ -33,7 +33,7 @@ class ContactApi @Inject constructor(
       val request = ListContactsRequest.newBuilder()
         .setLimit(limit)
         .apply {
-          afterId?.let { setAfterId(it) }
+          afterId?.let { this.setAfterId(it) }
         }
         .build()
       val response = apiClientFactory.createClients()
@@ -80,7 +80,7 @@ class ContactApi @Inject constructor(
         request = UpdateContactAliasRequest.newBuilder()
           .setContactUserId(contactUserId)
           .apply {
-            if (alias.isNullOrBlank()) clearAlias() else setAlias(alias)
+            if (alias.isNullOrBlank()) this.clearAlias() else this.setAlias(alias)
           }
           .build(),
         headers = headers.current()
@@ -147,7 +147,7 @@ class ContactApi @Inject constructor(
         request = ListPendingRequestsRequest.newBuilder()
           .setLimit(limit)
           .apply {
-            beforeTime?.let { setBeforeTime(it) }
+            beforeTime?.let { this.setBeforeTime(it) }
           }
           .build(),
         headers = headers.current()

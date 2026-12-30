@@ -11,7 +11,7 @@ internal class IconProgress(private val applyValue: (Float) -> Unit) {
     .apply {
       this.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
       this.addUpdateListener {
-        value = it.animatedValue as Float
+        this@IconProgress.value = it.animatedValue as Float
         applyValue(value)
       }
     }

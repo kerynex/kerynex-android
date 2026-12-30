@@ -50,11 +50,11 @@ internal class FloatingField(context: Context, attrs: AttributeSet?, style: Int)
       .apply {
         this.duration = 165L
         this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
-        addUpdateListener {
-          progress = it.animatedValue as Float
-          invalidate()
+        this.addUpdateListener {
+          this@FloatingField.progress = it.animatedValue as Float
+          this@FloatingField.invalidate()
         }
-        start()
+        this.start()
       }
   }
 

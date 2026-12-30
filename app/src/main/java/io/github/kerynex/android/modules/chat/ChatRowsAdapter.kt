@@ -1,0 +1,50 @@
+package io.github.kerynex.android.modules.chat
+
+import androidx.recyclerview.widget.DiffUtil
+import io.github.kerynex.android.widgets.ListRow
+import io.github.kerynex.android.widgets.RowSlots
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class ChatRowsAdapter(private val scope: CoroutineScope) : RowSlots() {
+  override var currentList = emptyList<ListRow>()
+    private set
+  private var diff: Job? = null
+
+  fun submitList(rows: List<ListRow>, outgoing: Boolean, committed: () -> Unit) {
+    diff?.cancel()
+    val old = currentList
+    val added = rows.size - old.size
+    // New messages (and sometimes a date) go at the front of the reversed timeline.
+    // Commit them in the tap event, without waiting behind history loads or an earlier send.
+    if (old.isEmpty() || outgoing && 0 < added && old.indices.all { old[it].id == rows[it + added].id }) {
+      currentList = rows
+      if (0 < added) {
+        notifyItemRangeInserted(0, added)
+      }
+      for (index in old.indices) {
+        if (old[index].content != rows[index + added].content) {
+          notifyItemChanged(index + added)
+        }
+      }
+      committed()
+      return
+    }
+    diff = scope.launch {
+      val changes = withContext(Dispatchers.Default) {
+        DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+          override fun getOldListSize() = old.size
+          override fun getNewListSize() = rows.size
+          override fun areItemsTheSame(before: Int, after: Int) = old[before].id == rows[after].id
+          override fun areContentsTheSame(before: Int, after: Int) = old[before].content == rows[after].content
+        })
+      }
+      currentList = rows
+      changes.dispatchUpdatesTo(this@ChatRowsAdapter)
+      committed()
+    }
+  }
+}

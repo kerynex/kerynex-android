@@ -81,27 +81,27 @@ internal class ChatActivity(
 
   override fun onCreateView(): View = with(host) {
     val root = column()
-      .apply { setBackgroundColor(colors.surfaceVariant) }
+      .apply { this.setBackgroundColor(colors.surfaceVariant) }
     val searchIcon = iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) }
     val heading = navigationRow()
       .apply {
-        setBackgroundColor(colors.surface)
-        putBack(action = ::back)
+        this.setBackgroundColor(colors.surface)
+        this.putBack(action = ::back)
         if (!group) {
-          face = put(FrameLayout(host), 40.dpi, 40.dpi)
+          this@ChatActivity.face = this.put(FrameLayout(host), 40.dpi, 40.dpi)
             .apply {
               this.contentDescription = getString(R.string.user_profile_title)
-              setTag(R.id.localized_description, R.string.user_profile_title)
-              press(radius = 20) { showProfile() }
+              this.setTag(R.id.localized_description, R.string.user_profile_title)
+              this.press(radius = 20) { showProfile() }
             }
         }
-        chatTitle = grow(label(caption(R.string.chat_title), 20, bold = true)
+        this@ChatActivity.chatTitle = this.grow(label(caption(R.string.chat_title), 20, bold = true)
           .single()
           .apply {
             this.minHeight = 48.dpi
             this.gravity = Gravity.CENTER_VERTICAL
-            pad(if (group) 0 else 10, 0)
-            setOnClickListener {
+            this.pad(if (group) 0 else 10, 0)
+            this.setOnClickListener {
               if (group) {
                 conversationID.toIntOrNull()
                   ?.let { open(Routes.groupDetailRoute(it)) }
@@ -110,16 +110,16 @@ internal class ChatActivity(
               }
             }
           })
-        put(searchIcon)
-        tools = put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
+        this.put(searchIcon)
+        this@ChatActivity.tools = this.put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
       }
     searchBar = ChatSearchBar(heading, searchIcon, presenter) { search(false) }
     root.put(searchBar.root)
     status = root.put(label("", 14, colors.primary)
       .center()
       .apply {
-        pad(10, 6)
-        setOnClickListener { presenter.retryLoad() }
+        this.pad(10, 6)
+        this.setOnClickListener { presenter.retryLoad() }
       })
     val body = root.grow(FrameLayout(host))
     val list = items()
@@ -141,7 +141,7 @@ internal class ChatActivity(
       .apply { this.isVisible = false }
     body.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, 48.dpi, Gravity.CENTER))
     val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini)
-    history = ChatHistory(list, presenter, latest, loading, bubbles)
+    history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime)
     list.post {
       if (list.isAttachedToWindow && !deferUntilTransitionEnds(history::showLoading)) {
         history.showLoading()
@@ -149,7 +149,7 @@ internal class ChatActivity(
     }
     results = items()
       .apply {
-        setBackgroundColor(colors.surface)
+        this.setBackgroundColor(colors.surface)
         this.isVisible = false
       }
     body.addView(results, MATCH_PARENT, MATCH_PARENT)
@@ -158,30 +158,30 @@ internal class ChatActivity(
       .single()
       .apply {
         this.isVisible = false
-        pad(16, 10)
-        setOnClickListener { resetMode() }
+        this.pad(16, 10)
+        this.setOnClickListener { resetMode() }
       })
     val emoji: ImageButton
     if (group) {
       emoji = iconButton(Glyph.EMOJI, R.string.chat_emoji) {}
       messageBar = root.put(row()
         .apply {
-          pad(4, 6)
-          attachments = put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
-          put(emoji)
-          input = grow(field(R.string.chat_placeholder)
+          this.pad(4, 6)
+          this@ChatActivity.attachments = this.put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
+          this.put(emoji)
+          this@ChatActivity.input = this.grow(field(R.string.chat_placeholder)
             .apply {
               this.isSingleLine = false
               this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
               this.maxLines = 5
               this.minHeight = 56.dpi
-              setPadding(12.dpi, 18.dpi, 12.dpi, 8.dpi)
+              this.setPadding(12.dpi, 18.dpi, 12.dpi, 8.dpi)
             })
-          record = put(iconButton(Glyph.MIC, R.string.voice_record) { voice() })
-          send = put(iconButton(Glyph.SEND, R.string.chat_send) { submit() })
+          this@ChatActivity.record = this.put(iconButton(Glyph.MIC, R.string.voice_record) { voice() })
+          this@ChatActivity.send = this.put(iconButton(Glyph.SEND, R.string.chat_send) { submit() })
             .apply {
               this.background = box(colors.primary, 28)
-              setImageDrawable(symbol(Glyph.SEND, colors.onPrimary))
+              this.setImageDrawable(symbol(Glyph.SEND, colors.onPrimary))
             }
         })
     } else {
@@ -200,7 +200,7 @@ internal class ChatActivity(
       emoji = privateBar.emoji
       messageBar = root.put(privateBar.root)
     }
-    keyboard = ChatKeyboard(root, input, root.put(FrameLayout(host), height = 0), emoji) { emojiText ->
+    keyboard = ChatKeyboard(input, root.put(FrameLayout(host), height = 0), emoji) { emojiText ->
       val updated = insertTextAtSelection(value(), emojiText)
       replace(updated, adjustTextEntities(before, updated.text, entities))
     }
@@ -240,8 +240,8 @@ internal class ChatActivity(
     val overlay = composer?.layers ?: return@with root
     FrameLayout(host)
       .apply {
-        addView(root, MATCH_PARENT, MATCH_PARENT)
-        addView(overlay, MATCH_PARENT, MATCH_PARENT)
+        this.addView(root, MATCH_PARENT, MATCH_PARENT)
+        this.addView(overlay, MATCH_PARENT, MATCH_PARENT)
       }
   }
 
@@ -289,7 +289,6 @@ internal class ChatActivity(
     tools.isVisible = null != state.agentInfo || state.agentToolsLoadFailed
     status.text = when {
       state.isLocatingMessage && history.shown -> getString(R.string.loading)
-      null != state.mediaUploadName            -> getString(R.string.media_uploading, state.mediaUploadName)
       null != state.error                      -> if (state.messages.isEmpty()) getString(R.string.chat_load_failed_desc) else getString(R.string.chat_load_failed)
       else                                     -> ""
     }
@@ -578,7 +577,10 @@ internal class ChatActivity(
             .setNegativeButton(R.string.voice_cancel, null)
             .setPositiveButton(R.string.voice_send) { _, _ ->
               runCatching { recorder.stop() }
-                .onSuccess(presenter::sendVoiceRecording)
+                .onSuccess {
+                  history.sent()
+                  presenter.sendVoiceRecording(it)
+                }
                 .onFailure { notice(host.getString(R.string.request_error)) }
             }
         )
@@ -597,13 +599,21 @@ internal class ChatActivity(
           .setType("*/*")
           .addCategory(Intent.CATEGORY_OPENABLE)
           .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
-        launch(this@ChatActivity, intent) { it?.data?.let(presenter::sendVisualMedia) }
+        launch(this@ChatActivity, intent) { response ->
+          response?.data?.let {
+            history.sent()
+            presenter.sendVisualMedia(it)
+          }
+        }
       },
       getString(R.string.media_file) to {
         launch(this@ChatActivity, Intent(Intent.ACTION_OPEN_DOCUMENT)
           .setType("*/*")
           .addCategory(Intent.CATEGORY_OPENABLE)) {
-          it?.data?.let(presenter::sendFile)
+          it?.data?.let { uri ->
+            history.sent()
+            presenter.sendFile(uri)
+          }
         }
       },
       getString(R.string.media_camera) to {
@@ -617,6 +627,7 @@ internal class ChatActivity(
               .putExtra(MediaStore.EXTRA_OUTPUT, uri)
               .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)) {
               if (null != it) {
+                history.sent()
                 presenter.sendVisualMedia(uri)
               } else {
                 file.delete()
@@ -651,10 +662,7 @@ internal class ChatActivity(
   // Before Android 11, IME insets rely on adjustResize. Only the local tray consumes their height.
   override val resizeForKeyboard get() = Build.VERSION_CODES.R > Build.VERSION.SDK_INT
 
-  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
-    this.keyboard.insets(keyboardHeight(keyboard, bars))
-    return bars
-  }
+  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int) = bars
 
   override fun interceptBack(): Boolean {
     if (composer?.consumeBack() ?: false) {
@@ -670,6 +678,7 @@ internal class ChatActivity(
   override fun onStart() {
     presenter.visible()
     composer?.start()
+    keyboard.start()
     super.onStart()
   }
 
@@ -684,6 +693,7 @@ internal class ChatActivity(
     voiceDialog?.dismiss()
     voiceDialog = null
     composer?.stop()
+    keyboard.stop()
     searchBar.stop()
     if (group && recorder.isRecording) {
       recorder.cancel()
@@ -696,7 +706,6 @@ internal class ChatActivity(
     voicePlayback.stop()
     composer?.destroy()
     history.destroy()
-    keyboard.destroy()
     super.onDestroy()
   }
 }

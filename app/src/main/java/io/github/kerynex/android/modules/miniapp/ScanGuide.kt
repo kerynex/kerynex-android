@@ -32,7 +32,7 @@ internal class ScanGuide(context: Context, attrs: AttributeSet?, style: Int) : V
       this.duration = 1800L
       this.repeatCount = ValueAnimator.INFINITE
       this.interpolator = LinearInterpolator()
-      addUpdateListener { invalidate() }
+      this.addUpdateListener { this@ScanGuide.invalidate() }
     }
 
   fun preview(active: Boolean) {

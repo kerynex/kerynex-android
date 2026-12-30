@@ -42,13 +42,13 @@ internal class RecordingCamera(private val context: Context) {
       val margin = 8.dpi
       val circleParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
       circleParams.setMargins(margin, margin, margin, margin)
-      addView(circle, circleParams)
+      this.addView(circle, circleParams)
       val note = TextView(context)
         .apply {
           this.textSize = 12f
           this.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
           val caption = context.caption(R.string.rec_full_frame)
-          setTag(R.id.localized_text, caption)
+          this.setTag(R.id.localized_text, caption)
           this.text = caption
           this.setTextColor(colors.onSurface)
           this.gravity = Gravity.CENTER
@@ -57,20 +57,20 @@ internal class RecordingCamera(private val context: Context) {
         }
       val noteParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
       noteParams.setMargins(margin, margin, margin, 0)
-      addView(note, noteParams)
+      this.addView(note, noteParams)
       val controlParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
       controlParams.marginStart = margin
       controlParams.bottomMargin = margin
-      addView(controls, controlParams)
+      this.addView(controls, controlParams)
     }
 
   private fun control(icon: Int, description: Int, action: () -> Unit) = AppCompatImageButton(context)
     .apply {
       this.setImageResource(icon)
-      setTag(R.id.localized_description, description)
+      this.setTag(R.id.localized_description, description)
       this.contentDescription = context.getString(description)
       this.setColorFilter(colors.onSurface)
-      press(radius = 24) {
+      this.press(radius = 24) {
         action()
         ready()
       }

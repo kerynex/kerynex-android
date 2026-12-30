@@ -80,15 +80,15 @@ class MiniAppActivity : AppCompatActivity() {
     val activity = this
     content(column()
       .apply {
-        put(heading
+        this.put(heading
           .apply {
-            grow(label(name, 18, bold = true)
+            this.grow(label(name, 18, bold = true)
               .single()
-              .apply { pad(16, 8) })
-            put(iconButton(Glyph.CLOSE, R.string.miniapp_close) { finish() })
+              .apply { this.pad(16, 8) })
+            this.put(iconButton(Glyph.CLOSE, R.string.miniapp_close) { finish() })
           })
-        grow(frame)
-        put(button)
+        this.grow(frame)
+        this.put(button)
       })
     frame.addView(loading, MATCH_PARENT, MATCH_PARENT)
     onBackPressedDispatcher.addCallback(this) {
@@ -158,14 +158,14 @@ class MiniAppActivity : AppCompatActivity() {
     fun same(uri: Uri) = origin.scheme == uri.scheme && origin.host == uri.host && origin.port == uri.port
     return WebView(this)
       .apply {
-        settings.run {
-          javaScriptEnabled = true
-          domStorageEnabled = true
-          mediaPlaybackRequiresUserGesture = false
-          allowFileAccess = false
-          allowContentAccess = false
+        this.settings.run {
+          this.javaScriptEnabled = true
+          this.domStorageEnabled = true
+          this.mediaPlaybackRequiresUserGesture = false
+          this.allowFileAccess = false
+          this.allowContentAccess = false
         }
-        addJavascriptInterface(native, "KerynexBridgeNative")
+        this.addJavascriptInterface(native, "KerynexBridgeNative")
         native.attachWebView(this)
         this.webViewClient = object : WebViewClient() {
           override fun onPageFinished(view: WebView, url: String) {

@@ -12,7 +12,7 @@ import io.github.kerynex.android.awaitView
 import io.github.kerynex.android.ktv.base.VirtualActivity
 import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
-import io.github.kerynex.android.modules.main.HomeAdapter
+import io.github.kerynex.android.widgets.TabAdapter
 import io.github.kerynex.android.onHost
 import io.github.kerynex.android.stack
 import io.github.kerynex.android.widgets.ListRow
@@ -116,12 +116,12 @@ class PageTransitionTest {
       photo = FrameLayout(context)
       photo.addView(View(context), 70.dpi, 70.dpi)
       pager = ViewPager2(context)
-      pager.adapter = HomeAdapter(listOf(
+      pager.adapter = TabAdapter(listOf(
         lazy { list },
         lazy { View(context) },
         lazy { View(context) },
         lazy { FrameLayout(context)
-          .apply { addView(photo, 70.dpi, 70.dpi) } }
+          .apply { this.addView(photo, 70.dpi, 70.dpi) } }
       ))
       return pager
     }

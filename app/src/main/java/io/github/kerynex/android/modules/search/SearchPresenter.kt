@@ -2,14 +2,20 @@ package io.github.kerynex.android.modules.search
 
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.ConversationData
 import io.github.kerynex.android.core.MessageSearchResultData
+import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.managers.RecentChat
 import io.github.kerynex.android.core.managers.ContactManager
 import io.github.kerynex.android.core.managers.SearchManager
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +26,8 @@ enum class SearchTab { MESSAGES, USERS }
 data class SearchUiState(
   val query: String = "",
   val activeTab: SearchTab = SearchTab.MESSAGES,
+  val recent: List<RecentChat> = emptyList(),
+  val conversations: List<ConversationData> = emptyList(),
   val contactIds: Set<Int> = emptySet(),
   val userResults: List<ContactData> = emptyList(),
   val messageResults: List<MessageSearchResultData> = emptyList(),
@@ -39,108 +47,120 @@ class SearchPresenter @Inject constructor(
 
   private var searchJob: Job? = null
 
-  fun updateQuery(query: String) {
-    _uiState.value = _uiState.value.copy(query = query)
-    searchJob?.cancel()
+  private val session = scope.async(Dispatchers.IO) { searchManager.session() }
+  private var historyJob: Job? = null
 
-    if (query.isBlank()) {
-      _uiState.value = _uiState.value.copy(
-        userResults = emptyList(),
-        messageResults = emptyList(),
-        error = null,
-        hasMoreMessages = true
-      )
-      return
-    }
+  init {
+    refreshHistory()
+  }
 
-    searchJob = scope.launch(Dispatchers.IO) {
-      delay(300.milliseconds)
-      performSearch(query)
+  fun remember(id: String, user: ContactData? = null) {
+    val conversation = id.toLongOrNull() ?: return
+    refreshHistory { searchManager.rememberChat(it, conversation, user) }
+  }
+
+  fun clearRecent() {
+    _uiState.value = _uiState.value.copy(recent = emptyList())
+    refreshHistory { searchManager.clearRecentChats(it) }
+  }
+
+  private fun refreshHistory(change: (NotificationSession) -> Unit = {}) {
+    val previous = historyJob
+    historyJob = scope.launch {
+      previous?.join()
+      try {
+        val owner = session.await() ?: return@launch
+        val recent = withContext(Dispatchers.IO) {
+          change(owner)
+          searchManager.recentChats(owner)
+        }
+        if (historyJob == coroutineContext[Job]) {
+          _uiState.value = _uiState.value.copy(recent = recent)
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        // History is optional. A cache error must leave the search field usable.
+      }
     }
   }
 
-  fun switchTab(tab: SearchTab) {
-    if (_uiState.value.activeTab == tab) {
-      return
-    }
+  fun updateQuery(query: String) = search(query, _uiState.value.activeTab, true)
 
-    _uiState.value = _uiState.value.copy(activeTab = tab)
-    val query = _uiState.value.query
+  fun switchTab(tab: SearchTab) {
+    val state = _uiState.value
+    if (tab != state.activeTab) {
+      search(state.query, tab, false)
+    }
+  }
+
+  private fun search(query: String, tab: SearchTab, debounce: Boolean) {
+    searchJob?.cancel()
+    _uiState.value = _uiState.value.copy(
+      query = query,
+      activeTab = tab,
+      conversations = emptyList(),
+      userResults = emptyList(),
+      messageResults = emptyList(),
+      isLoading = query.isNotBlank(),
+      error = null,
+      hasMoreMessages = false
+    )
     if (query.isNotBlank()) {
-      searchJob?.cancel()
-      searchJob = scope.launch(Dispatchers.IO) {
-        performSearch(query)
-      }
+      fetch(query.trim(), tab, debounce, 0)
     }
   }
 
   fun loadMoreMessages() {
     val state = _uiState.value
-    if (!state.hasMoreMessages || state.isLoading || state.query.isBlank()) {
-      return
-    }
-
-    scope.launch(Dispatchers.IO) {
-      try {
-        val more = searchManager.searchMessages(
-          query = state.query,
-          offset = state.messageResults.size
-        )
-        _uiState.value = state.copy(
-          messageResults = state.messageResults + more,
-          hasMoreMessages = 30 == more.size
-        )
-      } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-      }
+    if (SearchTab.MESSAGES == state.activeTab && state.hasMoreMessages && !state.isLoading && state.query.isNotBlank()) {
+      _uiState.value = state.copy(isLoading = true, error = null)
+      fetch(state.query.trim(), state.activeTab, false, state.messageResults.size)
     }
   }
 
-  private suspend fun performSearch(query: String) {
-    _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-    try {
-      when (_uiState.value.activeTab) {
-        SearchTab.MESSAGES -> {
-          val results = searchManager.searchMessages(query = query)
-          _uiState.value = _uiState.value.copy(
-            messageResults = results,
-            isLoading = false,
-            hasMoreMessages = 30 == results.size
-          )
-        }
-        SearchTab.USERS    -> {
-          val results = contactManager.searchUsers(query)
-          _uiState.value = _uiState.value.copy(
-            contactIds = contactManager.getContacts()
-              .map { it.userId }
-              .toSet(),
-            userResults = results,
-            isLoading = false
-          )
-        }
+  private fun fetch(query: String, tab: SearchTab, debounce: Boolean, offset: Int) {
+    // Return to the main dispatcher before publishing. A cancelled local lookup must
+    // never put an old query back after the user clears the field or changes tabs.
+    searchJob = scope.launch {
+      if (debounce) {
+        delay(300.milliseconds)
       }
-    } catch (x: Throwable) {
-      if (x is kotlinx.coroutines.CancellationException) {
-        throw x
+      try {
+        when (tab) {
+          SearchTab.MESSAGES -> {
+            val (chats, results) = withContext(Dispatchers.IO) {
+              val chats = if (0 == offset) searchManager.searchConversations(query) else null
+              chats to searchManager.searchMessages(query = query, offset = offset)
+            }
+            val state = _uiState.value
+            _uiState.value = state.copy(
+              conversations = chats ?: state.conversations,
+              messageResults = state.messageResults + results,
+              isLoading = false,
+              hasMoreMessages = 30 == results.size
+            )
+          }
+          SearchTab.USERS    -> {
+            val (results, contacts) = withContext(Dispatchers.IO) {
+              contactManager.searchUsers(query) to contactManager.getContacts().map { it.userId }.toSet()
+            }
+            _uiState.value = _uiState.value.copy(contactIds = contacts, userResults = results, isLoading = false)
+          }
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        _uiState.value = _uiState.value.copy(error = x.javaClass.simpleName, isLoading = false)
       }
-      _uiState.value = _uiState.value.copy(
-        error = x.javaClass.simpleName,
-        isLoading = false
-      )
     }
   }
 
   fun sendFriendRequest(userId: Int) {
-    scope.launch(Dispatchers.IO) {
+    scope.launch {
       try {
-        contactManager.sendFriendRequest(userId, "")
+        withContext(Dispatchers.IO) { contactManager.sendFriendRequest(userId, "") }
         _uiState.value = _uiState.value.copy(friendRequestSent = true)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
+        ensureActive()
         _uiState.value = _uiState.value.copy(error = x.message)
       }
     }

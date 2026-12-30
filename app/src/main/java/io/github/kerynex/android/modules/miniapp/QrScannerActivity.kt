@@ -40,20 +40,20 @@ internal fun Context.scanNotice(
 ) = column()
   .apply {
     this.gravity = Gravity.CENTER
-    pad(26, 20)
-    put(label(caption(R.string.qr_title), 22, bold = true)
+    this.pad(26, 20)
+    this.put(label(caption(R.string.qr_title), 22, bold = true)
       .center())
     if (forMiniApp) {
-      put(label(caption(R.string.qr_privacy), 16, colors.secondary), gap = 16)
+      this.put(label(caption(R.string.qr_privacy), 16, colors.secondary), gap = 16)
     }
     if (unavailable) {
-      put(label(caption(R.string.qr_unavailable), color = colors.error), gap = 10)
+      this.put(label(caption(R.string.qr_unavailable), color = colors.error), gap = 10)
     }
-    put(action(getString(if (unavailable) R.string.retry else R.string.qr_start), true, start), gap = 22)
+    this.put(action(getString(if (unavailable) R.string.retry else R.string.qr_start), true, start), gap = 22)
     if (null != gallery) {
-      put(action(caption(R.string.media_gallery), click = gallery))
+      this.put(action(caption(R.string.media_gallery), click = gallery))
     }
-    put(action(caption(R.string.cancel), click = cancel))
+    this.put(action(caption(R.string.cancel), click = cancel))
   }
 
 class QrScannerActivity : AppCompatActivity() {
@@ -148,7 +148,7 @@ class QrScannerActivity : AppCompatActivity() {
     guide = null
     val message = scanNotice(failed, ::requestCamera, ::finish, !fromHome, ::pick)
     content(FrameLayout(this)
-      .apply { addView(message) })
+      .apply { this.addView(message) })
   }
 
   private fun scan() {
@@ -188,7 +188,7 @@ class QrScannerActivity : AppCompatActivity() {
     val hint = label(caption(R.string.qr_guide), 16, Color.WHITE)
       .apply {
         this.background = box(0x99000000.toInt(), 22)
-        pad(20, 10)
+        this.pad(20, 10)
       }
     screen.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
       .apply { this.bottomMargin = 96.dpi })

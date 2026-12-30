@@ -14,6 +14,7 @@ import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.modules.chat.recording.RecordPolicy
 import io.github.kerynex.android.modules.chat.recording.RecordingDraft
 import io.github.kerynex.android.core.ConversationType
+import io.github.kerynex.android.core.MediaFileData
 import io.github.kerynex.android.core.MediaPurpose
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.kerynex.android.base.Presenter
@@ -21,6 +22,7 @@ import io.github.kerynex.android.core.AgentInfoData
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.LocalMessageData
+import io.github.kerynex.android.core.MessageContent
 import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.MessageSendScheduler
 import io.github.kerynex.android.core.SyncManager
@@ -96,8 +98,7 @@ data class ChatUiState(
   val hasCompletedInitialLoad: Boolean = false,
   val isLoadingMore: Boolean = false,
   val hasMore: Boolean = true,
-  val isSending: Boolean = false,
-  val mediaUploadName: String? = null,
+  val uploadSources: Map<Long, String> = emptyMap(),
   val isLocatingMessage: Boolean = false,
   val scrollToMessageId: Long? = null,
   val pendingMessageActionId: Long? = null,
@@ -518,14 +519,34 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
     val id = conversationId.toLongOrNull() ?: return
     val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
-    sendPrepared(messageManager.prepareTextMessage(id, sender, text, replyToMessageId, entities))
+    sendPrepared(messageManager.prepareTextMessage(id, sender, text, replyToMessageId, entities), newMessage = true)
   }
 
-  private fun sendPrepared(message: LocalMessageData) {
+  private fun stage(message: LocalMessageData, newMessage: Boolean, source: String? = null) {
+    if (newMessage) {
+      revealJob?.cancel()
+    }
     val items = outbox.stage(message)
     _uiState.update {
-      it.copy(messages = items, currentUserId = message.senderId, isLoading = false, error = null)
+      val sources = when {
+        null != source                              -> it.uploadSources + (message.clientMessageId to source)
+        message.clientMessageId in it.uploadSources -> it.uploadSources - message.clientMessageId
+        else                                        -> it.uploadSources
+      }
+      it.copy(
+        messages = items,
+        currentUserId = message.senderId,
+        isLoading = false,
+        uploadSources = sources,
+        isLocatingMessage = !newMessage && it.isLocatingMessage,
+        scrollToMessageId = if (newMessage) null else it.scrollToMessageId,
+        error = null
+      )
     }
+  }
+
+  private fun sendPrepared(message: LocalMessageData, newMessage: Boolean = false) {
+    stage(message, newMessage)
     val saved = messageSendScheduler.persistAndEnqueue(message)
     scope.launch {
       try {
@@ -755,210 +776,143 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun sendVoiceRecording(recording: VoiceRecording) {
-    scope.launch(Dispatchers.IO) {
-      val convId = conversationId.toLongOrNull()
-      if (null == convId) {
-        recording.file.delete()
-        return@launch
-      }
-      val fileName = "voice-${System.currentTimeMillis()}.m4a"
-      _uiState.update {
-        it.copy(
-          isSending = true,
-          mediaUploadName = context.getString(io.github.kerynex.android.R.string.voice_message),
-          error = null
-        )
-      }
+    scope.launch {
       try {
-        val uploaded = mediaManager.uploadStream(
-          openInput = recording.file::inputStream,
-          fileName = fileName,
-          contentType = "audio/mp4",
-          size = recording.file.length(),
-          purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
-        )
-        val localMessage = messageManager.enqueueAudioMessage(
-          conversationId = convId,
-          fileId = uploaded.fileId,
-          durationMs = uploaded.durationMs.toInt()
-            .takeIf { 0 < it }
-            ?: recording.durationMs,
-          sizeBytes = uploaded.size
-        )
-        messageSendScheduler.enqueue(localMessage.clientMessageId)
-        _uiState.update { it.copy(isSending = false, mediaUploadName = null, error = null) }
-      } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.update {
-          it.copy(
-            isSending = false,
-            mediaUploadName = null,
-            error = context.getString(
-              io.github.kerynex.android.R.string.media_send_failed,
-              context.getString(io.github.kerynex.android.R.string.request_error)
-            )
+        upload(MessageContent.Audio("", recording.durationMs), "") {
+          val file = mediaManager.uploadStream(
+            openInput = recording.file::inputStream,
+            fileName = "voice-${System.currentTimeMillis()}.m4a",
+            contentType = "audio/mp4",
+            size = recording.file.length(),
+            purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
           )
+          MessageContent.Audio(file.fileId, file.durationMs.toInt().takeIf { 0 < it } ?: recording.durationMs, file.size)
         }
       } finally {
-        recording.file.delete()
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { recording.file.delete() }
       }
     }
   }
 
-  internal suspend fun sendRecording(recording: RecordingDraft, storage: SecureStorage): Boolean = withContext(Dispatchers.IO) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", recording.file)
-    deliverMedia(uri, recording.video, recording) {
-      check(RecordPolicy.sameSession(recording.owner, storage.notificationSession()))
+  internal suspend fun sendRecording(recording: RecordingDraft, storage: SecureStorage): Boolean {
+    val preview = if (recording.video) {
+      MessageContent.Video("", recording.durationMs)
+    } else {
+      MessageContent.Audio("", recording.durationMs)
+    }
+    return upload(preview, recording.file.absolutePath) { pending ->
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", recording.file)
+      uploadMedia(pending, uri, recording.video, recording) {
+        check(RecordPolicy.sameSession(recording.owner, storage.notificationSession()))
+      }
     }
   }
 
   private fun sendMedia(uri: Uri, visualOnly: Boolean) {
-    scope.launch(Dispatchers.IO) {
-      deliverMedia(uri, visualOnly)
+    scope.launch {
+      val preview = if (visualOnly) {
+        MessageContent.Image("", 0, 0)
+      } else {
+        MessageContent.File("", context.getString(io.github.kerynex.android.R.string.media_attachment), 0L)
+      }
+      upload(preview, uri.toString()) { pending -> uploadMedia(pending, uri, visualOnly) }
     }
   }
 
-  private suspend fun deliverMedia(
+  // The upload preview belongs only to this chat. Persist the same ID once a real file ID
+  // exists, so neither a local path nor an unfinished upload can enter the send worker.
+  private suspend fun upload(
+    preview: MessageContent,
+    source: String,
+    transfer: suspend (LocalMessageData) -> MessageContent
+  ): Boolean {
+    val conversation = conversationId.toLongOrNull() ?: return false
+    val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
+    val pending = messageManager.prepareMessage(conversation, sender, preview)
+    stage(pending, newMessage = true, source = source)
+    val content = try {
+      withContext(Dispatchers.IO) { transfer(pending) }
+    } catch (x: Throwable) {
+      val remaining = outbox.discard(pending.clientMessageId)
+      val error = if (x is CancellationException) null else context.getString(
+        io.github.kerynex.android.R.string.media_send_failed,
+        context.getString(io.github.kerynex.android.R.string.request_error)
+      )
+      _uiState.update {
+        it.copy(messages = remaining, uploadSources = it.uploadSources - pending.clientMessageId, error = error)
+      }
+      if (x is CancellationException) {
+        throw x
+      }
+      Log.e("KerynexMedia", "Selected media send failed", x)
+      return false
+    }
+    sendPrepared(pending.copy(content = content))
+    return true
+  }
+
+  private suspend fun uploadMedia(
+    pending: LocalMessageData,
     uri: Uri,
     visualOnly: Boolean,
     recording: RecordingDraft? = null,
     verifySession: () -> Unit = {}
-  ): Boolean {
-    val convId = conversationId.toLongOrNull() ?: return false
-    _uiState.update {
-      it.copy(
-        isSending = true,
-        mediaUploadName = context.getString(io.github.kerynex.android.R.string.media_attachment),
-        error = null
+  ): MessageContent {
+    verifySession()
+    val source = readMediaMetadata(uri)
+    val metadata = if (null == recording) {
+      source
+    } else {
+      source.copy(
+        contentType = if (recording.video) "video/mp4" else "audio/mp4",
+        durationMs = recording.durationMs
       )
     }
-    try {
-      verifySession()
-      val source = readMediaMetadata(uri)
-      val metadata = if (null == recording) {
-        source
-      } else {
-        source.copy(
-          contentType = if (recording.video) "video/mp4" else "audio/mp4",
-          durationMs = recording.durationMs
-        )
-      }
-      _uiState.update { it.copy(mediaUploadName = metadata.fileName) }
-      Log.i(
-        "KerynexMedia",
-        "Selected media prepared: type=${metadata.contentType} size=${metadata.size} " +
-          "dimensions=${metadata.width}x${metadata.height}"
-      )
-      if (visualOnly && !metadata.contentType.startsWith("image/") &&
-        !metadata.contentType.startsWith("video/")) {
-        throw IllegalArgumentException("Selected item is not an image or video")
-      }
-      val uploaded = mediaManager.uploadStream(
-        openInput = {
-          verifySession()
-          checkNotNull(context.contentResolver.openInputStream(uri))
-        },
-        fileName = metadata.fileName,
-        contentType = metadata.contentType,
-        size = metadata.size,
-        purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
-      )
-      Log.i("KerynexMedia", "Selected media uploaded: size=${uploaded.size}")
-
-      val thumbnailFileId = if (
-        metadata.contentType.startsWith("video/") && uploaded.thumbnailFileId.isBlank()
-      ) {
-        runCatching {
-          val thumbnail = createVideoThumbnail(uri) ?: return@runCatching ""
-          verifySession()
-          mediaManager.uploadFile(
-            data = thumbnail,
-            fileName = "${metadata.fileName.substringBeforeLast('.')}-thumbnail.jpg",
-            contentType = "image/jpeg",
-            purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
-          ).fileId
-        }
-          .onFailure { error ->
-            Log.w("KerynexMedia", "Video thumbnail generation failed", error)
-          }
-          .getOrDefault("")
-      } else {
-        uploaded.thumbnailFileId
-      }
-
-      currentCoroutineContext()
-        .ensureActive()
-      verifySession()
-      val localMessage = when {
-        metadata.contentType.startsWith("image/") -> messageManager.enqueueImageMessage(
-          convId,
-          uploaded.fileId,
-          metadata.width,
-          metadata.height
-        )
-        metadata.contentType.startsWith("video/") -> messageManager.enqueueVideoMessage(
-          convId,
-          uploaded.fileId,
-          uploaded.width.takeIf { 0 < it } ?: metadata.width,
-          uploaded.height.takeIf { 0 < it } ?: metadata.height,
-          uploaded.durationMs.toInt()
-            .takeIf { 0 < it } ?: metadata.durationMs,
-          thumbnailFileId,
-          uploaded.size
-        )
-        metadata.contentType.startsWith("audio/") -> messageManager.enqueueAudioMessage(
-          convId,
-          uploaded.fileId,
-          uploaded.durationMs.toInt()
-            .takeIf { 0 < it } ?: metadata.durationMs,
-          uploaded.size
-        )
-        else                                      -> messageManager.enqueueFileMessage(
-          conversationId = convId,
-          fileId = uploaded.fileId,
-          name = metadata.fileName,
-          size = uploaded.size,
-          mimeType = metadata.contentType
-        )
-      }
-      Log.i("KerynexMedia", "Media message queued: clientMessageId=${localMessage.clientMessageId}")
-      if (null == recording) {
-        messageSendScheduler.enqueue(localMessage.clientMessageId)
-      } else {
-        // Once persisted, only the bubble may retry this ID. Retrying the upload would create a second message.
-        try {
-          verifySession()
-          messageSendScheduler.enqueue(localMessage.clientMessageId)
-        } catch (x: Throwable) {
-          runCatching {
-            verifySession()
-            messageManager.markLocalMessageFailed(localMessage.clientMessageId)
-          }
-          Log.w("KerynexMedia", "Recording queued but scheduling failed", x)
-        }
-      }
-      _uiState.update { it.copy(isSending = false, mediaUploadName = null, error = null) }
-      return true
-    } catch (x: Throwable) {
-      if (x is CancellationException) {
-        _uiState.update { it.copy(isSending = false, mediaUploadName = null) }
-        throw x
-      }
-      Log.e("KerynexMedia", "Selected media send failed", x)
-      _uiState.update {
-        it.copy(
-          isSending = false,
-          mediaUploadName = null,
-          error = context.getString(
-            io.github.kerynex.android.R.string.media_send_failed,
-            context.getString(io.github.kerynex.android.R.string.request_error)
-          )
-        )
-      }
-      return false
+    if (visualOnly && !metadata.contentType.startsWith("image/") && !metadata.contentType.startsWith("video/")) {
+      throw IllegalArgumentException("Selected item is not an image or video")
     }
+    if (null == recording) {
+      withContext(Dispatchers.Main.immediate) {
+        stage(pending.copy(content = metadata.content()), newMessage = false, source = uri.toString())
+      }
+    }
+    val uploaded = mediaManager.uploadStream(
+      openInput = {
+        verifySession()
+        checkNotNull(context.contentResolver.openInputStream(uri))
+      },
+      fileName = metadata.fileName,
+      contentType = metadata.contentType,
+      size = metadata.size,
+      purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
+    )
+    Log.i("KerynexMedia", "Selected media uploaded: size=${uploaded.size}")
+
+    val thumbnailFileId = if (
+      metadata.contentType.startsWith("video/") && uploaded.thumbnailFileId.isBlank()
+    ) {
+      runCatching {
+        val thumbnail = createVideoThumbnail(uri) ?: return@runCatching ""
+        verifySession()
+        mediaManager.uploadFile(
+          data = thumbnail,
+          fileName = "${metadata.fileName.substringBeforeLast('.')}-thumbnail.jpg",
+          contentType = "image/jpeg",
+          purpose = MediaPurpose.MEDIA_PURPOSE_MESSAGE
+        ).fileId
+      }
+        .onFailure { error ->
+          Log.w("KerynexMedia", "Video thumbnail generation failed", error)
+        }
+        .getOrDefault("")
+    } else {
+      uploaded.thumbnailFileId
+    }
+
+    currentCoroutineContext()
+      .ensureActive()
+    verifySession()
+    return metadata.content(uploaded, thumbnailFileId)
   }
 
   private fun createVideoThumbnail(uri: Uri): ByteArray? {
@@ -1029,7 +983,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     var durationMs = 0
     if (contentType.startsWith("image/")) {
       val options = BitmapFactory.Options()
-        .apply { inJustDecodeBounds = true }
+        .apply { this.inJustDecodeBounds = true }
       resolver.openInputStream(uri)
         ?.use { BitmapFactory.decodeStream(it, null, options) }
       width = options.outWidth.coerceAtLeast(0)
@@ -1144,7 +1098,22 @@ private data class PickedMediaMetadata(
   val width: Int,
   val height: Int,
   val durationMs: Int
-)
+) {
+  fun content(uploaded: MediaFileData? = null, thumbnail: String = ""): MessageContent {
+    val id = uploaded?.fileId.orEmpty()
+    val length = uploaded?.size ?: size
+    val duration = uploaded?.durationMs?.toInt()?.takeIf { 0 < it } ?: durationMs
+    return when {
+      contentType.startsWith("image/") -> MessageContent.Image(id, width, height)
+      contentType.startsWith("audio/") -> MessageContent.Audio(id, duration, length)
+      contentType.startsWith("video/") -> MessageContent.Video(
+        id, duration, uploaded?.width?.takeIf { 0 < it } ?: width,
+        uploaded?.height?.takeIf { 0 < it } ?: height, thumbnail, length
+      )
+      else                             -> MessageContent.File(id, fileName, length, contentType)
+    }
+  }
+}
 
 private const val VIDEO_THUMBNAIL_MAX_PX = 640
 private const val VIDEO_THUMBNAIL_QUALITY = 82

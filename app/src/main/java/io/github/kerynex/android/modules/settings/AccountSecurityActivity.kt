@@ -21,16 +21,16 @@ internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
     }
     val form = column()
       .apply {
-        pad(18, 12)
-        put(current)
-        put(password, gap = 12)
-        put(confirmation, gap = 12)
-        put(change, gap = 18)
-        put(action(caption(R.string.account_setup_password)) {
+        this.pad(18, 12)
+        this.put(current)
+        this.put(password, gap = 12)
+        this.put(confirmation, gap = 12)
+        this.put(change, gap = 18)
+        this.put(action(caption(R.string.account_setup_password)) {
           presenter.setupPassword(password.text.toString(), confirmation.text.toString())
         })
-        put(status)
-        put(action(caption(R.string.account_logout_all)) {
+        this.put(status)
+        this.put(action(caption(R.string.account_logout_all)) {
           confirm(R.string.account_logout_all, getString(R.string.settings_logout_message)) { presenter.logout(true) }
         }, gap = 22)
       }
@@ -48,8 +48,8 @@ internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
     }
     column()
       .apply {
-        put(top(caption(R.string.account_security_title), ::back))
-        grow(scrollForm(form))
+        this.put(top(caption(R.string.account_security_title), ::back))
+        this.grow(scrollForm(form))
       }
   }
 }

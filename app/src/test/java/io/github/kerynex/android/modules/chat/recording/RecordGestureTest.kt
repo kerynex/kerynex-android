@@ -7,7 +7,7 @@ import org.junit.Test
 
 class RecordGestureTest {
   private val gesture = RecordGesture()
-    .apply { down(300f, 500f, 150f, 64f) }
+    .apply { this.down(300f, 500f, 150f, 64f) }
 
   @Test
   fun tapOnlySwitchesModeAndLateHoldDoesNothing() {

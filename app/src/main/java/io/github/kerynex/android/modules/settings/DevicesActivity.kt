@@ -32,9 +32,9 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
     val retry = row()
       .apply {
         this.isVisible = false
-        pad(16, 6)
-        grow(label(caption(R.string.devices_failed), 14, colors.error))
-        put(action(caption(R.string.retry), click = presenter::loadDevices))
+        this.pad(16, 6)
+        this.grow(label(caption(R.string.devices_failed), 14, colors.error))
+        this.put(action(caption(R.string.retry), click = presenter::loadDevices))
       }
     watch(presenter.uiState) { state ->
       retry.isVisible = state.failed && state.devices.isNotEmpty()
@@ -62,12 +62,12 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
     }
     column()
       .apply {
-        put(top(caption(R.string.devices_title), ::back))
-        put(retry)
-        grow(FrameLayout(host)
+        this.put(top(caption(R.string.devices_title), ::back))
+        this.put(retry)
+        this.grow(FrameLayout(host)
           .apply {
-            addView(progress, FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER))
-            addView(list, MATCH_PARENT, MATCH_PARENT)
+            this.addView(progress, FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER))
+            this.addView(list, MATCH_PARENT, MATCH_PARENT)
           })
       }
   }
@@ -77,7 +77,7 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
       this.isIndeterminate = true
       this.indeterminateTintList = ColorStateList.valueOf(host.colors.primary)
       this.contentDescription = context.getString(R.string.loading)
-      setTag(R.id.localized_description, R.string.loading)
+      this.setTag(R.id.localized_description, R.string.loading)
     }
 
   private fun deviceRow(device: DeviceData, state: DevicesUiState, presenter: DevicesPresenter): ListRow {
@@ -89,7 +89,7 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
         val end = when {
           device.isCurrent -> label(caption(R.string.devices_current), 14, colors.primary)
           removing         -> FrameLayout(host)
-            .apply { addView(spinner(), 24.dpi, 24.dpi) }
+            .apply { this.addView(spinner(), 24.dpi, 24.dpi) }
           else             -> action(caption(R.string.devices_remove_action)) {
             if (presenter.uiState.value.canRemove(device)) {
               confirm(R.string.devices_remove_title, getString(R.string.devices_remove_message, name)) { presenter.removeDevice(device) }
@@ -112,18 +112,18 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
     reveal = ValueAnimator.ofFloat(0f, 1f)
       .apply {
         this.duration = 160L
-        addUpdateListener {
+        this.addUpdateListener {
           val fraction = it.animatedValue as Float
           progress.alpha = 1f - fraction
           list.alpha = fraction
         }
-        doOnEnd {
+        this.doOnEnd {
           progress.isVisible = false
           progress.alpha = 1f
           list.alpha = 1f
-          reveal = null
+          this@DevicesActivity.reveal = null
         }
-        start()
+        this.start()
       }
   }
 

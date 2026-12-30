@@ -36,6 +36,7 @@ internal class FloatingMenu(
   private val body: FrameLayout,
   private val list: RecyclerView,
   onScan: () -> Unit,
+  onFriend: () -> Unit,
   onGroup: () -> Unit
 ) {
   private val context = body.context
@@ -49,9 +50,17 @@ internal class FloatingMenu(
   private val layer = FrameLayout(context)
   private val main = ImageButton(context, null, 0)
   private val scan = action(Glyph.SCAN, R.string.menu_scan, onScan)
+  private val friend = action(Glyph.ADD_FRIEND, R.string.contacts_add_friend, onFriend)
   private val group = action(Glyph.CREATE_GROUP, R.string.create_group_title, onGroup)
   private val actions = ScrollView(context)
   private val edge = Gravity.BOTTOM or Gravity.END
+  private var hidden = false
+  private var searchProgress = 0f
+  private var slide = 0f
+  private val conceal = MotionClock.Track(240L, { progress ->
+    slide = MotionClock.ease.getInterpolation(progress)
+    positionButton()
+  })
 
   init {
     main.run {
@@ -64,18 +73,22 @@ internal class FloatingMenu(
       setOnClickListener { toggle(!expanded) }
       stateListAnimator = StateListAnimator()
         .apply {
-          addState(intArrayOf(android.R.attr.state_pressed), ObjectAnimator.ofFloat(main, View.TRANSLATION_Z, 2.dpf)
+          this.addState(intArrayOf(android.R.attr.state_pressed), ObjectAnimator.ofFloat(main, View.TRANSLATION_Z, 2.dpf)
             .setDuration(80L))
-          addState(intArrayOf(), ObjectAnimator.ofFloat(main, View.TRANSLATION_Z, 0f)
+          this.addState(intArrayOf(), ObjectAnimator.ofFloat(main, View.TRANSLATION_Z, 0f)
             .setDuration(160L))
         }
-      addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> render(frame) }
+      addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        render(frame)
+        positionButton()
+      }
     }
     val buttons = context.column()
       .apply {
         this.gravity = Gravity.END
-        put(scan, WRAP_CONTENT)
-        put(group, WRAP_CONTENT, gap = 4)
+        this.put(scan, WRAP_CONTENT)
+        this.put(friend, WRAP_CONTENT, gap = 4)
+        this.put(group, WRAP_CONTENT, gap = 4)
       }
     actions.run {
       isVerticalScrollBarEnabled = false
@@ -118,14 +131,14 @@ internal class FloatingMenu(
         this.gravity = Gravity.CENTER
         this.minHeight = 56.dpi
         this.compoundDrawablePadding = 8.dpi
-        setCompoundDrawablesRelativeWithIntrinsicBounds(context.symbol(glyph, palette.onPrimaryContainer), null, null, null)
-        setPaddingRelative(24.dpi + Capsule.extra, 8.dpi, 24.dpi, 8.dpi)
+        this.setCompoundDrawablesRelativeWithIntrinsicBounds(context.symbol(glyph, palette.onPrimaryContainer), null, null, null)
+        this.setPaddingRelative(24.dpi + Capsule.extra, 8.dpi, 24.dpi, 8.dpi)
         this.background = ripple(GradientDrawable()
-          .apply { setColor(palette.primaryContainer) })
+          .apply { this.setColor(palette.primaryContainer) })
         this.outlineProvider = Capsule()
         this.clipToOutline = true
         this.isFocusable = true
-        setOnClickListener {
+        this.setOnClickListener {
           if (expanded) {
             reset()
             runAction()
@@ -200,8 +213,48 @@ internal class FloatingMenu(
     previous?.cancel()
   }
 
+  fun hide() {
+    if (hidden || stage === layer.parent) {
+      return
+    }
+    hidden = true
+    main.run {
+      isClickable = false
+      isFocusable = false
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    conceal.play()
+  }
+
+  fun show() {
+    if (!hidden) {
+      return
+    }
+    hidden = false
+    main.run {
+      isClickable = true
+      isFocusable = true
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+    conceal.play(false)
+  }
+
+  private fun positionButton() {
+    // The layer clips the button and its shadow before they reach the navigation bar.
+    val travel = layer.height - main.top + (stage.rootView.height - stage.height).coerceAtLeast(0) + 8.dpf
+    main.translationY = travel * (slide + (1f - slide) * searchProgress)
+  }
+
+  fun setSearchProgress(progress: Float) {
+    searchProgress = progress
+    positionButton()
+  }
+
   fun reset() {
     stop()
+    if (conceal.active) {
+      conceal.finish()
+    }
     expanded = false
     render(FloatingMenuMotion())
     describe(R.string.menu_actions)
@@ -224,6 +277,7 @@ internal class FloatingMenu(
     frame = next
     shade.alpha = (242 * next.scrim).roundToInt()
     reveal(scan, next.scan)
+    reveal(friend, next.friend)
     reveal(group, next.group)
     main.run {
       if (0 >= width) {

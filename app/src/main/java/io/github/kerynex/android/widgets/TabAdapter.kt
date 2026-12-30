@@ -1,14 +1,12 @@
-package io.github.kerynex.android.modules.main
+package io.github.kerynex.android.widgets
 
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.*
 import androidx.recyclerview.widget.RecyclerView
-import io.github.kerynex.android.base.*
-import io.github.kerynex.android.widgets.*
 
-internal class HomeAdapter(private val tabs: List<Lazy<View>>) : RecyclerView.Adapter<HomeAdapter.Holder>() {
+internal class TabAdapter(private val tabs: List<Lazy<View>>) : RecyclerView.Adapter<TabAdapter.Holder>() {
   class Holder(val container: FrameLayout) : RecyclerView.ViewHolder(container)
 
   override fun getItemCount() = tabs.size

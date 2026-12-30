@@ -36,7 +36,9 @@ internal class AvatarCropActivity(
     val holder = FrameLayout(host)
     holder.addView(area, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
     area.addView(photo, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-    area.foreground = CropMask()
+    // Show the whole photo behind the shade, while gestures and export use the same square.
+    area.clipChildren = false
+    holder.foreground = CropMask()
     gesture = ZoomGesture(area, photo) {}
     lateinit var original: Bitmap
     val save = progressButton(R.string.save) {
@@ -95,18 +97,26 @@ internal class AvatarCropActivity(
         back()
       }
     }
-    column()
-      .apply {
-        put(top(caption(R.string.avatar_crop), { if (!saving) { back() } }))
-        grow(column()
-          .apply {
-            pad(20, 20)
-            grow(holder)
-            put(label(caption(R.string.avatar_crop_hint), 14)
-              .center(), gap = 16)
-            put(save, gap = 18)
-          })
-      }
+    column().apply {
+      this.setBackgroundColor(Color.BLACK)
+      this.put(navigationRow().apply {
+        this.putBack {
+          if (!saving) {
+            back()
+          }
+        }.setColorFilter(Color.WHITE)
+        this.grow(label(caption(R.string.avatar_crop), 20, Color.WHITE, true).single())
+      })
+      this.grow(holder)
+      this.put(row().apply {
+        this.pad(12, 12)
+        this.grow(label(caption(R.string.avatar_crop_hint), 14, Color.LTGRAY).apply {
+          this.background = box(0xFF222222.toInt(), 24)
+          this.pad(16, 12)
+        })
+        this.put(save, width = 92.dpi, gap = 8)
+      })
+    }
   }
 
   private lateinit var submit: ProgressButton
@@ -146,7 +156,9 @@ internal class AvatarCropActivity(
 
   override fun onDestroy() {
     gesture?.stop()
-    temporary?.delete()
+    temporary?.let { file ->
+      Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext) { file.delete() }
+    }
     super.onDestroy()
   }
 }
@@ -161,17 +173,19 @@ private class CropMask : Drawable() {
       this.strokeWidth = 2.dpf
     }
   private val ring = Path()
+  private var radius = 0f
 
   override fun onBoundsChange(bounds: Rect) {
     ring.reset()
     ring.fillType = Path.FillType.EVEN_ODD
     ring.addRect(RectF(bounds), Path.Direction.CW)
-    ring.addOval(RectF(bounds), Path.Direction.CW)
+    radius = minOf(bounds.width(), bounds.height()) / 2f
+    ring.addCircle(bounds.exactCenterX(), bounds.exactCenterY(), radius, Path.Direction.CW)
   }
 
   override fun draw(canvas: Canvas) {
     canvas.drawPath(ring, shade)
-    canvas.drawOval(RectF(bounds), edge)
+    canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), radius, edge)
   }
 
   override fun setAlpha(alpha: Int) {

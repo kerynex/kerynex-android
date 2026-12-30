@@ -62,6 +62,7 @@
     <string name="chat_scroll_to_latest">回到最新消息</string>
     <string name="chat_add_attachment">添加附件</string>
     <string name="chat_send_state_sending">发送中…</string>
+    <string name="chat_send_state_sent">已发送</string>
     <string name="chat_send_state_failed">发送失败</string>
     <string name="chat_send_retry">重试</string>
     <string name="chat_action_copy">复制</string>
@@ -138,6 +139,7 @@
 
     <!-- Contacts -->
     <string name="contacts_title">通讯录</string>
+    <string name="contacts_no_signature">这家伙太懒了，什么都没有写~</string>
     <string name="contacts_empty">暂无联系人</string>
     <string name="contacts_empty_desc">搜索用户，添加你的第一个联系人。</string>
     <string name="contacts_groups_empty">暂无群聊</string>
@@ -166,7 +168,6 @@
     <string name="media_gallery">相册</string>
     <string name="media_file">文件</string>
     <string name="media_attachment">附件</string>
-    <string name="media_uploading">正在上传 %1$s…</string>
     <string name="media_send_failed">媒体发送失败：%1$s</string>
     <string name="create_group_title">创建群组</string>
     <string name="create_group_action">创建</string>
@@ -180,7 +181,11 @@
 
     <!-- Search -->
     <string name="search_title">搜索</string>
-    <string name="search_placeholder">搜索消息或用户</string>
+    <string name="search_placeholder">搜索聊天</string>
+    <string name="search_recent">最近</string>
+    <string name="search_clear_all">全部清除</string>
+    <string name="search_private_chat">私聊</string>
+    <string name="search_group_chat">群聊</string>
     <string name="search_clear">清除</string>
     <string name="search_no_results">未找到用户</string>
     <string name="search_no_messages">未找到消息</string>
@@ -440,7 +445,11 @@
     <string name="attachment_save_failed">附件保存失败，请重试。</string>
     <string name="agents_empty">暂无智能体</string>
     <string name="avatar_edit">更换头像</string>
-    <string name="avatar_album_title">相册</string>
+    <string name="avatar_view">查看头像大图</string>
+    <string name="avatar_album_title">选择照片</string>
+    <string name="avatar_album_options">照片选项</string>
+    <string name="avatar_capture">拍照</string>
+    <string name="avatar_shutter_hint">轻触拍照</string>
     <string name="avatar_album_picker">系统选择器</string>
     <string name="avatar_album_access_title">浏览相册</string>
     <string name="avatar_album_access_detail">允许访问照片后，可以在这里浏览最近的照片。也可以直接用系统选择器选择一张。</string>

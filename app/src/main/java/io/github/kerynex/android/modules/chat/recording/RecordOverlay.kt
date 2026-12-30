@@ -86,8 +86,8 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
   private fun icon(id: Int) = requireNotNull(AppCompatResources.getDrawable(context, id))
     .mutate()
     .apply {
-      setTint(colors.onPrimary)
-      setBounds(-12, -12, 12, 12)
+      this.setTint(colors.onPrimary)
+      this.setBounds(-12, -12, 12, 12)
     }
 
   private fun textSize(sp: Float): Float {

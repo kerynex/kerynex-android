@@ -34,13 +34,13 @@ class MediaFullscreenTest {
         .apply {
           // Simulate incorrect message metadata, with a portrait image in a landscape slot.
           this.scaleType = ImageView.ScaleType.FIT_CENTER
-          setBackgroundColor(Color.WHITE)
-          setImageBitmap(Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888)
-            .apply { eraseColor(Color.BLUE) })
+          this.setBackgroundColor(Color.WHITE)
+          this.setImageBitmap(Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888)
+            .apply { this.eraseColor(Color.BLUE) })
         }
       return FrameLayout(context)
         .apply {
-          addView(thumbnail, FrameLayout.LayoutParams(120.dpi, 80.dpi, Gravity.CENTER))
+          this.addView(thumbnail, FrameLayout.LayoutParams(120.dpi, 80.dpi, Gravity.CENTER))
         }
     }
   }

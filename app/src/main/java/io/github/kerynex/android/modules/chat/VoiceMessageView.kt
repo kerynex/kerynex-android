@@ -36,7 +36,7 @@ internal class VoiceMessageView(context: Context, attrs: AttributeSet?, style: I
     .apply {
       this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
       this.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-      setPaddingRelative(icon + gap, 0, 0, 0)
+      this.setPaddingRelative(icon + gap, 0, 0, 0)
     }
   private val timeline = SeekBar(context)
     .apply {
@@ -46,8 +46,8 @@ internal class VoiceMessageView(context: Context, attrs: AttributeSet?, style: I
       this.progressTintList = tint
       this.visibility = INVISIBLE
       this.isFocusableInTouchMode = false
-      setTag(R.id.localized_description, R.string.preview_position)
-      setPaddingRelative(12.dpi, 0, 12.dpi, 0)
+      this.setTag(R.id.localized_description, R.string.preview_position)
+      this.setPaddingRelative(12.dpi, 0, 12.dpi, 0)
     }
   private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     .apply {

@@ -31,7 +31,7 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
   val grid = items()
     .apply {
       this.layoutManager = GridLayoutManager(this@emojiPicker, 8)
-      emptyState(R.drawable.ic_ms_sentiment_satisfied, R.string.emojis_empty)
+      this.emptyState(R.drawable.ic_ms_sentiment_satisfied, R.string.emojis_empty)
     }
   val adapter = RowsAdapter()
   grid.adapter = adapter
@@ -45,7 +45,7 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
           .apply {
             this.minWidth = 48.dpi
             this.minHeight = 44.dpi
-            press(if (i == index) colors.primaryContainer else Color.TRANSPARENT) { select(i) }
+            this.press(if (i == index) colors.primaryContainer else Color.TRANSPARENT) { select(i) }
           }
       }
     })
@@ -55,7 +55,7 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
           .center()
           .apply {
             this.minHeight = 46.dpi
-            press {
+            this.press {
               insert(emoji)
               recent = (listOf(emoji) + recent.filter { it != emoji }).take(MAX_RECENT)
               prefs.edit()
@@ -73,9 +73,9 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
   return column()
     .apply {
       this.tag = grid
-      setBackgroundColor(colors.surfaceVariant)
-      put(tabs, height = 46.dpi)
-      grow(grid)
+      this.setBackgroundColor(colors.surfaceVariant)
+      this.put(tabs, height = 46.dpi)
+      this.grow(grid)
     }
 }
 

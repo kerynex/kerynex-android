@@ -29,7 +29,7 @@ class GroupApi @Inject constructor(
       val request = ListGroupsRequest.newBuilder()
         .setLimit(limit)
         .apply {
-          afterId?.let { setAfterId(it) }
+          afterId?.let { this.setAfterId(it) }
         }
         .build()
       val response = apiClientFactory.createClients()

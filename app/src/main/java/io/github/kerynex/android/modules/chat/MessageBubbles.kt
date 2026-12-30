@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.SystemClock
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.method.LinkMovementMethod
@@ -28,6 +29,20 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.*
+
+internal fun Context.sendReceipt(started: Long?) = ImageView(this).apply {
+  val sending = null != started
+  val description = if (sending) R.string.chat_send_state_sending else R.string.chat_send_state_sent
+  this.contentDescription = context.getString(description)
+  this.setTag(R.id.localized_description, description)
+  this.setPadding(0, 2.dpi, 0, 0)
+  if (null != started) {
+    this.setImageDrawable(SendingClockDrawable(started))
+  } else {
+    this.setImageResource(R.drawable.ic_chat_sent)
+  }
+  this.setColorFilter(context.colors.onSurfaceVariant)
+}
 
 internal fun Context.openLink(url: String) {
   runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -83,7 +98,7 @@ internal fun Context.richText(content: MessageContent.Text, mention: (Int) -> Un
     .apply {
       if (used.isNotEmpty()) {
         this.movementMethod = LinkMovementMethod.getInstance()
-        setLinkTextColor(colors.primary)
+        this.setLinkTextColor(colors.primary)
       }
     }
 }
@@ -125,6 +140,7 @@ internal class MessageBubbles(
       .build()
   }
   private val cards = android.util.LruCache<String, CardModel>(32)
+  private val clocks = android.util.LruCache<String, Long>(64)
 
   fun key(row: ChatTimelineItem.Message, state: ChatUiState): Any {
     val item = row.message
@@ -140,14 +156,14 @@ internal class MessageBubbles(
     if (null != event) {
       return@with label(groupEventText(event, state.senderNames), 14, colors.onSurfaceVariant)
         .center()
-        .apply { pad(18, 10) }
+        .apply { this.pad(18, 10) }
     }
     val own = item.senderId == state.currentUserId
     val sender = state.senderNames[item.senderId] ?: getString(R.string.chat_user_fallback, item.senderId)
     val container = row()
       .apply {
         this.gravity = (if (own) Gravity.END else Gravity.START) or Gravity.TOP
-        setPadding((if (own) 52 else 12).dpi, (if (row.showSenderIdentity) 10 else 2).dpi, (if (own) 12 else 52).dpi, 2.dpi)
+        this.setPadding((if (own) 52 else 12).dpi, (if (row.showSenderIdentity) 10 else 2).dpi, (if (own) 12 else 52).dpi, 2.dpi)
       }
     if (!own && state.isGroupConversation) {
       container.put(if (row.showSenderIdentity) avatar(sender, state.senderAvatarURLs[item.senderId], 34) else Space(host), 40.dpi)
@@ -155,7 +171,7 @@ internal class MessageBubbles(
     val bubble = container.put(column()
       .apply {
         this.background = box(if (own) colors.primaryContainer else colors.surface, 18)
-        pad(14, 10)
+        this.pad(14, 10)
       })
     if (!own && row.showSenderIdentity && state.isGroupConversation) {
       bubble.put(label(sender, 14, colors.primary, true))
@@ -166,7 +182,7 @@ internal class MessageBubbles(
       bubble.put(label(reference, 14, colors.secondary)
         .single()
         .apply {
-          setOnClickListener { presenter.revealMessage(id) }
+          this.setOnClickListener { presenter.revealMessage(id) }
         })
     }
     val content = content(item, state)
@@ -184,12 +200,19 @@ internal class MessageBubbles(
       tag.put(label(caption(R.string.message_edited), 12, colors.secondary))
     }
     tag.put(label(item.createdAt.formatMessageTime(), 12, colors.onSurfaceVariant), gap = if (item.edited) 4 else 0)
-    if (item is ChatMessageItem.Local) {
-      if (MessageSendState.FAILED == item.sendState) {
-        tag.put(action(caption(R.string.chat_send_retry)) { presenter.retryMessage(item.data.clientMessageId) })
-      } else if (MessageSendState.SENDING == item.sendState) {
-        tag.put(label(caption(R.string.chat_send_state_sending), 12, colors.secondary), gap = 4)
+    if (MessageSendState.SENDING != item.sendState) {
+      clocks.remove(item.stableId)
+    }
+    if (item is ChatMessageItem.Local && MessageSendState.FAILED == item.sendState) {
+      tag.put(action(caption(R.string.chat_send_retry)) { presenter.retryMessage(item.data.clientMessageId) })
+    } else if (own || item is ChatMessageItem.Local) {
+      // Resolving a thumbnail or updating metadata must not restart the hands.
+      val started = if (MessageSendState.SENDING == item.sendState) {
+        clocks.get(item.stableId) ?: SystemClock.uptimeMillis().also { clocks.put(item.stableId, it) }
+      } else {
+        null
       }
+      tag.put(sendReceipt(started), gap = 4)
     }
     if (null != remote && state.pendingMessageActionId != remote.data.messageId) {
       val listener = View.OnLongClickListener {
@@ -210,9 +233,9 @@ internal class MessageBubbles(
           ListRow(emoji, reaction to active) {
             label(getString(R.string.reaction_count, emoji, reaction.count), 14, colors.primary)
               .apply {
-                press(if (active) colors.tertiaryContainer else colors.surfaceVariant) { reactions.toggle(remote.data, emoji) }
-                pad(8, 6)
-                setOnLongClickListener {
+                this.press(if (active) colors.tertiaryContainer else colors.surfaceVariant) { reactions.toggle(remote.data, emoji) }
+                this.pad(8, 6)
+                this.setOnLongClickListener {
                   reactions.details(remote.data, emoji)
                   true
                 }
@@ -252,52 +275,71 @@ internal class MessageBubbles(
       }
       return resolved
     }
+    val source = (item as? ChatMessageItem.Local)?.let { state.uploadSources[it.data.clientMessageId] }
     when (val body = item.content) {
       is MessageContent.Text     -> richText(body, presenter::showMentionedUser)
       is MessageContent.Markdown -> formatted(body.text)
       is MessageContent.Stream   -> column()
         .apply {
           if (body.accumulatedText.isNotEmpty()) {
-            put(if (streamContentUsesMarkdown(body.contentType)) formatted(body.accumulatedText) else label(body.accumulatedText))
+            this.put(if (streamContentUsesMarkdown(body.contentType)) formatted(body.accumulatedText) else label(body.accumulatedText))
           }
           if (MessageStreamPhase.ERROR == body.phase) {
-            put(label(body.errorMessage?.ifBlank { null } ?: getString(R.string.message_stream_interrupted), 14, colors.error))
+            this.put(label(body.errorMessage?.ifBlank { null } ?: getString(R.string.message_stream_interrupted), 14, colors.error))
           } else if (!body.phase.isTerminal) {
-            put(label(caption(R.string.message_stream_generating), 14, colors.primary))
+            this.put(label(caption(R.string.message_stream_generating), 14, colors.primary))
           }
         }
       is MessageContent.Image    -> MessageThumbnail(host)
         .apply {
           this.tag = item.stableId
           this.contentDescription = getString(R.string.conversations_preview_image)
-          photo(body.width, body.height)
-          load(scope, presenter, body.fileId)
-          setOnClickListener { media.show(it, false) { presenter.localMedia(body.fileId) } }
+          this.photo(body.width, body.height)
+          if (null != source) {
+            this.preview(source)
+          } else {
+            this.load(scope, presenter, body.fileId)
+            this.setOnClickListener { media.show(it, false) { presenter.localMedia(body.fileId) } }
+          }
         }
-      is MessageContent.Audio    -> VoiceMessageView(host)
-        .also { voicePlayback.bind(it, body) }
+      is MessageContent.Audio    -> if (null != source) {
+        label(getString(R.string.media_duration, getString(R.string.voice_message), body.durationMs / 1000))
+      } else {
+        VoiceMessageView(host).also { voicePlayback.bind(it, body) }
+      }
       is MessageContent.Video    -> column()
         .apply {
-          val poster = put(MessageThumbnail(host)
+          val poster = this.put(MessageThumbnail(host)
             .apply {
               this.tag = item.stableId
               this.scaleType = ImageView.ScaleType.CENTER_CROP
               this.contentDescription = getString(R.string.conversations_preview_video)
               this.background = box(colors.surfaceVariant)
-              if (body.thumbnailFileId.isNotBlank()) {
-                load(scope, presenter, body.thumbnailFileId)
+              if (null != source) {
+                this.preview(source)
+              } else if (body.thumbnailFileId.isNotBlank()) {
+                this.load(scope, presenter, body.thumbnailFileId)
               } else {
                 this.scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(symbol(Glyph.PLAY))
+                this.setImageDrawable(symbol(Glyph.PLAY))
               }
             }, 206.dpi, 126.dpi)
           fun preview() {
             media.show(poster, true) { presenter.localMedia(body.fileId) }
           }
-          poster.setOnClickListener { preview() }
-          put(action(getString(R.string.media_duration, getString(R.string.conversations_preview_video), body.durationMs / 1000), click = ::preview))
+          val duration = getString(R.string.media_duration, getString(R.string.conversations_preview_video), body.durationMs / 1000)
+          if (null != source) {
+            this.put(label(duration))
+          } else {
+            poster.setOnClickListener { preview() }
+            this.put(action(duration, click = ::preview))
+          }
         }
-      is MessageContent.File     -> action(getString(R.string.details_pair, body.name, android.text.format.Formatter.formatFileSize(host, body.size))) { save(body) }
+      is MessageContent.File     -> if (null != source) {
+        label(body.name)
+      } else {
+        action(getString(R.string.details_pair, body.name, android.text.format.Formatter.formatFileSize(host, body.size))) { save(body) }
+      }
       is MessageContent.Card     -> {
         val model = cards.get(item.stableId)
           ?.takeIf { it.source == body.json } ?: CardModel(body.json)

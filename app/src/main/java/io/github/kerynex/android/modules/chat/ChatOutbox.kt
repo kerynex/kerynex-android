@@ -37,5 +37,10 @@ internal class ChatOutbox {
 
   fun retry(id: Long): LocalMessageData? = pending[id]?.copy(sendState = MessageSendState.SENDING)
 
+  fun discard(id: Long): List<ChatMessageItem> {
+    pending.remove(id)
+    return items()
+  }
+
   private fun items() = ChatMessageMerger.merge(snapshot.remote, snapshot.local + pending.values)
 }

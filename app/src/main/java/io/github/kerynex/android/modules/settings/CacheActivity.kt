@@ -53,7 +53,7 @@ internal class CacheActivity : BaseActivity(Routes.CACHE) {
         .map { (kind, bytes) ->
           val color = inks[kind.ordinal]
           bar.put(View(host)
-            .apply { setBackgroundColor(color) }, 0, 12.dpi, bytes.toFloat() / size)
+            .apply { this.setBackgroundColor(color) }, 0, 12.dpi, bytes.toFloat() / size)
           ListRow(kind.name, state) {
             val check = CheckBox(host)
               .apply {
@@ -73,16 +73,16 @@ internal class CacheActivity : BaseActivity(Routes.CACHE) {
     }
     column()
       .apply {
-        put(top(caption(R.string.cache_title), ::back))
-        grow(column()
+        this.put(top(caption(R.string.cache_title), ::back))
+        this.grow(column()
           .apply {
-            pad(20, 16)
-            put(total)
-            put(label(caption(R.string.cache_desc), 14, colors.onSurfaceVariant)
+            this.pad(20, 16)
+            this.put(total)
+            this.put(label(caption(R.string.cache_desc), 14, colors.onSurfaceVariant)
               .center(), gap = 8)
-            put(bar, height = 12.dpi, gap = 22)
-            grow(list)
-            put(button, gap = 16)
+            this.put(bar, height = 12.dpi, gap = 22)
+            this.grow(list)
+            this.put(button, gap = 16)
           })
       }
   }

@@ -27,14 +27,14 @@ internal fun TextEntityData.toProto(): MessageEntity = MessageEntity.newBuilder(
   .apply {
     when (this@toProto.type) {
       MessageEntityType.MESSAGE_ENTITY_TYPE_MENTION ->
-        setMention(MentionEntity.newBuilder()
+        this.setMention(MentionEntity.newBuilder()
           .setUserId(userId)
           .setIsAll(isAll))
-      MessageEntityType.MESSAGE_ENTITY_TYPE_URL     -> setUrl(UrlEntity.newBuilder()
+      MessageEntityType.MESSAGE_ENTITY_TYPE_URL     -> this.setUrl(UrlEntity.newBuilder()
         .setUrl(value))
-      MessageEntityType.MESSAGE_ENTITY_TYPE_PHONE   -> setPhone(PhoneEntity.newBuilder()
+      MessageEntityType.MESSAGE_ENTITY_TYPE_PHONE   -> this.setPhone(PhoneEntity.newBuilder()
         .setPhoneNumber(value))
-      MessageEntityType.MESSAGE_ENTITY_TYPE_HASHTAG -> setHashtag(HashtagEntity.newBuilder()
+      MessageEntityType.MESSAGE_ENTITY_TYPE_HASHTAG -> this.setHashtag(HashtagEntity.newBuilder()
         .setTag(value))
       else                                          -> Unit
     }

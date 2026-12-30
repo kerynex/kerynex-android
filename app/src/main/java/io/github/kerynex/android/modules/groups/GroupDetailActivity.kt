@@ -28,8 +28,8 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
     watch(presenter.groupExited) { if (it) { leave() } }
     column()
       .apply {
-        put(top(caption(R.string.group_details), ::back))
-        grow(list)
+        this.put(top(caption(R.string.group_details), ::back))
+        this.grow(list)
       }
   }
 
@@ -90,7 +90,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
               getString(if (dissolve) R.string.group_dissolve_confirm_message else R.string.group_leave_confirm_message), presenter::exitGroup)
           }
             .apply {
-              setTextColor(colors.error)
+              this.setTextColor(colors.error)
               this.isEnabled = !state.isExiting
             }
         })
@@ -136,7 +136,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
             this.text = user.displayName()
             this.minHeight = 52.dpi
             this.isChecked = user.userId in selected
-            setOnCheckedChangeListener { _, checked ->
+            this.setOnCheckedChangeListener { _, checked ->
               if (checked) {
                 selected.add(user.userId)
               } else {

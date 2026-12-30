@@ -34,11 +34,11 @@ internal class ChatSearchBar(
       this.background = null
       this.imeOptions = EditorInfo.IME_ACTION_SEARCH
       this.textSize = 18f
-      pad(6, 0)
-      doAfterTextChanged { presenter.setSearchQuery(it.toString()) }
-      setOnEditorActionListener { _, action, _ ->
+      this.pad(6, 0)
+      this.doAfterTextChanged { presenter.setSearchQuery(it.toString()) }
+      this.setOnEditorActionListener { _, action, _ ->
         if (EditorInfo.IME_ACTION_SEARCH == action) {
-          hideIme()
+          this.hideIme()
           true
         } else {
           false
@@ -49,17 +49,17 @@ internal class ChatSearchBar(
     .apply {
       this.visibility = View.INVISIBLE
       this.isClickable = true
-      putBack(R.string.chat_close_search, close)
-      grow(query)
-      put(context.iconButton(Glyph.CLOSE, R.string.chat_clear_search) {
+      this.putBack(R.string.chat_close_search, close)
+      this.grow(query)
+      this.put(context.iconButton(Glyph.CLOSE, R.string.chat_clear_search) {
         query.text.clear()
         focus()
       })
     }
   val root = FrameLayout(context)
     .apply {
-      addView(heading, MATCH_PARENT, WRAP_CONTENT)
-      addView(layer, MATCH_PARENT, MATCH_PARENT)
+      this.addView(heading, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(layer, MATCH_PARENT, MATCH_PARENT)
     }
   var opened = false
     private set
@@ -176,8 +176,8 @@ internal class ChatSearchBar(
     tint = ValueAnimator.ofArgb(color, target)
       .apply {
         this.duration = 150L
-        addUpdateListener { paint(it.animatedValue as Int) }
-        start()
+        this.addUpdateListener { paint(it.animatedValue as Int) }
+        this.start()
       }
   }
 

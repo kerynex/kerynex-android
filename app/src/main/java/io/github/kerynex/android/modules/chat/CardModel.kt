@@ -119,7 +119,7 @@ private class CardRenderer(
           this.adjustViewBounds = true
           this.maxHeight = 280.dpi
           this.contentDescription = item.optString("altText")
-          loadCached(link(item.optString("url")))
+          this.loadCached(link(item.optString("url")))
         }
       "Media"                            -> action(getString(R.string.card_media_action, item.optString("altText"))) {
         val source = item.optJSONArray("sources")
@@ -134,7 +134,7 @@ private class CardRenderer(
       "ColumnSet", "TableRow"            -> row()
         .apply {
           val cells = item.optJSONArray(if ("ColumnSet" == type) "columns" else "cells")
-          cells?.objects { cell -> grow(element(cell)) }
+          cells?.objects { cell -> this.grow(element(cell)) }
         }
       "Table"                            -> column()
         .apply { children(this, item.optJSONArray("rows")) }
@@ -146,10 +146,10 @@ private class CardRenderer(
         .apply {
           item.optJSONArray("facts")
             ?.objects { fact ->
-              put(row()
+              this.put(row()
                 .apply {
-                  grow(label(fact.optString("title"), bold = true))
-                  grow(label(fact.optString("value")))
+                  this.grow(label(fact.optString("title"), bold = true))
+                  this.grow(label(fact.optString("value")))
                 })
             }
         }
@@ -166,15 +166,15 @@ private class CardRenderer(
       .apply {
         if (item.optString("label")
           .isNotBlank()) {
-          put(label(item.optString("label")))
+          this.put(label(item.optString("label")))
         }
         when (type) {
-          "Input.Toggle"    -> put(CheckBox(context)
+          "Input.Toggle"    -> this.put(CheckBox(context)
             .apply {
               this.textSize = 16f
               this.text = item.optString("title")
               this.isChecked = text == item.optString("valueOn", "true")
-              setOnCheckedChangeListener { _, checked ->
+              this.setOnCheckedChangeListener { _, checked ->
                 state.values[key] = if (checked) item.optString("valueOn", "true") else item.optString("valueOff", "false")
               }
             })
@@ -183,7 +183,7 @@ private class CardRenderer(
               .filter(String::isNotEmpty)
               .toMutableSet()
             val multiple = item.optBoolean("isMultiSelect")
-            val group = put(RadioGroup(context))
+            val group = this.put(RadioGroup(context))
             item.optJSONArray("choices")
               ?.objects { choice ->
                 val option = choice.optString("value")
@@ -212,19 +212,19 @@ private class CardRenderer(
               "Input.Time"   -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
               else           -> InputType.TYPE_CLASS_TEXT
             }
-            put(field(R.string.chat_placeholder, kind)
+            this.put(field(R.string.chat_placeholder, kind)
               .apply {
                 this.hint = item.optString("placeholder")
                 this.isSingleLine = !item.optBoolean("isMultiline")
-                setText(text)
-                doAfterTextChanged { state.values[key] = it.toString() }
+                this.setText(text)
+                this.doAfterTextChanged { state.values[key] = it.toString() }
               })
             item.optJSONObject("inlineAction")
               ?.let { buttons(this, JSONArray()
                 .put(it)) }
           }
         }
-        state.errors[key]?.let { put(label(it, 12, colors.error)) }
+        state.errors[key]?.let { this.put(label(it, 12, colors.error)) }
       }
   }
 

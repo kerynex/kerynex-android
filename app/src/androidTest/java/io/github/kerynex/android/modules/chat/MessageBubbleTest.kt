@@ -9,6 +9,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.kerynex.android.core.MessageEntityType.*
 import io.github.kerynex.android.*
+import io.github.kerynex.android.R
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.widgets.*
@@ -128,6 +129,37 @@ class MessageBubbleTest {
     assertEquals(1, click("Open", TextEntityData(MESSAGE_ENTITY_TYPE_URL, 0, 4, value = "https://example.com")))
     assertEquals("https://example.com", link)
     assertEquals(0, click("Open", TextEntityData(MESSAGE_ENTITY_TYPE_URL, 0, 4, value = "javascript:ignored")))
+  }
+
+  @Test
+  fun sendsCommitInTheSameCallAndTheClockHasTheSameFootprintAsTheCheck() = onMain { context ->
+    val job = kotlinx.coroutines.SupervisorJob()
+    val adapter = ChatRowsAdapter(kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Main.immediate))
+    try {
+      fun row(id: String) = ListRow(id, id) { View(context) }
+      val old = row("history")
+      val first = row("pending1")
+      val second = row("pending2")
+      var commits = 0
+      adapter.submitList(listOf(old), false) { ++commits }
+      adapter.submitList(listOf(first, old), true) { ++commits }
+      adapter.submitList(listOf(second, first, old), true) { ++commits }
+      assertEquals(3, commits)
+      assertEquals(listOf(second, first, old), adapter.currentList)
+
+      val clock = context.sendReceipt(android.os.SystemClock.uptimeMillis())
+      val check = context.sendReceipt(null)
+      assertTrue(clock.drawable is SendingClockDrawable)
+      assertFalse(check.drawable is SendingClockDrawable)
+      assertEquals(18.dpi, clock.drawable.intrinsicWidth)
+      assertEquals(14.dpi, clock.drawable.intrinsicHeight)
+      assertEquals(clock.drawable.intrinsicWidth, check.drawable.intrinsicWidth)
+      assertEquals(clock.drawable.intrinsicHeight, check.drawable.intrinsicHeight)
+      assertEquals(context.getString(R.string.chat_send_state_sending), clock.contentDescription)
+      assertEquals(context.getString(R.string.chat_send_state_sent), check.contentDescription)
+    } finally {
+      job.cancel()
+    }
   }
 
   @Test

@@ -50,8 +50,8 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
     if (!browser) {
       root.put(ImageView(host)
         .apply {
-          setImageResource(R.drawable.ic_kerynex_logo)
-          setColorFilter(colors.primary)
+          this.setImageResource(R.drawable.ic_kerynex_logo)
+          this.setColorFilter(colors.primary)
         }, height = 96.dpi, gap = 40)
       root.put(label(caption(R.string.app_name), 26, bold = true)
         .center(), gap = 16)
@@ -104,7 +104,7 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
             }
         }
         list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 14)
-          .apply { pad(14, 4) } } })
+          .apply { this.pad(14, 4) } } })
       }
     }
   }

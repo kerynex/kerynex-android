@@ -16,9 +16,9 @@ internal class LanguageSettingsActivity : BaseActivity(Routes.LANGUAGE_SETTINGS)
     val options = listOf("system" to R.string.language_system, "en" to R.string.language_en, "zh-CN" to R.string.language_zh)
     column()
       .apply {
-        put(top(caption(R.string.language_settings_title), ::back))
-        val list = grow(items())
-        watch(presenter.selectedLocale) { selected ->
+        this.put(top(caption(R.string.language_settings_title), ::back))
+        val list = this.grow(items())
+        this@LanguageSettingsActivity.watch(presenter.selectedLocale) { selected ->
           list.showRows(options.map { (tag, name) ->
             ListRow(tag, selected) {
               val radio = RadioButton(host)
@@ -36,9 +36,9 @@ internal class LanguageSettingsActivity : BaseActivity(Routes.LANGUAGE_SETTINGS)
 
 internal fun Context.pushNote(configured: Boolean) = column()
   .apply {
-    pad(16, 12)
-    put(label(caption(R.string.push_offline_title), bold = true))
-    put(label(getString(if (configured) R.string.push_requires_service else R.string.push_not_configured), 14, colors.secondary), gap = 6)
+    this.pad(16, 12)
+    this.put(label(caption(R.string.push_offline_title), bold = true))
+    this.put(label(getString(if (configured) R.string.push_requires_service else R.string.push_not_configured), 14, colors.secondary), gap = 6)
   }
 
 internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_SETTINGS) {
@@ -70,9 +70,9 @@ internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_S
     watch(client.get().features) { note.isVisible = !(it?.push ?: false) || !configured }
     column()
       .apply {
-        put(top(caption(R.string.notification_settings_title), ::back))
-        grow(body)
-        put(note)
+        this.put(top(caption(R.string.notification_settings_title), ::back))
+        this.grow(body)
+        this.put(note)
       }
   }
 }
@@ -95,8 +95,8 @@ internal class BlockedUsersActivity : BaseActivity(Routes.BLOCKED_USERS) {
     }
     column()
       .apply {
-        put(top(caption(R.string.blocked_users_title), ::back))
-        grow(list)
+        this.put(top(caption(R.string.blocked_users_title), ::back))
+        this.grow(list)
       }
   }
 }

@@ -109,10 +109,9 @@ internal class PageTransform(
   anchor: PageAnchor,
   private val target: View?,
   private val opening: Boolean,
-  snapshot: PageSnapshot?,
+  snapshot: PageSnapshot,
   private val rowTint: Int?
 ) {
-  private val pill = null == snapshot
   private val source = anchor.view
   private val sourceAlpha = source.alpha
   private val targetAlpha = target?.alpha ?: 1f
@@ -122,7 +121,7 @@ internal class PageTransform(
   private val oldTranslationZ = page.translationZ
   private val rowRadius = 14.dpf
   private val rowLift = 1.dpf
-  private val origin = snapshot?.photoBounds ?: if (null != target) anchor.bounds else anchor.visible
+  private val origin = snapshot.photoBounds ?: if (null != target) anchor.bounds else anchor.visible
   private val destination: Rect?
   private val crop = Rect()
   private var radius = 0f
@@ -136,7 +135,7 @@ internal class PageTransform(
 
   init {
     if (null != target) {
-      destination = if (target is ImageView && null != snapshot?.photoBounds) {
+      destination = if (target is ImageView && null != snapshot.photoBounds) {
         // The thumbnail is an owned copy, safe to display until the full image is decoded.
         if (opening && null == target.drawable) {
           target.setImageBitmap(snapshot.bitmap)
@@ -147,7 +146,7 @@ internal class PageTransform(
       }
       ghost = ImageView(host.context)
         .apply {
-          setImageBitmap(snapshot?.bitmap)
+          this.setImageBitmap(snapshot.bitmap)
           this.scaleType = ImageView.ScaleType.FIT_CENTER
           host.overlay.add(this)
         }
@@ -159,7 +158,7 @@ internal class PageTransform(
         outlineProvider = outline
         clipToOutline = true
       }
-      ghost = snapshot?.let { rowOverlay(anchor.bounds, it.bitmap) }
+      ghost = rowOverlay(anchor.bounds, snapshot.bitmap)
     }
     source.alpha = 0f
   }
@@ -180,7 +179,7 @@ internal class PageTransform(
       scaleType = ImageView.ScaleType.MATRIX
       setImageBitmap(snapshot)
       imageMatrix = Matrix()
-        .apply { setTranslate((bounds.left - page.left).toFloat(), (bounds.top - page.top - origin.top).toFloat()) }
+        .apply { this.setTranslate((bounds.left - page.left).toFloat(), (bounds.top - page.top - origin.top).toFloat()) }
       layout(0, 0, page.width, page.height)
     }
     container.overlay.add(image)
@@ -204,28 +203,24 @@ internal class PageTransform(
       page.width - ((page.width - origin.right) * remaining).roundToInt(),
       page.height - ((page.height - origin.bottom) * remaining).roundToInt()
     )
-    if (pill) {
-      radius = remaining * origin.height() / 2f
+    // Carry the content with the top edge so both the chat and the returning row travel
+    // toward the tapped position. Keep the outline local to that moving surface.
+    page.translationY = oldTranslationY + crop.top
+    crop.offset(0, -crop.top)
+    page.translationZ = oldTranslationZ + rowLift * (minOf(t, remaining) / 0.2f).coerceIn(0f, 1f)
+    val focus = if (null == closingTime) {
+      minOf(1f, t / 0.06f, remaining / 0.5f)
     } else {
-      // Carry the content with the top edge so both the chat and the returning row travel
-      // toward the tapped position. Keep the outline local to that moving surface.
-      page.translationY = oldTranslationY + crop.top
-      crop.offset(0, -crop.top)
-      page.translationZ = oldTranslationZ + rowLift * (minOf(t, remaining) / 0.2f).coerceIn(0f, 1f)
-      val focus = if (null == closingTime) {
-        minOf(1f, t / 0.06f, remaining / 0.5f)
-      } else {
-        minOf(1f, closingTime / 0.34f, (1f - closingTime) / 0.28f)
-      }
-      radius = rowRadius * focus
-      ghost?.let { image ->
-        // Finish fading the chat before revealing the row, even after its edges have settled.
-        val surface = if (null == closingTime) remaining / 0.66f else closingTime / 0.34f
-        val row = if (null == closingTime) 1f - t / 0.34f else (closingTime - 0.34f) / 0.66f
-        image.foreground?.alpha = (18f * focus).roundToInt()
-        image.imageAlpha = (255f * row.coerceIn(0f, 1f)).roundToInt()
-        image.alpha = surface.coerceIn(0f, 1f)
-      }
+      minOf(1f, closingTime / 0.34f, (1f - closingTime) / 0.28f)
+    }
+    radius = rowRadius * focus
+    ghost?.let { image ->
+      // Finish fading the chat before revealing the row, even after its edges have settled.
+      val surface = if (null == closingTime) remaining / 0.66f else closingTime / 0.34f
+      val row = if (null == closingTime) 1f - t / 0.34f else (closingTime - 0.34f) / 0.66f
+      image.foreground?.alpha = (18f * focus).roundToInt()
+      image.imageAlpha = (255f * row.coerceIn(0f, 1f)).roundToInt()
+      image.alpha = surface.coerceIn(0f, 1f)
     }
     page.invalidateOutline()
   }
@@ -248,7 +243,7 @@ internal class PageTransform(
   fun finish() {
     source.alpha = sourceAlpha
     target?.alpha = targetAlpha
-    if (null == target && !pill) {
+    if (null == target) {
       page.translationY = oldTranslationY
       page.translationZ = oldTranslationZ
     }

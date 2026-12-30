@@ -17,11 +17,11 @@ internal class PlayPauseDrawable : Drawable() {
     motion = ValueAnimator.ofFloat(progress, end)
       .apply {
         this.duration = 190
-        addUpdateListener {
-          progress = it.animatedValue as Float
-          invalidateSelf()
+        this.addUpdateListener {
+          this@PlayPauseDrawable.progress = it.animatedValue as Float
+          this@PlayPauseDrawable.invalidateSelf()
         }
-        start()
+        this.start()
       }
   }
 

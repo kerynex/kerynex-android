@@ -27,7 +27,7 @@ class ConversationApi @Inject constructor(
     val request = ListConversationsRequest.newBuilder()
       .setLimit(limit)
       .apply {
-        beforeTime?.let { setBeforeTime(it) }
+        beforeTime?.let { this.setBeforeTime(it) }
       }
       .build()
 

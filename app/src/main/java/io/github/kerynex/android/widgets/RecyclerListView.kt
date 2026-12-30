@@ -55,16 +55,16 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
     empty = context.column()
       .apply {
         this.gravity = Gravity.CENTER
-        pad(24, 8)
-        put(ImageView(context)
+        this.pad(24, 8)
+        this.put(ImageView(context)
           .apply {
-            setImageResource(icon)
-            setColorFilter(context.colors.primary)
+            this.setImageResource(icon)
+            this.setColorFilter(context.colors.primary)
           }, 54.dpi, 54.dpi)
-        put(context.label(context.getString(title), 16, bold = true)
+        this.put(context.label(context.getString(title), 16, bold = true)
           .center(), gap = 14)
         if (0 != detail) {
-          put(context.label(context.getString(detail), 14, context.colors.onSurfaceVariant)
+          this.put(context.label(context.getString(detail), 14, context.colors.onSurfaceVariant)
             .center(), gap = 6)
         }
         this.contentDescription = listOf(title, detail)

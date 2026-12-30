@@ -1,69 +1,32 @@
 package io.github.kerynex.android.modules.search
 
-import android.content.Context
-import android.graphics.Typeface
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
-import android.widget.FrameLayout
+import android.widget.EditText
+import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import io.github.kerynex.android.R
-import io.github.kerynex.android.base.*
+import io.github.kerynex.android.base.BaseActivity
+import io.github.kerynex.android.base.Routes
+import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
-import io.github.kerynex.android.modules.theme.*
+import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
-
-private fun Context.searchPillContent() = label(caption(R.string.search_placeholder), 16, colors.onSurfaceVariant)
-  .single()
-  .apply {
-    this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-    this.compoundDrawablePadding = 14.dpi
-    setCompoundDrawablesRelativeWithIntrinsicBounds(symbol(Glyph.SEARCH, colors.onSurfaceVariant), null, null, null)
-    pad(18, 8)
-  }
-
-internal class MessageSearchHeader(context: Context) {
-  private val brand = context.label(context.caption(R.string.app_name), 22, context.colors.primary)
-    .single()
-    .apply {
-      this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-      this.maxWidth = 132.dpi
-    }
-  val pill = context.searchPillContent()
-  val root = context.row()
-    .apply {
-      this.isBaselineAligned = false
-      this.clipToPadding = false
-      pad(16, 8)
-      put(brand, WRAP_CONTENT)
-      put(pill, width = 0, height = 54.dpi, weight = 1f, gap = 12)
-    }
-
-  // Measure from the actual leading edge so font scaling and RTL keep both hints aligned.
-  val offset: Int
-    get() {
-      val start = if (View.LAYOUT_DIRECTION_RTL == root.layoutDirection) root.width - pill.right else pill.left
-      return (start - root.paddingStart).coerceAtLeast(0)
-    }
-
-  fun setExpansion(progress: Float) {
-    val fade = (progress / .25f).coerceIn(0f, 1f)
-    val distance = if (View.LAYOUT_DIRECTION_RTL == root.layoutDirection) 16.dpf else -16.dpf
-    brand.run {
-      alpha = 1f - fade
-      translationX = distance * fade
-    }
-  }
-}
+import kotlin.math.roundToInt
 
 internal class SearchActivity(
   private val usersFirst: Boolean,
   private val source: MessageSearchHeader? = null
 ) : BaseActivity(Routes.searchRoute(if (usersFirst) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES)) {
+  override val drawsOwnTransition = null != source
+  private lateinit var editor: EditText
+  private lateinit var results: SearchResults
   private lateinit var animateSearch: (Float) -> Unit
 
   init {
@@ -72,147 +35,126 @@ internal class SearchActivity(
     }
   }
 
+  override fun onCreateView(): View = with(host) {
+    val presenter = own(providers.search.get())
+    if (usersFirst) {
+      presenter.switchTab(SearchTab.USERS)
+    }
+    editor = field(if (usersFirst) R.string.contacts_search else R.string.search_placeholder)
+      .apply {
+        this.background = null
+        this.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        this.styleSearchText()
+        this.setOnEditorActionListener { _, action, _ ->
+          if (EditorInfo.IME_ACTION_SEARCH == action) {
+            this.hideIme()
+            true
+          } else {
+            false
+          }
+        }
+      }
+    val close = iconButton(Glyph.CLOSE, R.string.chat_close_search) {
+      if (editor.text.isEmpty()) {
+        back()
+      } else {
+        editor.text.clear()
+        focusSearch()
+      }
+    }.apply {
+      this.setColorFilter(colors.onSurfaceVariant)
+    }
+    editor.doAfterTextChanged { text ->
+      val description = if (text.isNullOrEmpty()) R.string.chat_close_search else R.string.search_clear
+      close.run {
+        contentDescription = getString(description)
+        setTag(R.id.localized_description, description)
+      }
+      presenter.updateQuery(text.toString())
+    }
+    val surface = box(colors.surface, SEARCH_HEIGHT / 2)
+    val pill = row().apply {
+      this.background = surface
+      this.isBaselineAligned = false
+      this.put(editor, 0, MATCH_PARENT, 1f)
+      this.put(close, 48.dpi, MATCH_PARENT)
+    }
+    results = SearchResults(host, presenter, usersFirst, { id, message ->
+      editor.hideIme()
+      presenter.remember(id)
+      open(Routes.chatRoute(id, message))
+    }) { user: ContactData ->
+      editor.hideIme()
+      contact(user.userId)?.let { presenter.remember(it, user) }
+    }
+    val root = column().apply {
+      this.clipChildren = false
+      this.isClickable = true
+      this.addView(pill, LinearLayout.LayoutParams(MATCH_PARENT, SEARCH_HEIGHT.dpi).apply {
+        this.setMargins(SEARCH_INSET.dpi, SEARCH_TOP.dpi, SEARCH_INSET.dpi, 0)
+      })
+      this.put(results.root, height = 0, weight = 1f, gap = 2)
+    }
+    animateSearch = { progress ->
+      val remaining = 1f - progress
+      val reveal = ((progress - .16f) / .84f).coerceIn(0f, 1f)
+      root.setBackgroundColor(ColorUtils.setAlphaComponent(colors.background, (255 * progress).roundToInt()))
+      surface.setColor(ColorUtils.blendARGB(colors.surfaceVariant, colors.surface, progress))
+      pill.run {
+        translationY = (source?.travel ?: 0f) * remaining
+        elevation = 2.dpf * progress
+      }
+      close.run {
+        alpha = progress
+        rotation = -90f * remaining
+        scaleX = .66f + .34f * progress
+        scaleY = scaleX
+      }
+      results.root.run {
+        alpha = reveal
+        translationY = 24.dpf * (1f - reveal)
+      }
+    }
+    // Restored pages, direct routes and disabled animations start in their final pose.
+    animateSearch(1f)
+    watch(presenter.uiState) { state ->
+      results.render(state)
+      if (state.friendRequestSent) {
+        notice(getString(R.string.search_friend_request_sent))
+        presenter.consumeFriendRequestSent()
+      }
+    }
+    editor.post { focusSearch() }
+    root
+  }
+
+  private fun focusSearch() {
+    if (isCurrentPage() && editor.isShown && editor.requestFocus()) {
+      WindowCompat.getInsetsController(host.window, editor).show(WindowInsetsCompat.Type.ime())
+    }
+  }
+
+  override fun interceptBack(): Boolean {
+    val ime = WindowInsetsCompat.Type.ime()
+    if (true == ViewCompat.getRootWindowInsets(editor)?.isVisible(ime)) {
+      WindowCompat.getInsetsController(host.window, editor).hide(ime)
+      return true
+    }
+    return false
+  }
+
   override fun onTransitionProgress(progress: Float, opening: Boolean) {
     source?.setExpansion(progress)
     animateSearch(progress)
   }
 
-  override fun onCreateView(): View = with(host) {
-    pillTransition = true
-    val presenter = own(providers.search.get())
-    if (usersFirst) {
-      presenter.switchTab(SearchTab.USERS)
-    }
-    val search = field(R.string.search_placeholder)
-      .apply {
-        this.background = null
-        this.includeFontPadding = false
-        this.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        pad(0, 0)
-      }
-    search.post {
-      fun focus() {
-        if (search.isShown && search.requestFocus()) {
-          getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            ?.showSoftInput(search, 0)
-        }
-      }
-      if (!deferUntilTransitionEnds(::focus)) {
-        focus()
-      }
-    }
-    search.doAfterTextChanged { presenter.updateQuery(it.toString()) }
-    val list = items()
-    val messages = action(caption(R.string.search_tab_messages)) { presenter.switchTab(SearchTab.MESSAGES) }
-    val usersTab = action(caption(R.string.search_tab_users)) { presenter.switchTab(SearchTab.USERS) }
-    watch(presenter.uiState) { state ->
-      val users = SearchTab.USERS == state.activeTab
-      messages.setTextColor(if (users) colors.secondary else colors.primary)
-      usersTab.setTextColor(if (users) colors.primary else colors.secondary)
-      if (state.friendRequestSent) {
-        notice(getString(R.string.search_friend_request_sent))
-        presenter.consumeFriendRequestSent()
-      }
-      list.showRows(buildList {
-        if (users) {
-          state.userResults.forEach { user ->
-            val friend = user.userId in state.contactIds
-            add(ListRow("user" + user.userId, user to friend) {
-              val add = if (friend) null else iconButton(Glyph.ADD, R.string.search_add_friend) { presenter.sendFriendRequest(user.userId) }
-              entry(user.displayName(), user.username, avatar(user.displayName(), user.avatarURL), add) { contact(user.userId) }
-            })
-          }
-        } else {
-          state.messageResults.forEach { message ->
-            add(ListRow(message.conversationId + "-" + message.messageId, message) {
-              entry(message.textSnippet, getString(R.string.chat_user_fallback, message.senderId)) {
-                search.hideIme()
-                open(Routes.chatRoute(message.conversationId, message.messageId))
-              }
-            })
-          }
-          if (state.messageResults.isNotEmpty() && state.hasMoreMessages) {
-            add(ListRow("more", Unit) { action(caption(R.string.chat_search_more), click = presenter::loadMoreMessages) })
-          }
-        }
-        if (isEmpty() || state.isLoading || null != state.error) {
-          val hint = when {
-            state.isLoading       -> R.string.loading
-            null != state.error   -> R.string.search_failed
-            state.query.isBlank() -> if (users) R.string.search_hint else R.string.search_hint_messages
-            users                 -> R.string.search_no_results
-            else                  -> R.string.search_no_messages
-          }
-          list.emptyState(R.drawable.ic_ms_search_off, hint)
-        }
-      })
-    }
-    val toolbar = navigationRow()
-    val arrow = toolbar.putBack(action = ::back)
-    val clear = iconButton(Glyph.CLOSE, R.string.search_clear) { search.text.clear() }
-    val prompt = searchPillContent()
-      .apply {
-        this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        this.alpha = 0f
-      }
-    val header = FrameLayout(host)
-      .apply {
-        toolbar.run {
-          grow(search)
-          put(clear, 46.dpi, 46.dpi)
-        }
-        addView(toolbar, MATCH_PARENT, TOP_BAR_HEIGHT.dpi)
-        addView(prompt, FrameLayout.LayoutParams(MATCH_PARENT, 54.dpi, Gravity.START or Gravity.CENTER_VERTICAL)
-          .apply {
-            this.marginStart = 16.dpi + (source?.offset ?: 0)
-            this.marginEnd = 16.dpi
-          })
-      }
-    val results = column()
-      .apply {
-        put(row()
-          .apply {
-            grow(messages)
-            grow(usersTab)
-          })
-        grow(list)
-      }
-    val root = column()
-      .apply {
-        put(header, height = 70.dpi)
-        grow(results)
-      }
-    animateSearch = { progress ->
-      // Use both measured text edges so the two hints coincide throughout the crossfade.
-      val shift = if (View.LAYOUT_DIRECTION_RTL == root.layoutDirection) {
-        (prompt.right - prompt.compoundPaddingStart) - (search.right - search.compoundPaddingStart)
-      } else {
-        (prompt.left + prompt.compoundPaddingStart) - (search.left + search.compoundPaddingStart)
-      }
-      val vertical = (header.height - toolbar.height) / 2f
-      toolbar.translationY = vertical * (1f - progress)
-      prompt.translationY = -vertical * progress
-      val controls = ((progress - 0.08f) / 0.45f).coerceIn(0f, 1f)
-      val content = ((progress - 0.28f) / 0.58f).coerceIn(0f, 1f)
-      root.setBackgroundColor(ColorUtils.blendARGB(colors.surfaceVariant, colors.background, progress))
-      prompt.run {
-        alpha = 1f - controls
-        translationX = -shift * progress
-      }
-      search.run {
-        alpha = controls
-        translationX = shift * (1f - progress)
-      }
-      arrow.run {
-        alpha = controls
-        translationX = shift * (1f - progress)
-      }
-      clear.alpha = controls
-      results.run {
-        alpha = content
-        translationY = 12.dpf * (1f - content)
-      }
-    }
-    root
+  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
+    results.setKeyboardInset((keyboard - bars).coerceAtLeast(0))
+    return bars
+  }
+
+  override fun onDestroy() {
+    results.close()
+    super.onDestroy()
   }
 }

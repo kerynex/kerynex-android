@@ -143,6 +143,66 @@ class ChatInteractionTest {
   }
 
   @Test
+  fun historyTracksTheComposerThroughKeyboardOpenAndClose() = onHost {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val storage = SecureStorage(context)
+    check(!storage.hasTokens())
+    val db = LocalDataStore(context)
+    val positions = ReadingPositions(context, storage)
+    val key = runBlocking { positions.key(conversation) }
+    val messages = (1L..44L).map {
+      MessageData(conversation, it, 7, MessageContent.Text("keyboard $it"), null, null, 1700000000000L + it * 1000, false, false)
+    }
+    try {
+      positions.save(key, null)
+      db.upsertMessages(messages)
+      openChat()
+      awaitView("latest message") { null != history.text("keyboard 44") && 1f == history.alpha }
+      val position = 12
+      onActivity { host ->
+        val layout = host.history.layoutManager as LinearLayoutManager
+        assertFalse(layout.isAutoMeasureEnabled)
+        assertTrue(host.history.hasFixedSize())
+        layout.scrollToPositionWithOffset(position, -12)
+      }
+      fun LauncherActivity.bottomOffset(): Int? {
+        val layout = history.layoutManager as LinearLayoutManager
+        val row = layout.findViewByPosition(position) ?: return null
+        return history.height - history.paddingBottom - layout.getDecoratedBottom(row)
+      }
+      awaitView("reading before IME") { -12 == bottomOffset() }
+      var initialHeight = 0
+      val frames = mutableListOf<Pair<Int, Int?>>()
+      lateinit var observer: ViewTreeObserver.OnPreDrawListener
+      onActivity { host ->
+        initialHeight = host.history.height
+        observer = ViewTreeObserver.OnPreDrawListener {
+          frames.add(host.history.height to host.bottomOffset())
+          true
+        }
+        host.front.viewTreeObserver.addOnPreDrawListener(observer)
+        val input = host.front.tree().filterIsInstance<EditText>().first { it.isShown }
+        input.requestFocus()
+        androidx.core.view.WindowCompat.getInsetsController(host.window, input).show(WindowInsetsCompat.Type.ime())
+      }
+      awaitView("list rising with IME") { history.height < initialHeight - initialHeight / 6 }
+      SystemClock.sleep(450L)
+      onActivity { host ->
+        androidx.core.view.WindowCompat.getInsetsController(host.window, host.front).hide(WindowInsetsCompat.Type.ime())
+      }
+      awaitView("list returning with IME") { initialHeight == history.height }
+      onActivity { host ->
+        host.front.viewTreeObserver.removeOnPreDrawListener(observer)
+        assertTrue("Bottom offsets during IME motion $frames", frames.isNotEmpty() && frames.all { -12 == it.second })
+      }
+    } finally {
+      db.deleteMessages(conversation.toLong(), messages.map { it.messageId })
+      positions.save(key, null)
+      db.close()
+    }
+  }
+
+  @Test
   fun switchesBetweenRealImeAndEmojiAtTheSameHeightAndReplacesSelection() = onHost {
     openChat()
     fun LauncherActivity.input() = front.tree()

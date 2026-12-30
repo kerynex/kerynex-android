@@ -1,9 +1,8 @@
 package io.github.kerynex.android.modules.profile
 
 import android.Manifest
-import android.content.Intent
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
-import android.provider.MediaStore
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.Gravity
 import android.view.View
@@ -11,15 +10,17 @@ import android.widget.ImageButton
 import android.widget.FrameLayout
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.*
 
 internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
@@ -27,11 +28,19 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
   private lateinit var stage: FrameLayout
   private lateinit var content: View
   private var panel: AvatarPanel? = null
-  private var pendingPhoto: File? = null
   private lateinit var badge: AvatarEditDrawable
   private lateinit var edit: ImageButton
-  private val drawing = MotionClock.Track(270L, { tick ->
+  private val drawing = MotionClock.Track(540L, { tick ->
     badge.progress = MotionClock.ease.getInterpolation(tick)
+    // Settle the entrance before the independent pencil-to-camera motion takes over.
+    val rise = (tick / .32f).coerceAtMost(1f)
+    val stretch = (.26f * sin(5.0 * PI * tick) * (1f - tick) * (1f - tick)).toFloat()
+    val scale = 1f - .54f * (1f - rise) * (1f - rise)
+    edit.run {
+      alpha = rise
+      scaleX = scale - stretch
+      scaleY = scale + stretch
+    }
   })
   private var active = false
   private var closingFrom = 0f
@@ -39,8 +48,8 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
   override fun onCreateView(): View = with(host) {
     val name = field(R.string.edit_profile_nickname, floating = true)
     val signature = field(R.string.edit_profile_signature, floating = true)
-    val username = label(size = 16)
-    // Reserve the final camera position above the sheet even in landscape. Ignore temporary IME height.
+    val username = label(size = 16, color = colors.primary).center().single()
+    // Keep the header together when the keyboard opens in a short window.
     val windowRoot = window.decorView
     val insets = ViewCompat.getRootWindowInsets(windowRoot)
       ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -50,32 +59,27 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
       resources.configuration.screenHeightDp.dpi
     }
     val compact = 510.dpi >= height
-    val edge = if (680.dpi >= height) Gravity.TOP else Gravity.BOTTOM
-    val avatarSize = if (compact) AvatarPanel.SIZE else 108
+    val avatarSize = if (compact) 72 else 108
+    val photoSize = (avatarSize + 20).dpi
     val face = FrameLayout(host)
     sharedElement = face
     badge = AvatarEditDrawable(colors.primary, colors.onPrimary)
     edit = ImageButton(host)
       .apply {
+        this.alpha = 0f
         this.contentDescription = getString(R.string.avatar_edit)
-        setTag(R.id.localized_description, R.string.avatar_edit)
-        setImageDrawable(badge)
-        press(radius = AvatarPanel.SIZE / 2) { choosePicture() }
-        this.foreground = background
-        this.background = null
-        pad(0, 0)
+        this.setTag(R.id.localized_description, R.string.avatar_edit)
+        this.setImageDrawable(badge)
+        val inset = (AvatarPanel.TARGET - AvatarPanel.SIZE) / 2
+        this.press(radius = AvatarPanel.SIZE / 2) { choosePicture() }
+        this.foreground = InsetDrawable(background, inset.dpi)
+        this.background = InsetDrawable(box(colors.background, 18), (inset - 2).dpi)
+        this.pad(inset, inset)
       }
     val photo = FrameLayout(host)
       .apply {
-        if (compact) {
-          this.minimumWidth = (AvatarPanel.SIZE * 2 + 8).dpi
-        }
-        val avatarGravity = if (compact) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
-        val editGravity = Gravity.END or (if (compact) Gravity.CENTER_VERTICAL else edge)
-        addView(face, FrameLayout.LayoutParams(avatarSize.dpi, avatarSize.dpi, avatarGravity))
-        addView(edit, FrameLayout.LayoutParams(AvatarPanel.SIZE.dpi, AvatarPanel.SIZE.dpi, editGravity))
-        setOnClickListener { choosePicture() }
-        this.contentDescription = getString(R.string.avatar_edit)
+        this.addView(face, FrameLayout.LayoutParams(avatarSize.dpi, avatarSize.dpi, Gravity.CENTER))
+        this.addView(edit, FrameLayout.LayoutParams(AvatarPanel.TARGET.dpi, AvatarPanel.TARGET.dpi, Gravity.END or Gravity.BOTTOM))
       }
     val save = progressButton(R.string.save) {
       presenter.setNickname(name.text.toString())
@@ -90,20 +94,20 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
         initialized = true
         name.setText(state.nickname)
         signature.setText(state.signature)
-        username.text = state.username
+        username.text = state.username.asHandle()
       }
       if (state.loaded && (url != state.avatarURL || state.avatarURL.isBlank() && initials != state.nickname)) {
         initials = state.nickname
         url = state.avatarURL
-        face.removeAllViews()
-        face.addView(avatar(state.nickname, url, avatarSize), MATCH_PARENT, MATCH_PARENT)
+        face.bindProfilePhoto(state.nickname, url, avatarSize) { presentActivity(it) }
       }
       name.isEnabled = initialized && !state.isSaving
       signature.isEnabled = name.isEnabled
       save.loading = state.isSaving
       save.isEnabled = initialized
       edit.isEnabled = name.isEnabled
-      photo.isEnabled = name.isEnabled
+      face.isEnabled = name.isEnabled
+      username.isVisible = username.text.isNotBlank()
       if (null != state.error) {
         notice(getString(if (state.loaded) R.string.profile_save_failed else R.string.profile_load_failed))
       }
@@ -113,33 +117,29 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
     }
     content = column()
       .apply {
-        val title = caption(R.string.edit_profile_title)
-        put(if (compact) top(title, ::back, photo) else top(title, ::back))
-        grow(scrollForm(column()
+        this.put(top(caption(R.string.edit_profile_title), ::back))
+        this.grow(scrollForm(column()
           .apply {
             this.gravity = Gravity.CENTER_HORIZONTAL
-            pad(18, 16)
-            if (!compact) {
-              put(photo, 128.dpi, 128.dpi)
-            }
-            put(name, gap = if (compact) 0 else 22)
-            put(signature, gap = 12)
-            put(label(caption(R.string.edit_profile_username), 14, colors.secondary), gap = 18)
-            put(username, gap = 6)
-            put(save, gap = 24)
+            this.pad(18, 16)
+            this.put(photo, photoSize, photoSize)
+            this.put(username, gap = 4)
+            this.put(name, gap = if (compact) 12 else 22)
+            this.put(signature, gap = 12)
+            this.put(save, gap = 24)
           }))
       }
     stage = FrameLayout(host)
-      .apply { addView(content, MATCH_PARENT, MATCH_PARENT) }
+      .apply { this.addView(content, MATCH_PARENT, MATCH_PARENT) }
     stage
   }
 
   override fun interceptBack(): Boolean {
-    val open = panel ?: return false
-    if (!open.showing) {
+    val sheet = panel ?: return false
+    if (!sheet.showing) {
       return false
     }
-    open.dismiss()
+    sheet.back()
     return true
   }
 
@@ -172,6 +172,7 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
   override fun onTransitionProgress(progress: Float, opening: Boolean) {
     if (!opening) {
       badge.progress = closingFrom * ((progress - .55f) / .45f).coerceIn(0f, 1f)
+      edit.alpha = minOf(edit.alpha, badge.progress * 4f)
     }
   }
 
@@ -181,11 +182,13 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
     }
     host.currentFocus?.hideIme()
     drawing.finish()
-    val album = panel ?: AvatarPanel(host, content, edit, badge, ::requestAccess, ::systemPicker, { crop(it) }, ::camera)
-      .also {
-        panel = it
-        stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
-      }
+    val album = panel ?: AvatarPanel(
+      host, content, badge, ::requestAccess, ::systemPicker, { crop(it) }, ::requestCamera,
+      { file -> crop(Uri.fromFile(file), file) }
+    ).also {
+      panel = it
+      stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
+    }
     album.show()
   }
 
@@ -215,65 +218,32 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
     stage.post {
       if (active && (panel?.ready ?: false)) {
         panel?.dismiss(immediate = true)
-        pendingPhoto = null
         presentActivity(AvatarCropActivity(uri, file, presenter))
       } else if (null != file) {
-        discardPhoto(file)
+        Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext) { file.delete() }
       }
     }
   }
 
-  private fun camera() {
-    if (!active || null != pendingPhoto || !(panel?.ready ?: false)) {
+  private fun requestCamera(start: () -> Unit) {
+    if (!active || !(panel?.ready ?: false)) {
       return
     }
     host.prompt(this, Manifest.permission.CAMERA) { granted ->
-      if (!granted) {
-        host.notice(host.getString(R.string.qr_unavailable))
-        return@prompt
-      }
-      lifetime.launch {
-        val directory = File(host.cacheDir, "camera")
-        val file = File(directory, "avatar-${java.util.UUID.randomUUID()}.jpg")
-        pendingPhoto = file
-        try {
-          val uri = withContext(Dispatchers.IO) {
-            directory.mkdirs()
-            check(file.createNewFile())
-            FileProvider.getUriForFile(host, host.packageName + ".fileprovider", file)
+      if (granted) {
+        stage.post {
+          if (active && true == panel?.ready) {
+            start()
           }
-          if (!active || !(panel?.ready ?: false)) {
-            discardPhoto(file)
-            return@launch
-          }
-          val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-            .putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-          host.launch(this@EditProfileActivity, intent) {
-            if (null != it) {
-              crop(uri, file)
-            } else {
-              discardPhoto(file)
-            }
-          }
-        } catch (x: Throwable) {
-          discardPhoto(file)
-          ensureActive()
-          host.notice(host.getString(R.string.qr_unavailable))
         }
+      } else {
+        host.notice(host.getString(R.string.qr_unavailable))
       }
     }
-  }
-
-  private fun discardPhoto(file: File) {
-    if (pendingPhoto === file) {
-      pendingPhoto = null
-    }
-    Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext) { file.delete() }
   }
 
   override fun onDestroy() {
-    pendingPhoto?.let(::discardPhoto)
+    drawing.cancel()
     panel?.destroy()
     super.onDestroy()
   }

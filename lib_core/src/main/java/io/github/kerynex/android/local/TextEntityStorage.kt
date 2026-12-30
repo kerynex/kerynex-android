@@ -8,12 +8,12 @@ import org.json.JSONObject
 internal fun List<TextEntityData>.encodeTextEntities(): String = JSONArray(map { entity ->
   JSONObject()
     .apply {
-      put("type", if (entity.type == MessageEntityType.UNRECOGNIZED) 0 else entity.type.number)
-      put("offset", entity.offset)
-      put("length", entity.length)
-      put("user_id", entity.userId)
-      put("is_all", entity.isAll)
-      put("value", entity.value)
+      this.put("type", if (entity.type == MessageEntityType.UNRECOGNIZED) 0 else entity.type.number)
+      this.put("offset", entity.offset)
+      this.put("length", entity.length)
+      this.put("user_id", entity.userId)
+      this.put("is_all", entity.isAll)
+      this.put("value", entity.value)
     }
 })
   .toString()

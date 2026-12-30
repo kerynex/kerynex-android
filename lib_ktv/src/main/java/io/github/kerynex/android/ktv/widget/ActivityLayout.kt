@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.animation.LinearInterpolator
@@ -24,6 +25,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   private val activities = mutableListOf<Entry>()
   private val easing = PathInterpolator(0f, 0f, 0.2f, 1f)
   private var pageMotion: ValueAnimator? = null
+  private var enteringRoot = false
+  private var movingRoot = false
+  private var dismissing = false
   private var started = false
   private var companionPage: Entry? = null
   val routes: List<String> get() = activities.map { it.activity.route }
@@ -36,14 +40,80 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     check(activities.isEmpty())
     push(root)
     restored.forEach { push(it) }
+    enteringRoot = root.rootFromBottom && restored.isEmpty()
     onActivityChanged?.invoke(activities.last().activity, true)
   }
+
+  fun replaceRoot(root: VirtualActivity, restored: List<VirtualActivity>, startNow: Boolean) {
+    val previous = activities.lastOrNull()
+    val outgoing = true == previous?.activity?.rootFromBottom && !root.rootFromBottom
+    val retain = startNow && null != previous && previous.view.isLaidOut &&
+      (outgoing || root.rootFromBottom) && ValueAnimator.areAnimatorsEnabled()
+    val position = previous?.view?.translationY ?: 0f
+    stop()
+    companionPage = null
+    // Retire the old routes immediately. Keep only their visible surface for the handoff.
+    activities.asReversed().forEach { entry ->
+      if (retain && entry === previous) {
+        entry.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (outgoing) {
+          startViewTransition(entry.view)
+          removeView(entry.view)
+        }
+      } else {
+        removeView(entry.view)
+        entry.activity.destroy()
+      }
+    }
+    activities.clear()
+    bind(root, restored)
+    if (startNow) {
+      start()
+    }
+    if (retain) {
+      if (outgoing) {
+        previous.view.translationY = position
+        slideRoot(previous.view, false)
+      }
+      afterPageMotion {
+        if (outgoing) {
+          endViewTransition(previous.view)
+        } else {
+          removeView(previous.view)
+        }
+        previous.activity.destroy()
+      }
+    }
+  }
+
+  fun dismissRoot(complete: () -> Unit) {
+    if (dismissing) {
+      return
+    }
+    dismissing = true
+    val view = activities.last().view
+    pageMotion?.let { motion ->
+      if (motion.isStarted) {
+        motion.cancel()
+      } else {
+        motion.end()
+      }
+    }
+    slideRoot(view, false)
+    afterPageMotion(complete)
+  }
+
+  override fun onInterceptTouchEvent(event: MotionEvent) = movingRoot || super.onInterceptTouchEvent(event)
 
   fun start() {
     if (!started) {
       started = true
-      activities.last().activity
-        .start()
+      val top = activities.last()
+      top.activity.start()
+      if (enteringRoot) {
+        enteringRoot = false
+        slideRoot(top.view, true)
+      }
     }
   }
 
@@ -63,6 +133,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   fun close() {
     stop()
+    dismissing = false
     companionPage = null
     activities.run {
       asReversed()
@@ -72,7 +143,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     removeAllViews()
   }
 
-  fun onBackPressed(): Boolean = pop(activities.last().activity)
+  fun onBackPressed(): Boolean = currentActivity?.let(::pop) ?: false
 
   fun lastMatching(predicate: (VirtualActivity) -> Boolean) = activities.lastOrNull { predicate(it.activity) }?.activity
 
@@ -93,7 +164,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       }
       view.visibility = View.VISIBLE
     }
-    if (split && null != master) {
+    if (split) {
       position(master, listWidth, 0)
       if (top !== master) {
         position(top, LayoutParams.MATCH_PARENT, listWidth)
@@ -256,7 +327,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     val initial = page.progress
     // On a full return the card reaches the row in 240 ms. Keep the last 60 ms for
     // the avatar and text to come into focus. Interrupted openings reverse in place.
-    val collapse = if (!opening && 1f == initial && !page.pillTransition && null == page.sharedElement) {
+    val collapse = if (!opening && 1f == initial && !page.drawsOwnTransition && null == page.sharedElement) {
       PathInterpolator(0.5f, 0f, 0.14f, 1f)
     } else {
       null
@@ -275,15 +346,21 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
           return true
         }
         observer.removeOnPreDrawListener(this)
+        if (page.drawsOwnTransition) {
+          motion.duration = if (opening) 260L else (240L * initial).toLong()
+          motion.interpolator = PathInterpolator(.24f, 0f, .18f, 1f)
+          motion.start()
+          return true
+        }
         val anchor = entrance ?: if (ready) PageAnchor.capture(this@ActivityLayout, page.origin?.invoke()) else null
         val target = page.sharedElement
-        val snapshot = if (page.pillTransition) null else anchor?.snapshotFor(target, opening)
-        if (null != anchor && (page.pillTransition || null != snapshot)) {
+        val snapshot = anchor?.snapshotFor(target, opening)
+        if (null != anchor && null != snapshot) {
           transform = PageTransform(this@ActivityLayout, view, anchor, target, opening, snapshot, page.rowTransitionTint)
-          val duration = when {
-            page.pillTransition -> if (opening) 300L else 240L
-            null != target      -> if (opening) 275L else 240L
-            else                -> if (opening) 320L else 300L
+          val duration = if (null != target) {
+            if (opening) 275L else 240L
+          } else {
+            if (opening) 320L else 300L
           }
           motion.duration = if (opening) duration else (duration * initial).toLong()
           motion.interpolator = if (null == collapse) PathInterpolator(0.3f, 0f, 0.2f, 1f) else LinearInterpolator()
@@ -299,7 +376,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     motion.addUpdateListener {
       val value = it.animatedValue as Float
       val active = transform
-      if (null != active) {
+      if (page.drawsOwnTransition) {
+        page.transition(value, opening)
+      } else if (null != active) {
         val elapsed = 1f - value
         val progress = if (null == collapse) value else 1f - collapse.getInterpolation((elapsed / 0.8f).coerceAtMost(1f))
         active.setProgress(progress, if (null == collapse) null else elapsed)
@@ -317,7 +396,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
           pageMotion = null
           transform?.finish()
           underlying.alpha = 1f
-          if (opening && null == transform) {
+          if (opening && null == transform && !page.drawsOwnTransition) {
             page.transition(1f, true)
           }
           complete()
@@ -330,6 +409,39 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   private fun canAnimatePage(activity: VirtualActivity) = started && activity === currentActivity && isAttachedToWindow && isLaidOut && 0 < width &&
     (Build.VERSION_CODES.O > Build.VERSION.SDK_INT || ValueAnimator.areAnimatorsEnabled())
+
+  private fun slideRoot(view: View, opening: Boolean) {
+    if (!ValueAnimator.areAnimatorsEnabled() || (!opening && !view.isLaidOut)) {
+      return
+    }
+    val initial = if (opening) 1f else (view.translationY / height.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val motion = ValueAnimator.ofFloat(initial, if (opening) 0f else 1f)
+    pageMotion = motion
+    movingRoot = true
+    motion.duration = if (opening) 300L else (250L * (1f - initial)).toLong()
+    motion.interpolator = if (opening) PathInterpolator(.2f, 0f, 0f, 1f) else PathInterpolator(.4f, 0f, .8f, 1f)
+    motion.addUpdateListener { view.translationY = height * (it.animatedValue as Float) }
+    // Cold launches can bind the root before we know the window height.
+    val prepare = object : ViewTreeObserver.OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        viewTreeObserver.removeOnPreDrawListener(this)
+        motion.start()
+        return true
+      }
+    }
+    motion.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        viewTreeObserver.removeOnPreDrawListener(prepare)
+        movingRoot = false
+        pageMotion = null
+      }
+    })
+    if (opening) {
+      viewTreeObserver.addOnPreDrawListener(prepare)
+    } else {
+      motion.start()
+    }
+  }
 
   private fun animatePage(view: View, revealed: View? = null, complete: () -> Unit = {}) {
     val forward = null == revealed

@@ -33,8 +33,8 @@ internal class RecordModeDrawable(private val size: Int, color: Int) : Drawable(
     .apply {
       this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
       this.addUpdateListener {
-        progress = it.animatedValue as Float
-        invalidateSelf()
+        this@RecordModeDrawable.progress = it.animatedValue as Float
+        this@RecordModeDrawable.invalidateSelf()
       }
     }
   private var opacity = 255

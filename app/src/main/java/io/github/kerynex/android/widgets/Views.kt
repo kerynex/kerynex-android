@@ -36,9 +36,9 @@ internal fun View.pad(horizontal: Int, vertical: Int) {
 internal fun Context.box(fill: Int, radius: Int = 12, stroke: Int? = null) = GradientDrawable()
   .apply {
     this.cornerRadius = radius.dpf
-    setColor(fill)
+    this.setColor(fill)
     if (null != stroke) {
-      setStroke(1.dpi, stroke)
+      this.setStroke(1.dpi, stroke)
     }
   }
 
@@ -84,7 +84,7 @@ internal fun Context.scroll(body: View) = ScrollView(this)
   .apply {
     this.isFillViewport = true
     this.isVerticalScrollBarEnabled = false
-    addView(body, MATCH_PARENT, WRAP_CONTENT)
+    this.addView(body, MATCH_PARENT, WRAP_CONTENT)
   }
 
 // Keep the viewport fixed. Only extend the manual scroll range for controls behind the keyboard.
@@ -104,12 +104,12 @@ internal fun Context.label(value: CharSequence = "", size: Int = 16, color: Int 
   TextView(this)
     .apply {
       if (value is Caption) {
-        setTag(R.id.localized_text, value)
+        this.setTag(R.id.localized_text, value)
       }
       this.text = value
       this.textSize = size.toFloat()
       this.includeFontPadding = false
-      setTextColor(color)
+      this.setTextColor(color)
       if (bold) {
         this.typeface = Typeface.DEFAULT_BOLD
       }
@@ -129,28 +129,28 @@ internal fun Context.action(text: CharSequence, primary: Boolean = false, click:
     .apply {
       this.minHeight = 46.dpi
       this.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(ink and 0xffffff or 0x80000000.toInt(), ink)))
-      press(if (primary) colors.primary else Color.TRANSPARENT, 22, click)
-      pad(14, 10)
+      this.press(if (primary) colors.primary else Color.TRANSPARENT, 22, click)
+      this.pad(14, 10)
     }
 }
 
 internal fun Context.field(hintId: Int, kind: Int = InputType.TYPE_CLASS_TEXT, floating: Boolean = false): EditText {
   val editor = if (floating) {
     FloatingField(this)
-      .apply { setPadding(16.dpi, 18.dpi, 16.dpi, 10.dpi) }
+      .apply { this.setPadding(16.dpi, 18.dpi, 16.dpi, 10.dpi) }
   } else {
     val palette = colors
     AppCompatEditText(this)
       .apply {
         this.background = StateListDrawable()
           .apply {
-            addState(intArrayOf(android.R.attr.state_focused), box(Color.TRANSPARENT)
-              .apply { setStroke(2.dpi, palette.primary) })
-            addState(intArrayOf(), box(Color.TRANSPARENT, stroke = palette.outline))
+            this.addState(intArrayOf(android.R.attr.state_focused), box(Color.TRANSPARENT)
+              .apply { this.setStroke(2.dpi, palette.primary) })
+            this.addState(intArrayOf(), box(Color.TRANSPARENT, stroke = palette.outline))
           }
-        setTextColor(palette.onSurface)
-        setHintTextColor(palette.onSurfaceVariant)
-        pad(16, 12)
+        this.setTextColor(palette.onSurface)
+        this.setHintTextColor(palette.onSurfaceVariant)
+        this.pad(16, 12)
       }
   }
   return editor.apply {
@@ -160,8 +160,8 @@ internal fun Context.field(hintId: Int, kind: Int = InputType.TYPE_CLASS_TEXT, f
     this.textSize = 16f
     this.minHeight = if (floating) 62.dpi else 52.dpi
     this.imeOptions = EditorInfo.IME_ACTION_NEXT
-    setHint(hintId)
-    setTag(R.id.localized_hint, hintId)
+    this.setHint(hintId)
+    this.setTag(R.id.localized_hint, hintId)
   }
 }
 
@@ -210,13 +210,13 @@ internal fun Context.entry(
   .apply {
     this.minimumHeight = 60.dpi
     if (null != click) {
-      press(action = click)
+      this.press(action = click)
     }
-    pad(16, 10)
+    this.pad(16, 10)
     if (null != icon) {
-      put(icon)
+      this.put(icon)
     }
-    val center = grow(column())
+    val center = this.grow(column())
     if (null != icon) {
       center.setPadding(12.dpi, 0, 8.dpi, 0)
     }
@@ -227,7 +227,7 @@ internal fun Context.entry(
         .single(), gap = 4)
     }
     if (null != suffix) {
-      put(suffix)
+      this.put(suffix)
     }
   }
 
@@ -236,14 +236,14 @@ internal const val TOP_BAR_HEIGHT = 58
 internal fun Context.navigationRow() = row()
   .apply {
     this.minimumHeight = TOP_BAR_HEIGHT.dpi
-    setPaddingRelative(0, 0, 8.dpi, 0)
+    this.setPaddingRelative(0, 0, 8.dpi, 0)
   }
 
 internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -> Unit): ImageButton {
   val arrow = context.iconButton(Glyph.BACK, description, action)
     .apply {
       this.scaleType = ImageView.ScaleType.CENTER
-      pad(0, 0)
+      this.pad(0, 0)
     }
   val touch = 48.dpi
   // Align the drawable itself. Taller actions must not move the back arrow.
@@ -258,16 +258,16 @@ internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -
 
 internal fun Context.top(title: CharSequence, back: (() -> Unit)? = null, vararg actions: View) = navigationRow()
   .apply {
-    setBackgroundColor(colors.surface)
+    this.setBackgroundColor(colors.surface)
     if (null == back) {
-      pad(8, 4)
+      this.pad(8, 4)
     } else {
-      putBack(action = back)
+      this.putBack(action = back)
     }
-    grow(label(title, if (null == back) 24 else 20, colors.onSurface, true)
+    this.grow(label(title, if (null == back) 24 else 20, colors.onSurface, true)
       .single()
-      .apply { pad(8, 4) })
-    actions.forEach { put(it) }
+      .apply { this.pad(8, 4) })
+    actions.forEach { this.put(it) }
   }
 
 internal fun Context.items() = RecyclerListView(this)
@@ -284,4 +284,4 @@ internal fun RecyclerView.showRows(rows: List<ListRow>) {
 }
 
 internal fun Context.section(text: CharSequence) = label(text, 14, colors.primary, true)
-  .apply { pad(16, 12) }
+  .apply { this.pad(16, 12) }

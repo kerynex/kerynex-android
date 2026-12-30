@@ -99,9 +99,10 @@ object ManagerModule {
   @Singleton
   fun provideSearchManager(
     contactApi: ContactApi,
-    localDataStore: LocalDataStore
+    localDataStore: LocalDataStore,
+    storage: SecureStorage
   ): SearchManager =
-    SearchManager(contactApi, localDataStore)
+    SearchManager(contactApi, localDataStore, storage)
 
   @Provides
   @Singleton

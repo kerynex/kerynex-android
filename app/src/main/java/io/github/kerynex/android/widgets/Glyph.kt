@@ -16,6 +16,7 @@ internal enum class Glyph(val resource: Int) {
   ME(R.drawable.ic_ms_person),
   ADD(R.drawable.ic_ms_add),
   SCAN(R.drawable.ic_ms_qr_code_scanner),
+  ADD_FRIEND(R.drawable.ic_ms_person_add),
   CREATE_GROUP(R.drawable.ic_ms_groups),
   LIGHT_ON(R.drawable.ic_ms_flashlight_on),
   LIGHT_OFF(R.drawable.ic_ms_flashlight_off),
@@ -25,23 +26,24 @@ internal enum class Glyph(val resource: Int) {
   SEND(R.drawable.ic_ms_send),
   CLOSE(R.drawable.ic_ms_close),
   DOWN(R.drawable.ic_ms_keyboard_arrow_down),
-  GROUP(R.drawable.ic_ms_more_vert),
+  MORE(R.drawable.ic_ms_more_vert),
   CAMERA(R.drawable.ic_ms_photo_camera),
+  SWITCH_CAMERA(R.drawable.ic_ms_flip_camera_android),
   GALLERY(R.drawable.ic_ms_photo_library)
 }
 
 internal fun Context.symbol(icon: Glyph, ink: Int = colors.onSurface) =
   checkNotNull(getDrawable(icon.resource))
     .mutate()
-    .apply { setTint(ink) }
+    .apply { this.setTint(ink) }
 
 internal fun Context.iconButton(icon: Glyph, description: Int, action: () -> Unit) = ImageButton(this)
   .apply {
     this.minimumWidth = 46.dpi
     this.minimumHeight = 46.dpi
     this.contentDescription = getString(description)
-    setTag(R.id.localized_description, description)
-    setImageDrawable(symbol(icon))
-    press(radius = 24, action = action)
-    pad(10, 10)
+    this.setTag(R.id.localized_description, description)
+    this.setImageDrawable(symbol(icon))
+    this.press(radius = 24, action = action)
+    this.pad(10, 10)
   }

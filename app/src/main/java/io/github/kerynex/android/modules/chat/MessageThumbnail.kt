@@ -24,7 +24,7 @@ internal class MessageThumbnail(context: Context, attrs: AttributeSet?, style: I
 
   private var photoWidth = 0
   private var photoHeight = 0
-  private var resolve: ((Boolean) -> Job)? = null
+  private var resolve: ((Boolean) -> Job?)? = null
   private var pending: Job? = null
   private var requests: RequestManager? = null
   private val retry = Runnable { pending = resolve?.invoke(true) }
@@ -53,6 +53,13 @@ internal class MessageThumbnail(context: Context, attrs: AttributeSet?, style: I
     val height = (photoHeight.toDouble() * target / source).roundToInt()
       .coerceAtLeast(1)
     setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
+  }
+
+  fun preview(source: String) {
+    resolve = {
+      display(source, true)
+      null
+    }
   }
 
   fun load(scope: CoroutineScope, presenter: ChatPresenter, fileId: String) {

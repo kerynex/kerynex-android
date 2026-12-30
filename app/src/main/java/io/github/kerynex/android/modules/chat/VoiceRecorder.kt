@@ -40,31 +40,31 @@ class VoiceRecorder(private val context: Context) {
 
     try {
       nextRecorder.apply {
-        setAudioSource(MediaRecorder.AudioSource.MIC)
-        setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        setAudioEncodingBitRate(96_000)
-        setAudioSamplingRate(44_100)
+        this.setAudioSource(MediaRecorder.AudioSource.MIC)
+        this.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        this.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        this.setAudioEncodingBitRate(96_000)
+        this.setAudioSamplingRate(44_100)
         if (null != onLimit) {
-          setMaxDuration(RecordPolicy.AUDIO_LIMIT_MS)
-          setMaxFileSize(RecordPolicy.MAX_BYTES)
-          setOnInfoListener { source, what, _ ->
+          this.setMaxDuration(RecordPolicy.AUDIO_LIMIT_MS)
+          this.setMaxFileSize(RecordPolicy.MAX_BYTES)
+          this.setOnInfoListener { source, what, _ ->
             if (source === recorder && !limited &&
               (MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED == what || MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED == what)
             ) {
-              limited = true
+              this@VoiceRecorder.limited = true
               onLimit()
             }
           }
-          setOnErrorListener { source, _, _ ->
+          this.setOnErrorListener { source, _, _ ->
             if (source === recorder) {
               onError?.invoke()
             }
           }
         }
-        setOutputFile(target.absolutePath)
-        prepare()
-        start()
+        this.setOutputFile(target.absolutePath)
+        this.prepare()
+        this.start()
       }
       outputFile = target
       recorder = nextRecorder

@@ -201,7 +201,12 @@ class LauncherActivity : AppCompatActivity() {
     }
     onBackPressedDispatcher.addCallback(this) {
       val active = pages.currentActivity as? BaseActivity
-      if (null == active || (!active.interceptBack() && !pages.onBackPressed())) {
+      if (true == active?.interceptBack() || pages.onBackPressed()) {
+        return@addCallback
+      }
+      if (active is LoginActivity) {
+        pages.dismissRoot { finish() }
+      } else {
         finish()
       }
     }
@@ -281,7 +286,6 @@ class LauncherActivity : AppCompatActivity() {
 
   internal fun authenticate(signedIn: Boolean, restored: List<String> = emptyList()) {
     currentFocus?.hideIme()
-    pages.close()
     session = if (signedIn) storage.notificationSession() else null
     if (!signedIn) {
       foreground?.isForeground = false
@@ -290,10 +294,7 @@ class LauncherActivity : AppCompatActivity() {
     val target = if (signedIn) pending?.routeFor(storage) else null
     pending = null
     val stack = if (null != target) listOf(target) else restored
-    pages.bind(if (signedIn) HomeActivity() else LoginActivity(), stack.mapNotNull(::page))
-    if (started) {
-      pages.start()
-    }
+    pages.replaceRoot(if (signedIn) HomeActivity() else LoginActivity(), stack.mapNotNull(::page), started)
     if (signedIn) {
       val owner = session
       lifecycleScope.launch {
@@ -414,11 +415,11 @@ class LauncherActivity : AppCompatActivity() {
   internal fun miniApp(id: Int, name: String, permissions: Int, conversation: Long, start: String = "") {
     startActivity(Intent(this, MiniAppActivity::class.java)
       .apply {
-        putExtra(MiniAppActivity.EXTRA_AGENT_USER_ID, id)
-        putExtra(MiniAppActivity.EXTRA_AGENT_NAME, name)
-        putExtra(MiniAppActivity.EXTRA_PERMISSIONS, permissions)
-        putExtra(MiniAppActivity.EXTRA_CONVERSATION_ID, conversation)
-        putExtra(MiniAppActivity.EXTRA_START_PARAM, start)
+        this.putExtra(MiniAppActivity.EXTRA_AGENT_USER_ID, id)
+        this.putExtra(MiniAppActivity.EXTRA_AGENT_NAME, name)
+        this.putExtra(MiniAppActivity.EXTRA_PERMISSIONS, permissions)
+        this.putExtra(MiniAppActivity.EXTRA_CONVERSATION_ID, conversation)
+        this.putExtra(MiniAppActivity.EXTRA_START_PARAM, start)
       })
   }
 

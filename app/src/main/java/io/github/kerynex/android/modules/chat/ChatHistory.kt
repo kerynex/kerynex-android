@@ -13,6 +13,7 @@ import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import java.time.ZoneId
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 
 internal fun nearestMessage(rows: List<Long?>, id: Long): Int {
   val exact = rows.indexOf(id)
@@ -28,37 +29,15 @@ internal class ChatHistory(
   private val presenter: ChatPresenter,
   private val latest: View,
   private val loading: View,
-  private val bubbles: MessageBubbles
+  private val bubbles: MessageBubbles,
+  scope: CoroutineScope
 ) : RecyclerView.OnScrollListener() {
   private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
-    private var lastHeight = 0
-    private var lastWidth = 0
-
-    override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
-      val resized = 0 < lastHeight && 0 < height && height != lastHeight && width == lastWidth
-      if (resized && !state.isPreLayout && !state.didStructureChange() && !closed && ready &&
-        !layingOut && !locating && !submitted && latest.isVisible && null == focusedChild &&
-        RecyclerView.SCROLL_STATE_IDLE == list.scrollState
-      ) {
-        // Reverse layout normally moves every row with the lower edge. While reading, keep the
-        // uppermost visible row at its old Y using the actual viewport after IME and tray insets.
-        val newest = findViewByPosition(0)
-        if (null == newest || getDecoratedBottom(newest) > lastHeight - paddingBottom) {
-          val position = findLastVisibleItemPosition()
-          val row = if (0 <= position) findViewByPosition(position) else null
-          if (null != row) {
-            scrollToPositionWithOffset(position, height - paddingBottom - getDecoratedBottom(row))
-          }
-        }
-      }
-      super.onLayoutChildren(recycler, state)
-      if (!state.isPreLayout) {
-        lastHeight = height
-        lastWidth = width
-      }
-    }
+    // Only the final viewport from the composer may reposition rows during an IME frame.
+    override fun isAutoMeasureEnabled() = false
   }
-  private val adapter = RowsAdapter()
+  private val arrivals = ChatItemAnimator()
+  private val adapter = ChatRowsAdapter(scope)
   private var ids = emptyList<Long?>()
   private var previous: ChatUiState? = null
   private var pending: ReadingPosition? = null
@@ -82,9 +61,13 @@ internal class ChatHistory(
   private var pendingSave = false
 
   init {
-    list.layoutManager = layout
-    list.adapter = adapter
-    list.addOnScrollListener(this)
+    list.run {
+      layoutManager = this@ChatHistory.layout
+      setHasFixedSize(true)
+      itemAnimator = arrivals
+      adapter = this@ChatHistory.adapter
+      addOnScrollListener(this@ChatHistory)
+    }
     latest.setOnClickListener { bottom() }
     list.alpha = 0f
     latest.alpha = 0f
@@ -96,6 +79,11 @@ internal class ChatHistory(
 
   suspend fun start(explicit: Long) {
     val restored = presenter.restore()
+    if (ready) {
+      // The user already sent a message while the saved position was being read.
+      presenter.remember(null)
+      return
+    }
     restoring = 0L == explicit && null != restored
     pending = if (0 < explicit) ReadingPosition(explicit, 0) else restored
     ready = true
@@ -138,6 +126,11 @@ internal class ChatHistory(
   }
 
   fun sent() {
+    ready = true
+    restoring = false
+    locating = false
+    pending = null
+    keep = null
     followSend = true
   }
 
@@ -194,25 +187,35 @@ internal class ChatHistory(
             label(formatChatDay(row.timestamp, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(),
               getString(R.string.chat_today), getString(R.string.chat_yesterday), getString(R.string.chat_month_day_format)), 12, colors.onSurfaceVariant)
               .center()
-              .apply { pad(8, 12) }
+              .apply { this.pad(8, 12) }
           }
         }
         is ChatTimelineItem.Message      -> ListRow(row.stableId, bubbles.key(row, state)) { bubbles.create(row, state) }
       }
     }
     val highlight = target?.takeUnless { restoring }
+    val first = adapter.currentList.firstOrNull()?.id
+    val added = if (null == first) {
+      if (send || followSend) 1 else 0
+    } else {
+      rows.indexOfFirst { it.id == first }
+    }
     val ticket = ++generation
     submitted = true
-    adapter.submitList(rows) {
+    val outgoingMessage = send || followSend
+    if (outgoingMessage) {
+      list.stopScroll()
+    }
+    adapter.submitList(rows, outgoingMessage) {
       if (closed || generation != ticket) {
         return@submitList
       }
       submitted = false
       ids = keys
       val pin = when {
-        null != target     -> ReadingPosition(target, pending?.offset ?: list.height / 3)
-        send || followSend -> null
-        else               -> pending ?: keep
+        null != target  -> ReadingPosition(target, pending?.offset ?: list.height / 3)
+        outgoingMessage -> null
+        else            -> pending ?: keep
       }
       if (send || state.messages != previousState?.messages) {
         followSend = false
@@ -224,6 +227,11 @@ internal class ChatHistory(
           keep = pin
         }
       } else if (rows.isNotEmpty() && RecyclerView.SCROLL_STATE_IDLE == list.scrollState) {
+        if (list.canScrollVertically(1)) {
+          arrivals.endAnimations()
+        } else if (0 < added && (shown || outgoingMessage)) {
+          arrivals.prepare(list, added)
+        }
         layout.scrollToPositionWithOffset(0, 0)
         keep = null
       }
@@ -289,6 +297,7 @@ internal class ChatHistory(
     closed = true
     reveal.cancel()
     list.removeOnScrollListener(this)
+    list.itemAnimator = null
     list.adapter = null
   }
 }

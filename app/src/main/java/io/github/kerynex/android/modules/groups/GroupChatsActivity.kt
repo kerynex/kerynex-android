@@ -5,6 +5,7 @@ import android.widget.*
 import androidx.core.widget.doAfterTextChanged
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
+import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
@@ -36,9 +37,12 @@ internal class GroupChatsActivity : BaseActivity(Routes.GROUP_CHATS) {
     filter.doAfterTextChanged { render(presenter.uiState.value) }
     column()
       .apply {
-        put(top(caption(R.string.contacts_group_chats), ::back, iconButton(Glyph.ADD, R.string.group_chats_create) { open(Routes.CREATE_GROUP) }))
-        put(filter)
-        grow(list)
+        this.put(top(caption(R.string.contacts_group_chats), ::back, iconButton(Glyph.ADD, R.string.group_chats_create) { open(Routes.CREATE_GROUP) }))
+        this.addView(filter, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+          this.marginStart = 24.dpi
+          this.marginEnd = 24.dpi
+        })
+        this.grow(list)
       }
   }
 
@@ -83,11 +87,11 @@ internal class CreateGroupActivity : BaseActivity(Routes.CREATE_GROUP) {
     }
     column()
       .apply {
-        put(top(caption(R.string.create_group_title), ::back))
-        put(name)
-        put(members)
-        grow(list)
-        put(create)
+        this.put(top(caption(R.string.create_group_title), ::back))
+        this.put(name)
+        this.put(members)
+        this.grow(list)
+        this.put(create)
       }
   }
 }

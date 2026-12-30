@@ -50,8 +50,8 @@ internal class ZoomGesture(private val area: View, private val content: View, pr
       motion = ValueAnimator.ofFloat(content.scaleX, if (1.01f < content.scaleX) 1f else 2.5f)
         .apply {
           this.duration = 230
-          addUpdateListener { zoom(it.animatedValue as Float, x, y) }
-          start()
+          this.addUpdateListener { zoom(it.animatedValue as Float, x, y) }
+          this.start()
         }
       return true
     }

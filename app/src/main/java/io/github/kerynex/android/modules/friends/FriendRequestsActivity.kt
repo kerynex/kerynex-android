@@ -22,8 +22,8 @@ internal class FriendRequestsActivity : BaseActivity(Routes.FRIEND_REQUESTS) {
           add(ListRow(request.requestId.toString(), request) {
             val controls = row()
               .apply {
-                put(action(caption(R.string.friend_requests_reject)) { presenter.rejectRequest(request.requestId) })
-                put(action(caption(R.string.friend_requests_accept), true) { presenter.acceptRequest(request.requestId) })
+                this.put(action(caption(R.string.friend_requests_reject)) { presenter.rejectRequest(request.requestId) })
+                this.put(action(caption(R.string.friend_requests_accept), true) { presenter.acceptRequest(request.requestId) })
               }
             entry(getString(R.string.friend_request_user, request.fromUserId), request.message.orEmpty(), suffix = controls)
           })
@@ -32,8 +32,8 @@ internal class FriendRequestsActivity : BaseActivity(Routes.FRIEND_REQUESTS) {
     }
     column()
       .apply {
-        put(top(caption(R.string.friend_requests_title), ::back))
-        grow(list)
+        this.put(top(caption(R.string.friend_requests_title), ::back))
+        this.grow(list)
       }
   }
 }

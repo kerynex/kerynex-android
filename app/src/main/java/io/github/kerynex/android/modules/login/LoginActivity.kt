@@ -23,6 +23,7 @@ import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.*
 
 internal class LoginActivity : BaseActivity(Routes.LOGIN) {
+  override val rootFromBottom = true
   override val resizeForKeyboard = true
   private var login: LoginPresenter? = null
   private val presenter get() = checkNotNull(login)
@@ -42,14 +43,14 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       .apply {
         this.gravity = Gravity.CENTER
         this.clipToPadding = false
-        pad(22, 24)
-        put(ImageView(host)
+        this.pad(22, 24)
+        this.put(ImageView(host)
           .apply {
-            setImageResource(R.drawable.ic_kerynex_logo)
-            setColorFilter(colors.primary)
+            this.setImageResource(R.drawable.ic_kerynex_logo)
+            this.setColorFilter(colors.primary)
             this.elevation = 6.dpf
             this.contentDescription = getString(R.string.app_name)
-            press(colors.surface, 22) {
+            this.press(colors.surface, 22) {
               val now = SystemClock.elapsedRealtime()
               while (taps.isNotEmpty() && 5000 < now - taps.first()) {
                 taps.removeFirst()
@@ -60,17 +61,17 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
                 login?.showServerConfig()
               }
             }
-            pad(10, 10)
+            this.pad(10, 10)
           }, 82.dpi, 82.dpi)
         val width = minOf(430.dpi, resources.displayMetrics.widthPixels - 44.dpi)
-        panel = put(column()
+        this@LoginActivity.panel = this.put(column()
           .apply {
             this.background = box(colors.surface, 26, colors.outlineVariant)
             this.elevation = 4.dpf
-            pad(20, 20)
+            this.pad(20, 20)
           }, width, gap = 26)
-        put(action(caption(R.string.service_notice)) {
-          show(
+        this.put(action(caption(R.string.service_notice)) {
+          this@LoginActivity.show(
             AlertDialog.Builder(host)
               .setTitle(R.string.service_notice)
               .setMessage(listOf(R.string.service_privacy, R.string.service_policy, R.string.qr_privacy)
@@ -104,7 +105,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
   internal fun render(state: LoginUiState, canVerify: Boolean = verification): Unit = with(host) {
     if (state.isLoggedIn) {
       panel.post {
-        if (lifetime.isActive) {
+        if (lifetime.isActive && isCurrentPage()) {
           authenticate(true)
         }
       }
@@ -115,11 +116,11 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       address.setText(state.serverApiBaseURL)
       val form = column()
         .apply {
-          pad(22, 12)
-          put(label(caption(R.string.login_server_sheet_desc)))
-          put(address, gap = 12)
-          put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 14), gap = 10)
-          put(label(caption(R.string.login_ws_derived), 14), gap = 6)
+          this.pad(22, 12)
+          this.put(label(caption(R.string.login_server_sheet_desc)))
+          this.put(address, gap = 12)
+          this.put(label(getString(R.string.login_server_default, state.defaultServerApiBaseURL), 14), gap = 10)
+          this.put(label(caption(R.string.login_ws_derived), 14), gap = 6)
         }
       config = show(
         AlertDialog.Builder(host)
@@ -322,8 +323,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
         this.gravity = edge or Gravity.CENTER_VERTICAL
         this.minHeight = 48.dpi
         this.maxLines = 1
-        pad(0, 0)
-        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 2, TypedValue.COMPLEX_UNIT_SP)
+        this.pad(0, 0)
+        this.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 2, TypedValue.COMPLEX_UNIT_SP)
       }
   }
 
@@ -355,8 +356,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
     editor.setPaddingRelative(16.dpi, editor.paddingTop, 54.dpi, editor.paddingBottom)
     FrameLayout(host)
       .apply {
-        addView(editor, MATCH_PARENT, WRAP_CONTENT)
-        addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL))
+        this.addView(editor, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL))
       }
   }
 

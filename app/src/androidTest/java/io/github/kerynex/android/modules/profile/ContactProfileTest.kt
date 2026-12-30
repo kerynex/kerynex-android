@@ -46,6 +46,12 @@ class ContactProfileTest {
     }
 
     show(person)
+    assertTrue(null != list.text(context.getString(R.string.contacts_no_signature)))
+    assertNull(list.text(person.username))
+    show(person.copy(signature = "  "))
+    assertTrue(null != list.text(context.getString(R.string.contacts_no_signature)))
+    show(person.copy(signature = "A short bio"))
+    assertTrue(null != list.text("A short bio"))
     assertTrue(checkNotNull(rows.attachedRow(list, "42"))
       .performClick())
     assertEquals(Routes.userProfileRoute(42), profile.route)
@@ -71,7 +77,8 @@ class ContactProfileTest {
       block = { blockChanges.add(it) },
       remove = { ++removals })
     fun button(title: Int) = checkNotNull(controls.root.text(context.getString(title)))
-    val send = button(R.string.profile_message)
+    val send = controls.send
+    assertNull(controls.root.text(context.getString(R.string.profile_message)))
     val quiet = button(R.string.profile_mute) as SwitchCompat
     val block = button(R.string.profile_block)
     val delete = button(R.string.profile_delete_friend)

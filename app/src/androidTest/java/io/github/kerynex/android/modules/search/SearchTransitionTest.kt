@@ -10,12 +10,12 @@ import android.widget.TextView
 import androidx.core.view.doOnPreDraw
 import io.github.kerynex.android.R
 import io.github.kerynex.android.awaitView
+import io.github.kerynex.android.button
 import io.github.kerynex.android.front
 import io.github.kerynex.android.ktv.base.VirtualActivity
 import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.onHost
 import io.github.kerynex.android.stack
-import io.github.kerynex.android.text
 import io.github.kerynex.android.tree
 import io.github.kerynex.android.widgets.press
 import kotlin.math.abs
@@ -31,20 +31,19 @@ class SearchTransitionTest {
 
     override fun onCreate(): View {
       header = MessageSearchHeader(context)
-      header.pill.press(context.colors.surfaceVariant, 30) {
+      header.pill.press(context.colors.surfaceVariant, 22) {
         presentActivity(SearchActivity(usersFirst = false, source = header))
       }
       return FrameLayout(context)
-        .apply { addView(header.root, MATCH_PARENT, WRAP_CONTENT) }
+        .apply { this.addView(header.root, MATCH_PARENT, WRAP_CONTENT) }
     }
   }
 
   private data class Frame(
     val sourceStart: Int,
-    val promptStart: Int,
     val inputStart: Int,
     val sourceBaseline: Int,
-    val promptBaseline: Int,
+    val inputBaseline: Int,
     val opacity: Float
   )
 
@@ -58,7 +57,7 @@ class SearchTransitionTest {
     assumeTrue(ValueAnimator.areAnimatorsEnabled())
     val messages = Messages()
     var firstFrame: Frame? = null
-    lateinit var prompt: TextView
+    lateinit var input: EditText
     onActivity { host ->
       host.stack.run {
         close()
@@ -67,33 +66,38 @@ class SearchTransitionTest {
         start()
       }
     }
-    awaitView("measured search header") { messages.header.pill.isLaidOut && 0 < messages.header.offset }
+    awaitView("measured search header") { messages.header.pill.isLaidOut }
     onActivity { host ->
       val pill = messages.header.pill
       assertEquals(direction, pill.layoutDirection)
       assertTrue(pill.performClick())
       val page = host.front
-      prompt = checkNotNull(page.text(host.getString(R.string.search_placeholder)))
-      val input = page.tree()
+      input = page.tree()
         .filterIsInstance<EditText>()
         .single()
+      assertEquals(pill.text.toString(), input.hint.toString())
       // Run after the stack's own pre-draw callback at progress zero, before a frame can advance.
       page.doOnPreDraw {
-        firstFrame = Frame(pill.textStart(), prompt.textStart(), input.textStart(),
-          pill.baselineInWindow(), prompt.baselineInWindow(), prompt.alpha)
+        firstFrame = Frame(pill.textStart(), input.textStart(),
+          pill.baselineInWindow(), input.baselineInWindow(), input.alpha)
       }
     }
     awaitView("first search frame") { null != firstFrame }
     val frame = checkNotNull(firstFrame)
     assertEquals(1f, frame.opacity, 0f)
-    assertEquals(frame.sourceStart, frame.promptStart)
-    assertEquals(frame.promptStart, frame.inputStart)
-    assertTrue(1 >= abs(frame.sourceBaseline - frame.promptBaseline))
+    assertEquals(frame.sourceStart, frame.inputStart)
+    assertTrue(1 >= abs(frame.sourceBaseline - frame.inputBaseline))
 
     awaitView("search expanded") { !messages.header.pill.isShown }
     var closed = false
     onActivity { host ->
-      assertTrue(host.stack.onBackPressed())
+      assertEquals(frame.sourceStart, input.textStart())
+      assertEquals(messages.header.travel, (frame.inputBaseline - input.baselineInWindow()).toFloat(), 1f)
+      input.setText("test")
+      assertTrue(host.button(R.string.search_clear).performClick())
+      assertTrue(input.text.isEmpty())
+      assertTrue(host.stack.currentActivity is SearchActivity)
+      assertTrue(host.button(R.string.chat_close_search).performClick())
       host.stack.afterPageMotion { closed = true }
     }
     awaitView("search collapsed") { closed }
@@ -101,9 +105,8 @@ class SearchTransitionTest {
       // The overlay is detached now. Both headers use the same page origin.
       val pill = messages.header.pill
       assertEquals(1f, pill.alpha, 0f)
-      assertEquals(1f, prompt.alpha, 0f)
-      assertEquals(pill.x, prompt.x, 0f)
-      assertEquals(pill.width, prompt.width)
+      assertEquals(frame.sourceStart, pill.textStart())
+      assertEquals(frame.sourceBaseline, pill.baselineInWindow())
     }
   }
 

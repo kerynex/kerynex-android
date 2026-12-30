@@ -14,7 +14,7 @@ internal object MotionClock {
       this.duration = 60_000L
       this.repeatCount = ValueAnimator.INFINITE
       this.interpolator = LinearInterpolator()
-      addUpdateListener { animator ->
+      this.addUpdateListener { animator ->
         val time = animator.currentPlayTime
         // A completion callback can start or remove another track in this very frame.
         val tracks = MotionClock.running
