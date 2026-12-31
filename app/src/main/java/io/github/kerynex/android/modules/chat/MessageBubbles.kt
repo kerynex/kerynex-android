@@ -109,7 +109,8 @@ internal class MessageBubbles(
   private val actions: (ChatMessageItem.Remote) -> Unit,
   private val save: (MessageContent.File) -> Unit,
   private val mini: (Int, String) -> Unit,
-  private val openSender: ((SenderStamp, View) -> Unit)? = null
+  private val openSender: ((SenderStamp, View) -> Unit)? = null,
+  private val openThread: ((ChatMessageItem.Remote) -> Unit)? = null
 ) {
   private val markdown by lazy {
     Markwon.builder(host)
@@ -176,12 +177,22 @@ internal class MessageBubbles(
     val bubble = shell.body
     item.replyToMessageId?.let { id ->
       val preview = item.replyPreview
-      val reference = preview?.let { getString(R.string.details_pair, it.senderNickname, io.github.kerynex.android.modules.conversations.localizedMessage(host, it.text)) } ?: getString(R.string.chat_reply_reference, id)
+      val reference = preview?.let {
+        val text = io.github.kerynex.android.modules.conversations.localizedMessage(host, it.text)
+        val name = it.senderNickname.ifBlank { state.senderNames[it.senderId].orEmpty() }
+        if (name.isBlank()) text else getString(R.string.details_pair, name, text)
+      } ?: getString(R.string.chat_reply_reference, id)
       bubble.put(label(reference, 14, colors.secondary, renderEmoji = true)
         .single()
         .apply {
           this.setOnClickListener { presenter.revealMessage(id) }
         })
+    }
+    if (presenter.threadRoot == null && item is ChatMessageItem.Remote && item.data.threadRootId != null && openThread != null) {
+      bubble.put(label(getString(R.string.chat_open_thread), 14, colors.primary, true).apply {
+        this.pad(0, 4)
+        this.setOnClickListener { openThread.invoke(item) }
+      })
     }
     val content = content(item, state)
     if (content is TextView && (item.content is MessageContent.Text || item.content is MessageContent.Markdown)) {

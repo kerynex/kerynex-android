@@ -40,7 +40,7 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
             val clientId = data["client_message_id"]?.toLongOrNull() ?: return Result.failure()
             helper.withSession(session) {
               deps.cache()
-                .enqueueNotificationReply(LocalMessageData(clientId, "$conversationId", null, owner, MessageContent.Text(text), null, System.currentTimeMillis(), MessageSendState.SENDING))
+                .enqueueNotificationReply(LocalMessageData(clientId, "$conversationId", null, owner, MessageContent.Text(text), messageId, System.currentTimeMillis(), MessageSendState.SENDING))
               if (deps.cache()
                 .getLocalMessage(clientId)?.sendState == MessageSendState.SENDING) deps.sends()
                   .enqueue(clientId)

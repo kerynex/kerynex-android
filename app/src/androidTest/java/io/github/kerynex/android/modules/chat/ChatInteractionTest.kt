@@ -25,6 +25,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatInteractionTest {
+  @Test
+  fun threadOpensFromReplyAndReturnsToTheSameConversation() = onHost {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    check(!SecureStorage(context).hasTokens())
+    val db = LocalDataStore(context)
+    val id = "920001000010"
+    fun row(key: Long, label: String, parent: Long? = null) =
+      MessageData(id, key, 7, MessageContent.Text(label), parent, null, 1700000000000L + key, false, false,
+        threadRootId = parent?.let { 101L })
+    try {
+      db.upsertMessages(listOf(row(101, "Topic A"), row(102, "First", 101), row(103, "Unrelated"), row(104, "Nested", 102)))
+      onActivity { it.navigate(Routes.chatRoute(id)) }
+      awaitView("conversation") { front.text("Nested") != null && front.text("Unrelated") != null }
+      onActivity { host -> checkNotNull(host.front.text(host.getString(R.string.chat_open_thread))).performClick() }
+      awaitView("thread detail") {
+        front.text("Topic A") != null && front.text("Nested") != null && front.text("Unrelated") == null
+      }
+      onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitView("timeline restored") { front.text("Nested") != null && front.text("Unrelated") != null }
+    } finally {
+      db.deleteHistory(id.toLong(), 104)
+    }
+  }
+
   private val conversation = "920001000009"
   private val LauncherActivity.history: RecyclerView
     get() = front.tree()

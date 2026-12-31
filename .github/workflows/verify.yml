@@ -39,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
           repository: kerynex/kerynex-proto
-          ref: v0.1.1
+          ref: v0.3.0
           path: kerynex-proto
       - name: Verify bundled protocol sources
         run: |

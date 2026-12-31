@@ -395,7 +395,8 @@ class LauncherActivity : AppCompatActivity() {
     .substringBefore('/')) {
     "chat"                 -> ChatActivity(route.substringAfter('/')
       .substringBefore('?'), route.substringAfter("messageId=", "")
-        .toLongOrNull() ?: 0)
+        .substringBefore('&').toLongOrNull() ?: 0,
+      threadRoot = route.substringAfter("&threadRoot=", "").toLongOrNull()?.takeIf { it > 0 })
     Routes.AGENT_SEARCH    -> (caller as? HomeActivity)?.agentSearch()
     Routes.CHAT_SEARCH     -> (caller as? ChatActivity)
       ?.takeIf { it.route == Routes.chatRoute(route.substringAfter('/')) }
@@ -664,13 +665,15 @@ internal class NotificationDestination private constructor(
                     val message = intent.getStringExtra("messageId")
                       ?.toLongOrNull()
                       ?.takeIf { 0 < it } ?: return null
-                    Routes.chatRoute(id.toString(), message)
+                    val root = intent.getStringExtra("threadRoot")?.toLongOrNull()?.takeIf { it in 1 until message }
+                    Routes.chatRoute(id.toString(), message, root)
                 }
                 intent.getStringExtra("navigateTo") == "friend_requests" -> Routes.FRIEND_REQUESTS
                 else -> return null
             }
             intent.removeExtra("conversationId")
             intent.removeExtra("messageId")
+            intent.removeExtra("threadRoot")
             intent.removeExtra("navigateTo")
             return NotificationDestination(NotificationSession(owner, session), route)
         }

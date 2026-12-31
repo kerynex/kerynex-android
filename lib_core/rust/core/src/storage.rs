@@ -14,7 +14,7 @@ fn open(path: &str) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    ensure!(matches!(version, 0..=2), "unsupported_schema");
+    ensure!(matches!(version, 0..=3), "unsupported_schema");
     let migrated: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='sync_checkpoint')",
         [],
@@ -47,6 +47,11 @@ fn open(path: &str) -> Result<Connection> {
     if version < 2 {
         let tx = db.transaction()?;
         tx.execute_batch(include_str!("delivery.sql"))?;
+        tx.commit()?;
+    }
+    if version < 3 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("thread.sql"))?;
         tx.commit()?;
     }
     db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
@@ -111,6 +116,7 @@ fn projections(name: &str) -> Result<&'static str> {
     Ok(match name {
         "pending" => "SELECT client_message_id FROM local_messages WHERE send_state != 2 ORDER BY created_at",
         "timeline" => "SELECT m.*,r.payload AS reaction_data FROM messages m LEFT JOIN reaction_snapshots r USING(conversation_id,message_id) WHERE m.conversation_id=? AND message_id>=? ORDER BY message_id DESC LIMIT ?",
+        "discussion" => "SELECT m.*,r.payload AS reaction_data FROM messages m LEFT JOIN reaction_snapshots r USING(conversation_id,message_id) WHERE m.conversation_id=?1 AND (m.message_id=?2 OR (m.thread_root_id=?2 AND m.message_id>=?3)) ORDER BY message_id DESC LIMIT ?4",
         "threads" => "SELECT c.*,d.text AS draft_text FROM conversation_profiles c LEFT JOIN drafts d USING(conversation_id) WHERE c.deleted=0",
         "previews" => "SELECT l.* FROM local_messages l JOIN conversations c USING(conversation_id) WHERE c.deleted=0 AND (l.server_message_id IS NULL OR l.server_message_id>c.last_message_id) AND l.created_at>=c.last_message_time ORDER BY l.created_at DESC, l.client_message_id DESC",
         _ => anyhow::bail!("unknown_projection"),
@@ -172,6 +178,11 @@ mod tests {
             &db,
             projections("timeline")?,
             &[1.into(), 0.into(), 10.into()],
+        )?;
+        query(
+            &db,
+            projections("discussion")?,
+            &[1.into(), 2.into(), 0.into(), 50.into()],
         )?;
         db.execute_batch("BEGIN; INSERT INTO sync_checkpoint VALUES('a', 7); ROLLBACK;")?;
         assert_eq!(
