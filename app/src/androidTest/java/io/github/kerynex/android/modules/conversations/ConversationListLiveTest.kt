@@ -151,7 +151,7 @@ class ConversationListLiveTest {
   }
 
   @Test
-  fun tabsAndConversationsRender() = onHost {
+  fun tabsRenderAndPassBackToTheHostWithoutSwitchingToChats() = onHost {
     onActivity { host ->
       host.stack.run {
         close()
@@ -173,6 +173,15 @@ class ConversationListLiveTest {
           .filterIsInstance<ViewPager2>()
           .first()
         index == pager.currentItem && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState && null != front.text(getString(titles[index]))
+      }
+      onActivity { host ->
+        val home = host.stack.currentActivity as HomeActivity
+        val pager = host.front.tree()
+          .filterIsInstance<ViewPager2>()
+          .first()
+        assertFalse(home.interceptBack())
+        assertFalse(host.stack.onBackPressed())
+        assertEquals(index, pager.currentItem)
       }
       if (R.string.tab_contacts == tab) {
         val sections = listOf(R.string.contacts_section_contacts, R.string.contacts_group_chats)

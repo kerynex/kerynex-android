@@ -223,7 +223,11 @@ class LauncherActivity : AppCompatActivity() {
     }
     onBackPressedDispatcher.addCallback(this) {
       val active = pages.currentActivity as? BaseActivity
-      if (true == active?.interceptBack() || pages.onBackPressed()) {
+      if ((active?.interceptBack() ?: false) || pages.onBackPressed()) {
+        return@addCallback
+      }
+      // Keep the selected tab alive without backgrounding a deep link caller's task.
+      if (active is HomeActivity && moveTaskToBack(false)) {
         return@addCallback
       }
       if (active is LoginActivity) {

@@ -37,7 +37,6 @@ import java.util.Locale
 internal class HomeActivity(private val restoredSection: String? = null) : BaseActivity(Routes.MAIN) {
   private val tabs = listOf(R.string.tab_chats, R.string.tab_contacts, R.string.tab_discover, R.string.tab_me)
   private val icons = listOf(Glyph.CHATS, Glyph.CONTACTS, Glyph.DISCOVER, Glyph.ME)
-  private var selected = 0
   private lateinit var stage: FrameLayout
   private var menu: FloatingMenu? = null
   private var searchHeader: MessageSearchHeader? = null
@@ -58,7 +57,6 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       if (0 != position) {
         menu?.reset()
       }
-      selected = position
       tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
     }
 
@@ -154,16 +152,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     }
   }
 
-  override fun interceptBack(): Boolean {
-    if (menu?.collapse() ?: false) {
-      return true
-    }
-    if (0 == selected) {
-      return false
-    }
-    switchTo(0)
-    return true
-  }
+  override fun interceptBack() = menu?.collapse() ?: false
 
   override fun onStart() {
     // Back may skip the shared transition when animations have been disabled.
