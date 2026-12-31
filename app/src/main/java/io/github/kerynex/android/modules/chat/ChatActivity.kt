@@ -244,8 +244,13 @@ internal class ChatActivity(
     watch(presenter.render.history) { state ->
       history.render(state)
       val target = (reply ?: editing)?.data?.messageId
-      if (null != target && state.messages.none { it.selectableId == target }) {
-        resetMode()
+      if (target != null) {
+        val current = state.activeTarget(target)
+        if (current == null) {
+          resetMode()
+        } else if (reply != null) {
+          showReply(current, state)
+        }
       }
     }
     watch(presenter.selection) { state ->
@@ -555,6 +560,15 @@ internal class ChatActivity(
     presentActivity(ChatActivity(conversationID, message.messageId, chatTitle.text.toString(), threadRoot = root))
   }
 
+  private fun showReply(item: ChatMessageItem.Remote, state: ChatUiState) = with(host) {
+    reply = item
+    val name = state.senderNames[item.senderId]?.takeIf { it.isNotBlank() }
+      ?: getString(R.string.chat_user_fallback, item.senderId)
+    val preview = io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText())
+    banner.emoji(getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, name), preview))
+    banner.isVisible = true
+  }
+
   private fun actions(item: ChatMessageItem.Remote) = with(host) {
     val state = presenter.uiState.value
     val policy = ChatMessageActionPolicy.forMessage(item, state.currentUserId, state.pendingMessageActionId)
@@ -563,6 +577,13 @@ internal class ChatActivity(
     val options = mutableListOf<Pair<String, () -> Unit>>()
     fun add(label: Int, action: () -> Unit) {
       options.add(getString(label) to action)
+    }
+    if (!message.recalled && message.senderId > 0 && key > 0) {
+      if (message.senderId == state.currentUserId) {
+        add(R.string.safety_share) { safety.share(message) }
+      } else {
+        add(R.string.safety_report) { safety.report(message) }
+      }
     }
     if (policy.canCopy) {
       add(R.string.chat_action_copy) {
@@ -575,11 +596,10 @@ internal class ChatActivity(
     }
     if (policy.canReply) {
       add(R.string.chat_action_reply) {
+        val latest = presenter.uiState.value
+        val current = latest.activeTarget(key) ?: return@add
         resetMode()
-        reply = item
-        val preview = io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText())
-        banner.emoji(getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, item.senderId), preview))
-        banner.isVisible = true
+        showReply(current, latest)
         input.requestFocus()
       }
     }

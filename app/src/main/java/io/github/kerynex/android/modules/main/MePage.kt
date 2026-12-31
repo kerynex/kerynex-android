@@ -27,6 +27,7 @@ internal class MePage(
   private val context: Context,
   private val logout: ProgressButton,
   private val navigate: (String) -> Unit,
+  openSafety: () -> Unit,
   retry: () -> Unit,
   toggleTheme: (View) -> Unit,
   edit: (View) -> Unit
@@ -69,6 +70,7 @@ internal class MePage(
         },
       heading(R.string.settings_security),
       setting(R.drawable.ic_ms_lock, R.string.settings_account, Routes.ACCOUNT_SECURITY, first = true),
+      setting(R.drawable.ic_ms_chat_bubble, R.string.safety_safety, openSafety),
       setting(R.drawable.ic_ms_devices, R.string.devices_title, Routes.DEVICES),
       setting(R.drawable.ic_ms_block, R.string.blocked_users_title, Routes.BLOCKED_USERS, last = true),
       heading(R.string.settings_preferences),
@@ -153,6 +155,15 @@ internal class MePage(
     value: View? = null,
     first: Boolean = false,
     last: Boolean = false
+  ) = setting(symbol, text, { navigate(route) }, value, first, last)
+
+  private fun setting(
+    symbol: Int,
+    text: Int,
+    onClick: () -> Unit,
+    value: View? = null,
+    first: Boolean = false,
+    last: Boolean = false
   ) = with(context) {
     val top = if (first) 20.dpf else 0f
     val bottom = if (last) 20.dpf else 0f
@@ -165,7 +176,7 @@ internal class MePage(
       .apply {
         this.minimumHeight = 56.dpi
         this.isBaselineAligned = false
-        this.press(radius = 0) { navigate(route) }
+        this.press(radius = 0) { onClick() }
         this.setPaddingRelative(16.dpi, 10.dpi, 12.dpi, 10.dpi)
         this.put(icon(symbol, palette.onSurfaceVariant), 24.dpi, 24.dpi)
         this.grow(label(caption(text), 16)

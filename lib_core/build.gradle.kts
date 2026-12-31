@@ -122,7 +122,7 @@ val hostLibrary = tasks.register<Exec>("buildHostRust") {
   inputs.files(fileTree("rust"), file("Cargo.toml"), file("Cargo.lock"), schema)
   outputs.file(layout.projectDirectory.file("target/debug/${System.mapLibraryName("kerynex")}"))
   environment("KERYNEX_DESCRIPTOR", schema.asFile.absolutePath)
-  commandLine("cargo", "build", "--locked", "-p", "kerynex-android")
+  commandLine("cargo", "build", "--locked", "--target-dir", layout.projectDirectory.dir("target").asFile.absolutePath, "-p", "kerynex-android")
 }
 tasks.withType<Test>()
   .configureEach {

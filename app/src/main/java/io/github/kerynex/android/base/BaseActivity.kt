@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 internal abstract class BaseActivity(final override val route: String) : VirtualActivity() {
   protected val host get() = context as LauncherActivity
   protected val providers get() = host.providers
+  protected val safety by lazy { SafetyDialogs(host, own(providers.safety.get()), ::show) }
   protected val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val presentations = mutableListOf<Presenter>()
   private val bindings = mutableListOf<CoroutineScope.() -> Unit>()

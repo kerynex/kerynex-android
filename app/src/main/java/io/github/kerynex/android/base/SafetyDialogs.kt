@@ -1,0 +1,141 @@
+package io.github.kerynex.android.base
+
+import android.app.AlertDialog
+import android.text.InputFilter
+import android.text.InputType
+import android.widget.EditText
+import io.github.kerynex.android.LauncherActivity
+import io.github.kerynex.android.R
+import io.github.kerynex.android.core.MessageContent
+import io.github.kerynex.android.core.MessageData
+import io.github.kerynex.android.modules.settings.SafetyPresenter
+import io.github.kerynex.android.widgets.notice
+import java.text.DateFormat
+import java.util.Date
+
+internal class SafetyDialogs(
+  private val host: LauncherActivity,
+  private val presenter: SafetyPresenter,
+  private val display: (AlertDialog.Builder) -> AlertDialog
+) {
+  private fun failed() = host.notice(host.getString(R.string.safety_failed))
+  private fun ok() = host.notice(host.getString(R.string.safety_ok))
+  private fun receipt(id: Long) = host.notice(host.getString(R.string.safety_receipt, id))
+  private fun confirm(title: Int, text: String, yes: () -> Unit) {
+    display(AlertDialog.Builder(host).setTitle(title).setMessage(text)
+      .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.confirm) { _, _ -> yes() })
+  }
+
+  private fun input(title: Int, type: Int, limit: Int, done: (String) -> Unit) {
+    val field = EditText(host).apply {
+      inputType = type
+      isSaveEnabled = false
+      filters = arrayOf(InputFilter.LengthFilter(limit))
+      setHint(title)
+    }
+    display(AlertDialog.Builder(host).setTitle(title).setView(field)
+      .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.confirm) { _, _ ->
+        val value = field.text.toString().trim()
+        field.text.clear()
+        if (value.isNotEmpty()) done(value) else failed()
+      })
+  }
+
+  fun report(message: MessageData) {
+    val reasons = listOf("spam" to R.string.safety_spam, "abuse" to R.string.safety_abuse,
+      "fraud" to R.string.safety_fraud, "unsafe" to R.string.safety_unsafe, "other" to R.string.safety_other)
+    display(AlertDialog.Builder(host).setTitle(R.string.safety_reportnote)
+      .setItems(reasons.map { host.getString(it.second) }.toTypedArray()) { _, index ->
+        presenter.request({ report(it, message.conversationId.toLong(), message.messageId, reasons[index].first) }, ::failed, ::receipt)
+      }.setNegativeButton(R.string.cancel, null))
+  }
+
+  fun share(message: MessageData) {
+    input(R.string.safety_agent, InputType.TYPE_CLASS_NUMBER, 10) { value ->
+      val id = value.toIntOrNull()?.takeIf { it > 0 } ?: return@input failed()
+      presenter.request({ agent(id) }, ::failed) { recipient ->
+        val file = when (message.content) {
+          is MessageContent.File, is MessageContent.Video, is MessageContent.Image, is MessageContent.Audio -> true
+          else -> false
+        }
+        val who = "${recipient.nickname} @${recipient.username} (#$id)"
+        val text = host.getString(R.string.safety_consent, message.messageId, who)
+        confirm(R.string.safety_share, if (file) "$text\n" + host.getString(R.string.safety_file) else text) {
+          presenter.request({ grant(it, message.conversationId.toLong(), message.messageId, id, file) }, ::failed) { ok() }
+        }
+      }
+    }
+  }
+
+  fun open() {
+    val options = listOf(R.string.safety_support, R.string.safety_cases, R.string.safety_grants, R.string.safety_delete)
+    display(AlertDialog.Builder(host).setTitle(R.string.safety_safety)
+      .setItems(options.map { host.getString(it) }.toTypedArray()) { _, index ->
+        when (index) {
+          0 -> input(R.string.safety_detail, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 1000) { detail ->
+            presenter.request({ support(it, detail) }, ::failed, ::receipt)
+          }
+          1 -> cases(0)
+          2 -> grants(0)
+          3 -> confirm(R.string.safety_delete, host.getString(R.string.safety_warning)) {
+            presenter.request({ request(it) }, ::failed) { token ->
+              input(R.string.safety_code, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD, 6) { code ->
+                if (code.length != 6) return@input failed()
+                confirm(R.string.safety_delete, host.getString(R.string.safety_final)) {
+                  presenter.request({ delete(it, token, code) }, ::failed) {
+                    presenter.clearSession()
+                    host.authenticate(false)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }.setNegativeButton(R.string.cancel, null))
+  }
+
+  private fun caseLabel(value: String): String = when (value) {
+    "spam" -> host.getString(R.string.safety_spam)
+    "abuse" -> host.getString(R.string.safety_abuse)
+    "fraud" -> host.getString(R.string.safety_fraud)
+    "unsafe" -> host.getString(R.string.safety_unsafe)
+    "other" -> host.getString(R.string.safety_other)
+    "support" -> host.getString(R.string.safety_case_support)
+    "web_support" -> host.getString(R.string.safety_case_web_support)
+    "moderation_notice" -> host.getString(R.string.safety_case_moderation_notice)
+    "open" -> host.getString(R.string.safety_case_open)
+    "resolved" -> host.getString(R.string.safety_case_resolved)
+    "dismissed" -> host.getString(R.string.safety_case_dismissed)
+    "restricted" -> host.getString(R.string.safety_case_restricted)
+    "restored" -> host.getString(R.string.safety_case_restored)
+    else -> value
+  }
+
+  private fun cases(before: Long) {
+    presenter.request({ cases(it, before) }, ::failed) { rows ->
+      val text = rows.joinToString("\n\n") { "#${it.id} · ${caseLabel(it.reason)} · ${caseLabel(it.status)}\n${it.reply}" }
+      val builder = AlertDialog.Builder(host).setTitle(R.string.safety_cases)
+        .setMessage(text.ifBlank { host.getString(R.string.safety_empty) }).setNegativeButton(R.string.cancel, null)
+      if (rows.size == 50) builder.setPositiveButton(R.string.safety_more) { _, _ -> cases(rows.last().id) }
+      display(builder)
+    }
+  }
+
+  private fun grants(before: Long) {
+    presenter.request({ grants(it, before) }, ::failed) { rows ->
+      val labels = rows.map { row ->
+        host.getString(R.string.safety_until, row.agent, row.chat, row.message, DateFormat.getDateTimeInstance().format(Date(row.expiry))) +
+          if (row.file) " · " + host.getString(R.string.safety_attachment) else ""
+      }
+      val builder = AlertDialog.Builder(host).setTitle(R.string.safety_grants).setNegativeButton(R.string.cancel, null)
+      if (rows.isEmpty()) builder.setMessage(R.string.safety_empty)
+      else builder.setItems(labels.toTypedArray()) { _, index ->
+        confirm(R.string.safety_grants, labels[index] + "\n" + host.getString(R.string.safety_revoke)) {
+          presenter.request({ revoke(it, rows[index].id) }, ::failed) { ok() }
+        }
+      }
+      if (rows.size == 50) builder.setPositiveButton(R.string.safety_more) { _, _ -> grants(rows.last().id) }
+      display(builder)
+    }
+  }
+}

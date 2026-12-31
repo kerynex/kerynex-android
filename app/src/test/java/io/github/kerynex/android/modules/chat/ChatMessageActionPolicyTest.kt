@@ -90,6 +90,18 @@ class ChatMessageActionPolicyTest {
     assertFalse(state.canDelete)
   }
 
+  @Test
+  fun `active targets use current content and expire on recall or removal`() {
+    val message = remote(MessageContent.Text("original"), senderId = 7)
+    val edited = message.copy(data = message.data.copy(content = MessageContent.Text("updated"), edited = true))
+    val state = ChatUiState(messages = listOf(edited))
+    assertEquals(edited, state.activeTarget(message.data.messageId))
+    val recalled = edited.copy(data = edited.data.copy(content = MessageContent.Recalled, recalled = true))
+    assertFalse(recalled.edited)
+    assertNull(state.copy(messages = listOf(recalled)).activeTarget(message.data.messageId))
+    assertNull(state.copy(messages = emptyList()).activeTarget(message.data.messageId))
+  }
+
   private fun remote(
     content: MessageContent,
     messageId: Long = 10L,

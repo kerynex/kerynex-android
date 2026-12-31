@@ -11,6 +11,9 @@ internal val ChatMessageItem.selectableId: Long?
     return data.messageId.takeIf { 0L < it }
   }
 
+internal fun ChatUiState.activeTarget(messageId: Long): ChatMessageItem.Remote? =
+  messages.firstOrNull { it.selectableId == messageId && !it.recalled } as? ChatMessageItem.Remote
+
 internal data class ChatSelection(val ids: Set<Long> = emptySet(), val deleting: Boolean = false) {
   val active get() = ids.isNotEmpty()
 
