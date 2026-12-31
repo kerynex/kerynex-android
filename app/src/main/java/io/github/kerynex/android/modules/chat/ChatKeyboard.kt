@@ -151,7 +151,11 @@ internal class ChatKeyboard(
   private fun applyInsets(insets: WindowInsetsCompat) {
     val next = if (ownsKeyboard) height(insets) else 0
     val previous = heights.keyboard
-    heights.report(next)
+    heights.report(next, panel.isVisible)
+    if (heights.waiting && previous > 0 && next == 0) {
+      tray.removeCallbacks(uncover)
+      tray.postDelayed(uncover, 900L)
+    }
     if (!heights.emoji && 0 < next) {
       tray.removeCallbacks(remember)
       tray.postDelayed(remember, 150L)

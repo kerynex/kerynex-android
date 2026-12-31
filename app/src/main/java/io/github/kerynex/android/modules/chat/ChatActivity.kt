@@ -40,10 +40,11 @@ internal class ChatActivity(
   private val conversationID: String,
   private var explicit: Long,
   private val initialTitle: String? = null,
-  private val initialAvatarURL: String? = null
-) : BaseActivity(Routes.chatRoute(conversationID)) {
+  private val initialAvatarURL: String? = null,
+  private val threadRoot: Long? = null
+) : BaseActivity(Routes.chatRoute(conversationID, threadRoot = threadRoot)) {
   override val rowTransitionTint: Int get() = host.colors.primary
-  private val presenter by lazy { own(providers.chat.create(conversationID)) }
+  private val presenter by lazy { own(providers.chat.create(conversationID, threadRoot)) }
   private val reactions by lazy { own(providers.reactions.get()) }
   private val recorder by lazy { VoiceRecorder(host.applicationContext) }
   private lateinit var history: ChatHistory
@@ -121,6 +122,7 @@ internal class ChatActivity(
         this@ChatActivity.tools = this.put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
         this@ChatActivity.more = this.put(iconButton(Glyph.MORE, R.string.chat_more_actions, ::showMore))
       }
+    more.isVisible = threadRoot == null
     val selectionBar = ChatSelectionBar(host, presenter::dismissSelection, ::confirmSelection)
     // Both modes share one outline. A shadow drawn inside this frame would be clipped.
     page.put(FrameLayout(host)
@@ -155,7 +157,7 @@ internal class ChatActivity(
       .apply { this.isVisible = false }
     body.addView(loading, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
     val media = MediaViewer(list) { presentActivity(it) }
-    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile)
+    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile, ::openThread)
     history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime) { blink ->
       if (isCurrentPage() && !deferUntilTransitionEnds(blink)) {
         blink()
@@ -391,7 +393,7 @@ internal class ChatActivity(
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
       }
     }
-    chatTitle.emoji(title)
+    chatTitle.emoji(if (threadRoot == null) title else getString(R.string.chat_thread_title, title))
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
       val url = user?.avatarURL ?: state.avatarURL ?: initialAvatarURL
@@ -516,6 +518,10 @@ internal class ChatActivity(
     if (null != edit) {
       presenter.editMessage(edit.data.messageId, text, entities)
     } else {
+      if (!presenter.canReplyTo(reply?.data?.messageId)) {
+        Toast.makeText(host, R.string.chat_thread_choose, Toast.LENGTH_SHORT).show()
+        return
+      }
       history.sent()
       presenter.sendMessage(text, reply?.data?.messageId, entities)
       replace(TextFieldValue(), emptyList())
@@ -543,6 +549,12 @@ internal class ChatActivity(
     }
   }
 
+  private fun openThread(item: ChatMessageItem.Remote) {
+    val message = item.data
+    val root = message.threadRootId ?: message.messageId
+    presentActivity(ChatActivity(conversationID, message.messageId, chatTitle.text.toString(), threadRoot = root))
+  }
+
   private fun actions(item: ChatMessageItem.Remote) = with(host) {
     val state = presenter.uiState.value
     val policy = ChatMessageActionPolicy.forMessage(item, state.currentUserId, state.pendingMessageActionId)
@@ -557,6 +569,9 @@ internal class ChatActivity(
         getSystemService(ClipboardManager::class.java)
           .setPrimaryClip(ClipData.newPlainText(null, policy.copyText))
       }
+    }
+    if (threadRoot == null && (message.threadRootId != null || message.replyToMessageId == null)) {
+      add(R.string.chat_open_thread) { openThread(item) }
     }
     if (policy.canReply) {
       add(R.string.chat_action_reply) {

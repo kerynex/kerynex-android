@@ -132,7 +132,8 @@ data class MessageData(
   val reactions: ReactionData? = null,
   val clientMessageId: Long = 0L,
   val metadata: Map<String, String> = emptyMap(),
-  val updatedAt: Long? = null
+  val updatedAt: Long? = null,
+  val threadRootId: Long? = null
 )
 
 data class MessageTimelineData(

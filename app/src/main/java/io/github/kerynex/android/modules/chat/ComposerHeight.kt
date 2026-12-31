@@ -21,7 +21,9 @@ internal class ComposerHeight(private var preferred: Int) {
     emoji = false
   }
 
-  fun report(height: Int) {
+  fun report(height: Int, panelVisible: Boolean = false) {
+    // Some IMEs publish their target height, a transient zero, then the actual show animation.
+    if (panelVisible && !emoji && height == 0) waiting = true
     keyboard = height
     if (!emoji && 0 < height) {
       preferred = height

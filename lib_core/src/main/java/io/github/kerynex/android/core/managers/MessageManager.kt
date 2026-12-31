@@ -50,6 +50,19 @@ class MessageManager @Inject constructor(
       ?.let { localDataStore.listMessages(it, limit, beforeId) }
       .orEmpty()
 
+  fun observeThread(id: String, root: Long, oldest: Long?) = localDataStore.observeThread(id, root, oldest)
+
+  suspend fun fetchThreadPage(id: String, root: Long, before: Long? = null): MessagePageData {
+    val session = io.github.kerynex.android.core.NotificationSession.current(secureStorage)
+      ?: throw kotlinx.coroutines.CancellationException("No active account")
+    val page = messageApi.getThreadPage(id.toLong(), root, before)
+    synchronized(secureStorage) {
+      if (!session.matches(secureStorage)) throw kotlinx.coroutines.CancellationException("Account changed")
+      localDataStore.upsertMessages(page.messages)
+    }
+    return page
+  }
+
   suspend fun fetchMessagePage(
     conversationId: String,
     limit: Int = 50,

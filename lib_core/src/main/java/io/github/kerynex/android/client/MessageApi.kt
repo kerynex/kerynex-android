@@ -57,6 +57,20 @@ class MessageApi @Inject constructor(
       .toMessageData()
   }
 
+  suspend fun getThreadPage(conversationId: Long, root: Long, before: Long?): MessagePageData {
+    val request = com.api.v1.GetThreadHistoryRequest.newBuilder()
+      .setConversationId(conversationId)
+      .setThreadRootId(root)
+      .setLimit(50)
+      .apply { before?.let { setBeforeMessageId(it) } }
+      .build()
+    val page = apiClientFactory.createClients().messages.getThreadHistory(request, headers.current()).requireMessage()
+    val messages = page.repliesList.map { it.toMessageData() } +
+      listOfNotNull(if (page.hasRoot()) page.root.toMessageData() else null)
+    require(messages.all { it.conversationId == "$conversationId" && (it.messageId == root || it.threadRootId == root) })
+    return MessagePageData(messages, emptyList(), page.hasMore)
+  }
+
   suspend fun getMessagePage(
     conversationId: Long,
     limit: Int = 50,

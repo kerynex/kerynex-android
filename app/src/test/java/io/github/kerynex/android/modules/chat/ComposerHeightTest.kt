@@ -29,6 +29,20 @@ class ComposerHeightTest {
   }
 
   @Test
+  fun transientZeroDuringKeyboardHandoffPreservesPanelHeight() {
+    val height = ComposerHeight(680)
+    height.showEmoji()
+    height.requestKeyboard()
+    height.report(680, panelVisible = true)
+    height.report(0, panelVisible = true)
+    assertEquals(680, height.reserved)
+    height.report(680, panelVisible = true)
+    assertEquals(680, height.reserved)
+    height.report(0, panelVisible = false)
+    assertEquals(0, height.reserved)
+  }
+
+  @Test
   fun interruptedHandoffAndFloatingKeyboardDoNotStackInsets() {
     val height = ComposerHeight(500)
     height.showEmoji()

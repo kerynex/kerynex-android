@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,29 +148,40 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val syncManager: SyncManager,
   private val appEventBus: AppEventBus,
   @ApplicationContext private val context: Context,
-  @dagger.assisted.Assisted val conversationId: String
+  @dagger.assisted.Assisted val conversationId: String,
+  @dagger.assisted.Assisted val threadRoot: Long?
 ) : Presenter() {
   @dagger.assisted.AssistedFactory
   interface Factory {
-    fun create(conversationId: String): ChatPresenter
+    fun create(conversationId: String, threadRoot: Long? = null): ChatPresenter
   }
 
   val groupExited = appEventBus.watchGroupExit(scope, conversationId.toLongOrNull())
+  private var visible = false
+  private var entryReported = false
+  private val entry = scope.async(Dispatchers.IO) {
+    if (threadRoot != null) null else conversationId.toLongOrNull()?.let { conversationManager.getCachedConversation(it) }
+  }
   private var key: String? = null
   private var saved: ReadingPosition? = null
   private var nextNewer: Long? = null
   private var loadingNewer = false
 
   internal suspend fun draft() = withContext(Dispatchers.IO) {
+    if (threadRoot != null) return@withContext "" to emptyList<TextEntityData>()
     syncManager.getDraft(conversationId) to syncManager.getDraftEntities(conversationId)
   }
 
   internal suspend fun restore(): ReadingPosition? {
+    if (threadRoot != null) return null
     val id = positions.key(conversationId)
     key = id
     saved = runCatching { positions.read(id) }
       .getOrNull()
-    return saved
+    val previous = entry.await()
+    return saved ?: previous?.lastReadMessageId
+      ?.takeIf { it > 0 && it < previous.lastMessageId }
+      ?.let { ReadingPosition(it, 0) }
   }
 
   internal fun remember(position: ReadingPosition?) {
@@ -203,7 +215,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val oldestVisibleMessageId = MutableStateFlow<Long?>(null)
 
   private fun expandMessageWindow(messages: List<MessageData>) {
-    val oldest = messages.minOfOrNull { it.messageId } ?: return
+    val oldest = messages.filter { it.messageId != threadRoot }.minOfOrNull { it.messageId } ?: return
     oldestVisibleMessageId.value = minOf(oldestVisibleMessageId.value ?: oldest, oldest)
   }
 
@@ -245,17 +257,28 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun visible() {
+    visible = true
+    if (threadRoot != null) return
     syncManager.activeConversationId = conversationId
+    if (!entryReported) {
+      entryReported = true
+      scope.launch(Dispatchers.IO) {
+        entry.await()?.let(conversationManager::readOnEntry)
+      }
+    }
+    scheduleMarkRead(_uiState.value.messages.filterIsInstance<ChatMessageItem.Remote>().map { it.data })
   }
 
   fun hidden() {
+    visible = false
+    if (threadRoot != null) return
     if (syncManager.activeConversationId == conversationId) {
       syncManager.activeConversationId = null
     }
   }
 
   fun saveDraft(text: String, entities: List<TextEntityData> = emptyList()) {
-    if (!groupExited.value) {
+    if (threadRoot == null && !groupExited.value) {
       syncManager.saveDraft(conversationId, text, entities)
     }
   }
@@ -307,14 +330,15 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
 
   private fun observeUpdates() {
     oldestVisibleMessageId.flatMapLatest { oldest ->
-      messageRepository.observeChatTimeline(conversationId, oldest)
+      if (threadRoot == null) messageRepository.observeChatTimeline(conversationId, oldest)
+      else messageManager.observeThread(conversationId, threadRoot, oldest)
     }
       .onEach { timeline ->
         val senderId = _uiState.value.currentUserId.takeIf { 0 < it }
           ?: withContext(Dispatchers.IO) { messageManager.currentUserId() }
         val remoteMessages = timeline.remote
         val cachedSenders = senders.prepare(remoteMessages, senderId)
-        expandMessageWindow(remoteMessages)
+        if (threadRoot == null) expandMessageWindow(remoteMessages)
         val merged = outbox.accept(timeline)
         currentSelection.update { it.retainAvailable(merged) }
         _uiState.update { current ->
@@ -348,7 +372,11 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         )
       }
       try {
-        val page = fetchPage()
+        val page = if (threadRoot == null) fetchPage()
+        else messageManager.fetchThreadPage(conversationId, threadRoot).also {
+          senders.accept(it.relatedUsers)
+          expandMessageWindow(it.messages)
+        }
         _uiState.update { current ->
           current.copy(
             currentUserId = messageManager.currentUserId(),
@@ -360,7 +388,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
           )
         }
         val convId = conversationId.toLongOrNull()
-        val recoveredStreams = convId?.let { messageManager.recoverIncompleteStreams(it) } ?: 0
+        val recoveredStreams = convId?.takeIf { threadRoot == null }?.let { messageManager.recoverIncompleteStreams(it) } ?: 0
         Log.i(
           "KerynexChat",
           "History refreshed: conversation=$conversationId messages=${page.messages.size} " +
@@ -466,12 +494,13 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   private fun scheduleMarkRead(messages: List<MessageData>) {
-    if (messages.isEmpty()) {
-      return
-    }
+    if (!visible || threadRoot != null || messages.isEmpty()) return
     markReadJob?.cancel()
     markReadJob = scope.launch(Dispatchers.IO) {
-      runCatching { markCurrentConversationRead(messages) }
+      val snapshot = entry.await()
+      if (messages.any { it.messageId > (snapshot?.lastMessageId ?: 0L) }) {
+        runCatching { markCurrentConversationRead(messages) }
+      }
     }
   }
 
@@ -496,6 +525,12 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     conversationManager.markAsRead(convId, latestMessageId)
   }
 
+  internal fun canReplyTo(id: Long?): Boolean {
+    if (threadRoot == null) return true
+    val target = id ?: threadRoot
+    return _uiState.value.messages.any { it is ChatMessageItem.Remote && it.data.messageId == target && !it.recalled }
+  }
+
   fun sendMessage(text: String, replyToMessageId: Long? = null, entities: List<TextEntityData> = emptyList()) {
     if (text.isBlank()) {
       return
@@ -504,9 +539,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
     val markdown = markdownInput(text, replyToMessageId, entities.isNotEmpty())
     val message = if (markdown != null) {
-      messageManager.prepareMessage(id, sender, MessageContent.Markdown(markdown))
+      messageManager.prepareMessage(id, sender, MessageContent.Markdown(markdown), threadRoot)
     } else {
-      messageManager.prepareTextMessage(id, sender, text, replyToMessageId, entities)
+      messageManager.prepareTextMessage(id, sender, text, replyToMessageId ?: threadRoot, entities)
     }
     sendPrepared(message, newMessage = true)
   }
@@ -773,12 +808,16 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
     val oldest = _uiState.value.messages
       .filterIsInstance<ChatMessageItem.Remote>()
-      .lastOrNull()
+      .filter { it.data.messageId != threadRoot }
+      .minByOrNull { it.data.messageId }
       ?: return
     _uiState.update { it.copy(isLoadingMore = true) }
     scope.launch {
       try {
         val page = withContext(Dispatchers.IO) {
+          if (threadRoot != null) {
+            return@withContext messageManager.fetchThreadPage(conversationId, threadRoot, oldest.data.messageId)
+          }
           val cached = messageManager.getCachedMessages(conversationId, limit = 51, beforeId = oldest.data.messageId)
           if (cached.isNotEmpty()) {
             io.github.kerynex.android.core.MessagePageData(cached.take(50), emptyList(), true)
@@ -907,7 +946,11 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   ): Boolean {
     val conversation = conversationId.toLongOrNull() ?: return false
     val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
-    val pending = messageManager.prepareMessage(conversation, sender, preview, replyToMessageId)
+    if (!canReplyTo(replyToMessageId)) {
+      _uiState.update { it.copy(error = context.getString(io.github.kerynex.android.R.string.chat_thread_choose)) }
+      return false
+    }
+    val pending = messageManager.prepareMessage(conversation, sender, preview, replyToMessageId ?: threadRoot)
     stage(pending, newMessage = true, source = source)
     val content = try {
       withContext(Dispatchers.IO) { transfer(pending) }
@@ -1095,6 +1138,20 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
 
   // Jump to a distant result directly. A forward cursor fills any gap to the live history.
   private suspend fun locate(id: Long, restoring: Boolean): Long? {
+    if (threadRoot != null) {
+      historyRefreshJob?.join()
+      while (true) {
+        val messages = _uiState.value.messages.filterIsInstance<ChatMessageItem.Remote>()
+        if (messages.any { it.data.messageId == id }) return id
+        val before = oldestVisibleMessageId.value ?: return null
+        if (before <= id || !_uiState.value.hasMore) return null
+        val page = messageManager.fetchThreadPage(conversationId, threadRoot, before)
+        expandMessageWindow(page.messages)
+        _uiState.update { it.copy(hasMore = page.hasMore) }
+        if (page.messages.any { it.messageId == id }) return id
+        if (!page.hasMore || oldestVisibleMessageId.value == before) return null
+      }
+    }
     val cached = messageManager.getCachedMessages(conversationId, 32, id + 1)
     val hit = cached.firstOrNull()
       ?.takeIf { id == it.messageId }

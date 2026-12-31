@@ -61,6 +61,17 @@ class ConversationManager @Inject constructor(
         ?.also { localDataStore.upsertConversation(it) }
   }
 
+  // Persist the entry snapshot independently of the lifetime of a chat page.
+  fun readOnEntry(conversation: ConversationData) {
+    val last = conversation.lastMessageId
+    if (last <= conversation.lastReadMessageId) return
+    notifications.enqueue(mapOf(
+      "type" to "mark_read",
+      "conversation_id" to conversation.conversationId.toString(),
+      "message_id" to last.toString()
+    ))
+  }
+
   suspend fun markAsRead(conversationId: Long, upToMessageId: Long, session: NotificationSession? = null) {
     conversationApi.markAsRead(conversationId, upToMessageId, session)
     val applyRead = {

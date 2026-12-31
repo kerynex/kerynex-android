@@ -114,6 +114,7 @@ class NotificationHelper @Inject constructor(
         val conversation = cache.getConversation(env.conversationId)
         values["conversation_id"] = "${env.conversationId}"
         values["message_id"] = "${env.messageId}"
+        if (env.hasThreadRootId()) values["thread_root_id"] = env.threadRootId.toString()
         values["created_at"] = "${env.createdAt}"
         if (env.body.type == MessageType.MESSAGE_TYPE_RECALLED) values["type"] = "remove_message"
         else {
@@ -282,6 +283,7 @@ class NotificationHelper @Inject constructor(
     val open = intent(owner, session)
       .putExtra("conversationId", conversationId)
       .putExtra("messageId", messageId)
+      .putExtra("threadRoot", last["thread_root_id"])
     open.data = android.net.Uri.parse("kerynex://notification/$owner/$conversationId/$messageId")
     val shortcutId = tag(owner, conversationId)
     val me = Person.Builder()

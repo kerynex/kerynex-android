@@ -75,7 +75,8 @@ object ChatMessageMerger {
       message.takeIf { 0L < it.clientMessageId }
         ?.clientKey()
     }
-    val replyPreviewByMessageId = uniqueMessages.associate { message ->
+    val recalled = uniqueMessages.filter { it.recalled }.mapTo(hashSetOf()) { it.messageId }
+    val replyPreviewByMessageId = uniqueMessages.filterNot { it.recalled }.associate { message ->
       message.messageId to ChatReplyPreview(
         messageId = message.messageId,
         senderId = message.senderId,
@@ -92,7 +93,7 @@ object ChatMessageMerger {
       }
     }
     val remoteItems = uniqueMessages.map { message ->
-      val persistedReplyPreview = message.replyContext?.let { replyContext ->
+      val persistedReplyPreview = message.replyContext?.takeIf { it.messageId !in recalled && it.contentPreview.isNotBlank() }?.let { replyContext ->
         ChatReplyPreview(
           messageId = replyContext.messageId,
           senderId = replyContext.senderId,

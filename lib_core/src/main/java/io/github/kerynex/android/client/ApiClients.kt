@@ -96,6 +96,9 @@ internal class MessageServiceCalls(private val rpc: Rpc) {
   suspend fun getMessage(request: GetMessageRequest, headers: Headers) =
     rpc.send("/api.v1.MessageService/GetMessage", request, headers, GetMessageResponse.parser())
 
+  suspend fun getThreadHistory(request: GetThreadHistoryRequest, headers: Headers) =
+    rpc.send("/api.v1.MessageService/GetThreadHistory", request, headers, GetThreadHistoryResponse.parser())
+
   suspend fun getMessageHistory(request: GetMessageHistoryRequest, headers: Headers) =
     rpc.send("/api.v1.MessageService/GetMessageHistory", request, headers, GetMessageHistoryResponse.parser())
 

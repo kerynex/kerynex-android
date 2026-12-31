@@ -229,6 +229,27 @@ class LocalDataStoreTest {
   }
 
   @Test
+  fun `thread windows isolate conversations and drop stale quotes`() = runBlocking {
+    val parent = message(102, "parent", replyToMessageId = 101).copy(threadRootId = 101)
+    val child = message(104, "nested", replyToMessageId = 102,
+      replyContext = MessageReplyContextData(102, 42, "Name", "parent")).copy(threadRootId = 101)
+    store.upsertMessages(listOf(message(101), parent, message(103), child, child.copy(conversationId = "200")))
+    store.upsertMessage(child)
+    store.upsertLocalMessage(localMessage(8, replyToMessageId = 102))
+    store.upsertLocalMessage(localMessage(9, replyToMessageId = 103))
+    val page = store.observeThread("100", 101, 102).first()
+    assertEquals(listOf(104L, 102L, 101L), page.remote.map { it.messageId })
+    assertEquals(101L, page.remote.first().threadRootId)
+    assertEquals(listOf(8L), page.local.map { it.clientMessageId })
+    store.recallMessage(100, 102)
+    val reply = store.observeThread("100", 101, null).first().remote.first()
+    assertTrue(reply.replyContext?.contentPreview.isNullOrBlank())
+    assertEquals(102L, reply.replyToMessageId)
+    store.deleteMessages(100, listOf(101))
+    assertEquals(listOf(104L, 102L), store.observeThread("100", 101, null).first().remote.map { it.messageId })
+  }
+
+  @Test
   fun `messages persist reply context`() {
     store.upsertMessage(
       message(

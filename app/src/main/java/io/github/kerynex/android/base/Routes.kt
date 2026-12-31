@@ -26,7 +26,8 @@ object Routes {
   const val CACHE = "settings/cache"
   const val ABOUT = "settings/about"
 
-  fun chatRoute(conversationId: String, messageId: Long = 0) = "chat/$conversationId?messageId=$messageId"
+  fun chatRoute(conversationId: String, messageId: Long = 0, threadRoot: Long? = null) =
+    "chat/$conversationId?messageId=$messageId" + (threadRoot?.let { "&threadRoot=$it" } ?: "")
   fun chatSearchRoute(conversationId: String) = "$CHAT_SEARCH/$conversationId"
   fun agentRoute(id: Int) = "$AGENT_ADMIN/$id"
   fun userProfileRoute(userId: Int) = "$USER_PROFILE/$userId"

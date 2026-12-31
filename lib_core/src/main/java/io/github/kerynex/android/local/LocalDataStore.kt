@@ -103,6 +103,13 @@ class LocalDataStore @Inject constructor(
     MessageTimelineData(remote, listLocalMessages(id.toLong()))
   }
 
+  fun observeThread(id: String, root: Long, oldest: Long?) = database.observe {
+    val remote = database.projection("discussion", id, root, oldest ?: 0L, if (oldest == null) 50 else -1)
+      .collectRows { toMessageData() }
+    val targets = remote.mapTo(mutableSetOf(root)) { it.messageId }
+    MessageTimelineData(remote, listLocalMessages(id.toLong()).filter { it.replyToMessageId in targets })
+  }
+
   fun observeMessageWindow(conversationId: String, oldestId: Long) = timeline(conversationId, oldestId, -1)
 
   fun getReactionState(conversationId: String, messageId: Long): io.github.kerynex.android.core.ReactionState? =
@@ -1421,6 +1428,7 @@ class LocalDataStore @Inject constructor(
         }
       message.copy(
         content = mergeStreamContent(existing?.content as? MessageContent.Stream, message.content),
+        threadRootId = message.threadRootId ?: existing?.threadRootId,
         replyToMessageId = message.replyToMessageId ?: existing?.replyToMessageId,
         replyContext = message.replyContext ?: existing?.replyContext,
         createdAt = message.createdAt.takeIf { it > 0 } ?: existing?.createdAt ?: 0L
@@ -1584,6 +1592,7 @@ class LocalDataStore @Inject constructor(
         this.putNullable("stream_seq", content.streamSequenceValue)
         this.putNullable("stream_content_type", content.streamContentTypeValue)
         this.putNullable("stream_error_message", content.streamErrorMessageValue)
+        this.putNullable("thread_root_id", threadRootId)
         this.putNullable("reply_to_message_id", replyToMessageId)
         this.putNullable("reply_sender_id", replyContext?.senderId)
         this.putNullable("reply_sender_nickname", replyContext?.senderNickname)
@@ -1912,6 +1921,7 @@ class LocalDataStore @Inject constructor(
       messageId = getLong(getColumnIndexOrThrow("message_id")),
       senderId = getInt(getColumnIndexOrThrow("sender_id")),
       content = toMessageContent(),
+      threadRootId = longOrNull("thread_root_id"),
       replyToMessageId = longOrNull("reply_to_message_id"),
       replyContext = toMessageReplyContextData(),
       createdAt = getLong(getColumnIndexOrThrow("created_at")),
