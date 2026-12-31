@@ -1,11 +1,11 @@
 package io.github.kerynex.android.modules.main
 
 import io.github.kerynex.android.ktv.dpi
-import io.github.kerynex.android.ktv.dpf
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Typeface
 import android.content.Intent
 import android.net.Uri
 import android.os.Parcelable
@@ -20,21 +20,22 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
-import androidx.core.widget.doAfterTextChanged
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
-import io.github.kerynex.android.modules.agents.AgentAction
-import io.github.kerynex.android.modules.agents.DiscoverAgent
+import io.github.kerynex.android.modules.agents.AgentList
+import io.github.kerynex.android.modules.agents.AgentsPresenter
 import io.github.kerynex.android.modules.contacts.ContactsDot
 import io.github.kerynex.android.modules.contacts.ContactsPage
+import io.github.kerynex.android.modules.contacts.DirectoryExpansion
 import io.github.kerynex.android.modules.conversations.*
 import io.github.kerynex.android.modules.profile.ProfilePresenter
 import io.github.kerynex.android.modules.profile.ProfileUiState
 import io.github.kerynex.android.modules.profile.UserProfileActivity
-import io.github.kerynex.android.modules.search.MessageSearchHeader
 import io.github.kerynex.android.modules.search.SearchActivity
+import io.github.kerynex.android.modules.search.SearchContent
+import io.github.kerynex.android.modules.search.SearchCloseDrawable
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import java.time.ZoneId
@@ -46,12 +47,13 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private lateinit var stage: FrameLayout
   private var menu: FloatingMenu? = null
   private val swipes = ConversationSwipes()
-  private var searchHeader: MessageSearchHeader? = null
+  private val agentDirectory: AgentsPresenter by lazy { own(providers.agents.get()) }
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
   private val directory by lazy { own(providers.contacts.get()) }
   private lateinit var contactsDot: ContactsDot
   private var contactsPage: ContactsPage? = null
+  private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection)
   private var me: MePage? = null
   private var preview: Pair<Context, String>? = null
   private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
@@ -74,11 +76,10 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   // Retain data, never a View or a callback owned by the outgoing theme.
   fun themedCopy(): HomeActivity {
     tabControls.forEach { it.saveHierarchyState(tabState) }
-    val groups = contactsPage?.showingGroups ?: (Routes.GROUP_CHATS == restoredSection)
-    val section = Routes.GROUP_CHATS.takeIf { groups }
-    return HomeActivity(section)
+    return HomeActivity()
       .also {
         it.restoredTab = pager.currentItem
+        it.directoryExpansion = contactsPage?.expansion ?: directoryExpansion
         it.initialProfile = initialProfile ?: profile?.uiState?.value
         it.tabState = tabState
         it.language = language
@@ -105,10 +106,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     stage = FrameLayout(host)
     pager = ViewPager2(host)
     bar = row()
-      .apply {
-        this.setBackgroundColor(colors.surface)
-        this.elevation = 4.dpf
-      }
+      .actionBarSurface()
     tabs.forEachIndexed { index, title ->
       val tab = bar.grow(label(caption(title), 12)
         .center()
@@ -133,21 +131,15 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
           .create()
       },
       lazy {
-        val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity)
+        val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity, directoryExpansion)
         contactsPage = page
         page.retainControls(::retainControl)
-        if (Routes.GROUP_CHATS == restoredSection) {
-          page.showGroups()
-        }
         page.requests(contactsDot.count)
         watch(directory.contacts, page::contacts)
         watch(directory.groups, page::groups)
         page.root
       },
-      lazy {
-        Discover()
-          .create()
-      },
+      lazy { createDiscover() },
       lazy {
         createMe()
       }
@@ -156,6 +148,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     pager.registerOnPageChangeCallback(selection)
     val initial = restoredTab ?: when (restoredSection) {
       Routes.GROUP_CHATS -> 1
+      Routes.AGENT_SEARCH,
       Routes.AGENT_ADMIN -> 2
       Routes.SETTINGS    -> 3
       else               -> 0
@@ -193,8 +186,6 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   override fun interceptBack() = (menu?.collapse() ?: false) || swipes.close()
 
   override fun onStart() {
-    // Back may skip the shared transition when animations have been disabled.
-    searchHeader?.setExpansion(0f)
     super.onStart()
     profile?.loadProfile()
   }
@@ -246,6 +237,40 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     show(builder)
   }
 
+  private fun searchTitle(key: Int) = host.label(host.caption(key), 22, host.colors.primary)
+    .single()
+    .apply {
+      this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+      this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+      this.setPaddingRelative(24.dpi, 0, 0, 0)
+    }
+
+  private fun searchBar(
+    title: TextView,
+    list: RecyclerListView,
+    description: Int,
+    beforeSearch: ImageButton? = null,
+    page: () -> SearchActivity
+  ): Actionbar {
+    val header = Actionbar(host)
+    val search = host.iconButton(Glyph.SEARCH, description) {
+      if (isCurrentPage() && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState) {
+        list.stopScroll()
+        val next = page()
+        next.origin = { header }
+        presentActivity(next)
+      }
+    }
+      .apply { this.setImageDrawable(SearchCloseDrawable(host.colors.onSurface)) }
+    return header.apply {
+      this.content(title)
+      if (null != beforeSearch) {
+        this.action(beforeSearch)
+      }
+      this.action(search)
+    }
+  }
+
   private inner class Chats {
     private val rows = RowsAdapter()
 
@@ -270,23 +295,20 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
         }
       val body = list.withLoadingBackground(refresh)
       list.showLoading(true)
-      val header = MessageSearchHeader(host) { progress ->
-        refresh.translationY = -32.dpf * progress
-        bar.translationY = bar.height * progress
-        menu?.setSearchProgress(progress)
-      }
-      searchHeader = header
-      header.pill.press(colors.surfaceVariant, 22) {
-        list.stopScroll()
-        presentActivity(SearchActivity(usersOnly = false, source = header))
-      }
+      val title = searchTitle(R.string.app_name)
+      val header = searchBar(title, list, R.string.search_placeholder) { SearchActivity(usersOnly = false) }
       watch(own(providers.connection.get()).connectionStatus) { value ->
-        header.setTitle(when (value) {
+        val key = when (value) {
           ConnectionStatus.CONNECTING   -> R.string.status_connecting
           ConnectionStatus.RECONNECTING -> R.string.status_reconnecting
           ConnectionStatus.DISCONNECTED -> R.string.status_disconnected
           else                          -> R.string.app_name
-        })
+        }
+        val caption = caption(key)
+        title.run {
+          setTag(R.id.localized_text, caption)
+          text = caption
+        }
       }
       watch(presenter.uiState) { state ->
         val phase = resolveConversationListPhase(state)
@@ -328,7 +350,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       list.setPadding(0, 0, 0, 88.dpi)
       column()
         .apply {
-          this.put(header.root)
+          this.put(header)
           this.grow(body
             .apply {
               this@HomeActivity.menu = FloatingMenu(
@@ -364,7 +386,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       val conversationId = item.conversationId
       val swipe = ConversationSwipeRow(host)
         .apply { this.tag = conversationId }
-      val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end)
+      val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end, renderEmoji = true)
         .apply {
           this.press(colors.surface, 0) {
             // Start with the title and avatar already on screen while the local chat opens.
@@ -402,73 +424,50 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     }
   }
 
-  private inner class Discover {
-    fun create() = with(host) {
-      val presenter = own(providers.agents.get())
-      watch(presenter.contactNotices) { notice(getString(it)) }
-      val list = items()
-      retainControl(R.id.home_discover_list, list)
-      val search = field(R.string.agents_search)
-      search.doAfterTextChanged { presenter.search(it.toString()) }
-      retainControl(R.id.home_discover_query, search)
-      watch(presenter.uiState) { state ->
-        list.showLoading(state.isLoading && !state.hasContent)
-        if (!state.hasContent && !state.isLoading) {
-          if (state.failed) {
-            list.emptyState(R.drawable.ic_ms_smart_toy, R.string.request_error, R.string.retry, action = presenter::retry)
-          } else {
-            list.emptyState(R.drawable.ic_ms_smart_toy, R.string.agents_empty)
-          }
-        }
-        list.showRows(buildList {
-          if (state.failed && state.hasContent) {
-            add(ListRow("retry", state.searchQuery) {
-              entry(caption(R.string.request_error), suffix = action(caption(R.string.retry), click = presenter::retry))
-            })
-          }
-          fun group(title: Int, agents: List<DiscoverAgent>) {
-            if (agents.isEmpty()) {
-              return
-            }
-            add(ListRow("header$title", title) { section(getString(title)) })
-            agents.forEach { agent ->
-              val operation = state.actionFor(agent.userId)
-              add(ListRow("$title-" + agent.userId, agent to operation) {
-                val actions = row()
-                agent.miniAppPermissions?.let { permissions ->
-                  actions.put(action(caption(R.string.agents_open_app)) { miniApp(agent.userId, agent.nickname, permissions, 0) })
-                }
-                when (operation) {
-                  AgentAction.MANAGE -> actions.put(iconButton(Glyph.MORE, R.string.agent_manage) { open(Routes.agentRoute(agent.userId)) })
-                  AgentAction.ADD    -> actions.put(iconButton(Glyph.ADD, R.string.agents_add) { presenter.addAgent(agent.userId) })
-                  AgentAction.ADDING -> actions.put(loadingIndicator(), 48.dpi, 48.dpi)
-                  AgentAction.NONE   -> Unit
-                }
-                val suffix = actions.takeIf { 0 < it.childCount }
-                entry(agent.nickname, agent.signature, avatar(agent.nickname, agent.avatarURL), suffix) { contact(agent.userId) }
-              })
-            }
-          }
-          if (state.searchQuery.isBlank()) {
-            group(R.string.agents_my, state.myAgents)
-            group(R.string.agents_featured, state.featuredAgents)
-          } else {
-            group(R.string.agents_search, state.searchResults)
-          }
-        })
+  private fun createDiscover(): View = with(host) {
+    val presenter = agentDirectory
+    val results = AgentList(host, presenter, searching = false) { contact(it) }
+    retainControl(R.id.home_discover_list, results.list)
+    watch(presenter.contactNotices) { notice(getString(it)) }
+    watch(presenter.uiState, results::render)
+    val title = searchTitle(R.string.agents_title)
+    val header = searchBar(title, results.list, R.string.agents_search, createAgentButton, ::agentSearch)
+    column()
+      .apply {
+        this.put(header)
+        this.grow(results.list)
       }
-      column()
-        .apply {
-          val create = iconButton(Glyph.ADD, R.string.agent_create) { open(Routes.agentRoute(0)) }
-          this.put(top(caption(R.string.agents_title), null, create))
-          this.put(search)
-            .layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-              .apply {
-                this.marginStart = 16.dpi
-                this.marginEnd = 16.dpi
-              }
-          this.grow(list)
-        }
+  }
+
+  private val createAgentButton by lazy {
+    host.iconButton(Glyph.ADD, R.string.agent_create) {
+      if (isCurrentPage() && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState) {
+        host.currentFocus?.hideIme()
+        open(Routes.agentRoute(0))
+      }
+    }
+  }
+
+  internal fun agentSearch() = SearchActivity(
+    route = Routes.AGENT_SEARCH,
+    hint = R.string.agents_search
+  ) {
+    // Bind after the home page has a host. Restoring a saved stack builds the routes first.
+    val presenter = this@HomeActivity.agentDirectory
+    val context = this@HomeActivity.host
+    val results = AgentList(context, presenter, searching = true, openChat = ::openContact)
+    observe(presenter.searchState, results::render)
+    observe(presenter.contactNotices) { context.notice(context.getString(it)) }
+    // Home resumes before the closing animation finishes. Keep the covered action
+    // disabled until the search page has actually left the screen.
+    createAgentButton.isEnabled = false
+    SearchContent(
+      results.list,
+      { presenter.search(it) },
+      results.list::setKeyboardInset
+    ) {
+      presenter.closeSearch()
+      createAgentButton.isEnabled = true
     }
   }
 
@@ -523,6 +522,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     bar.refreshTranslations()
     contactsDot.update(contactsDot.count)
     contactsPage?.requests(contactsDot.count)
+    contactsPage?.translate()
     updateMe()
   }
 
@@ -556,6 +556,9 @@ internal fun contactProfileRow(
         }
       openProfile(page, face)
     }
-      .apply { this.tag = key }
+      .apply {
+        this.tag = key
+        this.setPaddingRelative(32.dpi, paddingTop, paddingEnd, paddingBottom)
+      }
   }
 }

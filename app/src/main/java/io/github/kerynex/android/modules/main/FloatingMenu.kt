@@ -55,7 +55,6 @@ internal class FloatingMenu(
   private val actions = ScrollView(context)
   private val edge = Gravity.BOTTOM or Gravity.END
   private var hidden = false
-  private var searchProgress = 0f
   private var slide = 0f
   private val conceal = MotionClock.Track(240L, { progress ->
     slide = MotionClock.ease.getInterpolation(progress)
@@ -242,12 +241,7 @@ internal class FloatingMenu(
   private fun positionButton() {
     // The layer clips the button and its shadow before they reach the navigation bar.
     val travel = layer.height - main.top + (stage.rootView.height - stage.height).coerceAtLeast(0) + 8.dpf
-    main.translationY = travel * (slide + (1f - slide) * searchProgress)
-  }
-
-  fun setSearchProgress(progress: Float) {
-    searchProgress = progress
-    positionButton()
+    main.translationY = travel * slide
   }
 
   fun reset() {

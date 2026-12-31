@@ -61,7 +61,7 @@ internal class MessageFooter(
       null == time   -> sender.name
       else           -> context.getString(R.string.details_pair, sender.name, time)
     }
-    val caption = context.label(text, 12, context.colors.onSurfaceVariant)
+    val caption = context.label(text, 12, context.colors.onSurfaceVariant, renderEmoji = null != sender)
       .apply {
         this.maxLines = 2
         this.ellipsize = TextUtils.TruncateAt.END

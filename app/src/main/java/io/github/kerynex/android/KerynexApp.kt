@@ -11,6 +11,7 @@ import io.github.kerynex.android.core.AppPreferences
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.util.LocaleManager
+import io.github.kerynex.android.widgets.EmojiImages
 import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.*
@@ -80,6 +81,8 @@ class KerynexApp : Application() {
         .addIdleHandler {
           main.removeCallbacks(initialize)
           restore.start()
+          // Warm only the Unicode index. PNG decoding still waits for a visible glyph.
+          EmojiImages.load(this)
           false
         }
     }

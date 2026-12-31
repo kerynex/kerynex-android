@@ -9,6 +9,7 @@ import android.widget.ImageButton
 import io.github.kerynex.android.R
 import io.github.kerynex.android.tree
 import io.github.kerynex.android.awaitView
+import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.onHost
 import io.github.kerynex.android.widgets.RecyclerListView
@@ -52,6 +53,10 @@ class AvatarPanelTest {
     onActivity { host ->
       val root = panel.root
       val album = root.getChildAt(1) as AlbumSurface
+      val options = album.tree()
+        .first { it.contentDescription == host.getString(R.string.avatar_album_options) }
+      assertEquals(4.dpf, (options.parent as View).elevation, 0f)
+      assertEquals(0f, options.elevation, 0f)
       val camera = root.tree().first { view -> view.contentDescription == host.getString(R.string.media_camera) }
       assertTrue(camera.isShown)
       assertTrue(camera.width < camera.height)

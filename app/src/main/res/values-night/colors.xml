@@ -16,6 +16,9 @@
     <color name="kx_background">#FF0A0A0A</color>
     <color name="kx_on_background">#FFFAFAFA</color>
     <color name="kx_surface">#FF141414</color>
+    <color name="kx_elevated_surface">#FF343338</color>
+    <color name="kx_search_surface">#FF413C4B</color>
+    <color name="kx_bar_shadow">#52000000</color>
     <color name="kx_on_surface">#FFFAFAFA</color>
     <color name="kx_surface_variant">#FF262626</color>
     <color name="kx_on_surface_variant">#FFA3A3A3</color>

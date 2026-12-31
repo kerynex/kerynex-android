@@ -23,7 +23,7 @@ internal class ChatSearchResults(
     root.showRows(buildList {
       state.results.forEach { message ->
         add(ListRow(message.messageId.toString(), message to state.query) {
-          entry(searchResultSnippet(message.textSnippet, state.query)) {
+          entry(searchResultSnippet(message.textSnippet, state.query), renderEmoji = true) {
             select(message.messageId)
           }
         })

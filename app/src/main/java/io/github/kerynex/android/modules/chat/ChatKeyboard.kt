@@ -49,13 +49,14 @@ internal class ChatKeyboard(
     if (!active || !heights.emoji || !panel.isAttachedToWindow) {
       return@Runnable
     }
-    if (0 < panel.childCount) {
+    if (null != grid) {
       panel.doOnPreDraw { grid?.let(CardClock::play) }
     } else if (null == loading) {
       loading = MainScope().launch {
         try {
           val picker = context.emojiPicker(insert)
           if (active && heights.emoji && panel.isAttachedToWindow) {
+            panel.removeAllViews()
             panel.addView(picker, MATCH_PARENT, MATCH_PARENT)
           }
         } finally {

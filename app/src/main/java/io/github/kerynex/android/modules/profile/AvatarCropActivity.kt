@@ -102,16 +102,18 @@ internal class AvatarCropActivity(
     }
     column().apply {
       this.setBackgroundColor(palette.black)
-      this.put(navigationRow().apply {
-        this.putBack {
-          if (!saving) {
-            back()
+      this.put(navigationRow()
+        .apply {
+          this.setBackgroundColor(palette.black)
+          this.putBack {
+            if (!saving) {
+              back()
+            }
           }
-        }
-          .setColorFilter(palette.white)
-        this.grow(label(caption(R.string.avatar_crop), 20, palette.white, true)
-          .single())
-      })
+            .setColorFilter(palette.white)
+          this.grow(label(caption(R.string.avatar_crop), 20, palette.white, true)
+            .single())
+        })
       this.grow(holder)
       this.put(row().apply {
         this.pad(12, 12)

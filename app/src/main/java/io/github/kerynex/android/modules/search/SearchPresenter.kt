@@ -4,7 +4,6 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
-import io.github.kerynex.android.core.ConversationData
 import io.github.kerynex.android.core.MessageSearchResultData
 import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.managers.ContactManager
@@ -26,15 +25,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class SearchTab { MESSAGES, USERS }
+private const val MESSAGE_PAGE_SIZE = 30
 
-internal enum class SearchAdd { REQUEST, DIRECT, SENDING, SENT, HIDDEN }
+internal enum class SearchAdd { REQUEST, SENDING, SENT, HIDDEN }
 
 data class SearchUiState(
   val query: String = "",
-  val activeTab: SearchTab = SearchTab.MESSAGES,
   val recent: List<RecentChat> = emptyList(),
-  val conversations: List<ConversationData> = emptyList(),
   val contactIds: Set<Int> = emptySet(),
   val userResults: List<ContactData> = emptyList(),
   val adding: Set<Int> = emptySet(),
@@ -42,39 +39,30 @@ data class SearchUiState(
   val messageResults: List<MessageSearchResultData> = emptyList(),
   val isLoading: Boolean = false,
   val error: String? = null,
-  val hasMoreMessages: Boolean = true,
+  val hasMoreMessages: Boolean = false,
   val usersOnly: Boolean = false
 ) {
-  internal val accountFilter: AccountType
-    get() = if (usersOnly) {
-      AccountType.ACCOUNT_TYPE_USER
-    } else {
-      AccountType.ACCOUNT_TYPE_UNSPECIFIED
-    }
+  internal val showRecent: Boolean
+    get() = !usersOnly && query.isBlank()
 
-  // Older servers may return mixed account types even when the request specifies people.
+  // Older servers may include agents in a response filtered to ordinary users.
   internal val visibleUsers: List<ContactData>
     get() = if (usersOnly) {
       userResults.filter(::accepts)
     } else {
-      userResults
+      emptyList()
     }
 
-  internal fun accepts(user: ContactData) = !usersOnly || AccountType.ACCOUNT_TYPE_USER == user.accountType
+  internal fun accepts(user: ContactData) = usersOnly && AccountType.ACCOUNT_TYPE_USER == user.accountType
 }
 
 internal fun SearchUiState.actionFor(result: ContactData): SearchAdd {
-  if (!accepts(result)) {
-    return SearchAdd.HIDDEN
-  }
   val id = result.userId
   return when {
-    id in contactIds                                     -> SearchAdd.HIDDEN
-    id in adding                                         -> SearchAdd.SENDING
-    id in requested                                      -> SearchAdd.SENT
-    AccountType.ACCOUNT_TYPE_AGENT == result.accountType -> SearchAdd.DIRECT
-    AccountType.ACCOUNT_TYPE_USER == result.accountType  -> SearchAdd.REQUEST
-    else                                                 -> SearchAdd.HIDDEN
+    !accepts(result) || id in contactIds -> SearchAdd.HIDDEN
+    id in adding                         -> SearchAdd.SENDING
+    id in requested                      -> SearchAdd.SENT
+    else                                 -> SearchAdd.REQUEST
   }
 }
 
@@ -94,9 +82,8 @@ class SearchPresenter @Inject constructor(
   private var historyJob: Job? = null
 
   internal fun start(usersOnly: Boolean) {
-    if (usersOnly) {
-      _uiState.value = SearchUiState(activeTab = SearchTab.USERS, usersOnly = true, hasMoreMessages = false)
-    } else {
+    _uiState.value = SearchUiState(usersOnly = usersOnly)
+    if (!usersOnly) {
       refreshHistory()
     }
   }
@@ -134,28 +121,19 @@ class SearchPresenter @Inject constructor(
     }
   }
 
-  fun updateQuery(query: String) = search(query, _uiState.value.activeTab, true)
+  fun updateQuery(query: String) = search(query, debounce = true)
 
   fun retrySearch() {
     val state = uiState.value
     if (null != state.error && !state.isLoading && state.query.isNotBlank()) {
-      search(state.query, state.activeTab, false)
+      search(state.query, debounce = false)
     }
   }
 
-  fun switchTab(tab: SearchTab) {
-    val state = _uiState.value
-    if (!state.usersOnly && tab != state.activeTab) {
-      search(state.query, tab, false)
-    }
-  }
-
-  private fun search(query: String, tab: SearchTab, debounce: Boolean) {
+  private fun search(query: String, debounce: Boolean) {
     searchJob?.cancel()
     _uiState.value = _uiState.value.copy(
       query = query,
-      activeTab = tab,
-      conversations = emptyList(),
       userResults = emptyList(),
       messageResults = emptyList(),
       isLoading = query.isNotBlank(),
@@ -163,59 +141,48 @@ class SearchPresenter @Inject constructor(
       hasMoreMessages = false
     )
     if (query.isNotBlank()) {
-      fetch(query.trim(), tab, debounce, 0)
+      fetch(query.trim(), debounce, 0)
     }
   }
 
   fun loadMoreMessages() {
     val state = _uiState.value
-    if (SearchTab.MESSAGES == state.activeTab && state.hasMoreMessages && !state.isLoading && state.query.isNotBlank()) {
+    if (!state.usersOnly && state.hasMoreMessages && !state.isLoading && state.query.isNotBlank()) {
       _uiState.value = state.copy(isLoading = true, error = null)
-      fetch(state.query.trim(), state.activeTab, false, state.messageResults.size)
+      fetch(state.query.trim(), false, state.messageResults.size)
     }
   }
 
-  private fun fetch(query: String, tab: SearchTab, debounce: Boolean, offset: Int) {
-    // Return to the main dispatcher before publishing. A cancelled local lookup must
-    // never put an old query back after the user clears the field or changes tabs.
+  private fun fetch(query: String, debounce: Boolean, offset: Int) {
+    // Publish on the main dispatcher so a cancelled lookup cannot overwrite the next query.
     searchJob = scope.launch {
       if (debounce) {
         delay(300.milliseconds)
       }
       try {
-        when (tab) {
-          SearchTab.MESSAGES -> {
-            val (chats, results) = withContext(Dispatchers.IO) {
-              val chats = if (0 == offset) {
-                searchManager.searchConversations(query)
-              } else {
-                null
-              }
-              chats to searchManager.searchMessages(query = query, offset = offset)
+        if (_uiState.value.usersOnly) {
+          val (results, contacts) = withContext(Dispatchers.IO) {
+            val owner = checkNotNull(session.await())
+            val accounts = contactManager.searchUsers(query, type = AccountType.ACCOUNT_TYPE_USER, session = owner)
+            val contactIds: Set<Int> = if (accounts.none { AccountType.ACCOUNT_TYPE_USER == it.accountType }) {
+              emptySet()
+            } else {
+              contactManager.getContacts(owner)
+                .mapTo(mutableSetOf()) { it.userId }
             }
-            val state = _uiState.value
-            _uiState.value = state.copy(
-              conversations = chats ?: state.conversations,
-              messageResults = state.messageResults + results,
-              isLoading = false,
-              hasMoreMessages = 30 == results.size
-            )
+            accounts to contactIds
           }
-          SearchTab.USERS    -> {
-            val criteria = _uiState.value
-            val (results, contacts) = withContext(Dispatchers.IO) {
-              val owner = checkNotNull(session.await())
-              val accounts = contactManager.searchUsers(query, type = criteria.accountFilter, session = owner)
-              val contactIds: Set<Int> = if (accounts.none(criteria::accepts)) {
-                emptySet()
-              } else {
-                contactManager.getContacts(owner)
-                  .mapTo(mutableSetOf()) { it.userId }
-              }
-              accounts to contactIds
-            }
-            _uiState.value = _uiState.value.copy(contactIds = contacts, userResults = results, isLoading = false)
+          _uiState.value = _uiState.value.copy(contactIds = contacts, userResults = results, isLoading = false)
+        } else {
+          val results = withContext(Dispatchers.IO) {
+            searchManager.searchMessages(query = query, limit = MESSAGE_PAGE_SIZE, offset = offset)
           }
+          val state = _uiState.value
+          _uiState.value = state.copy(
+            messageResults = state.messageResults + results,
+            isLoading = false,
+            hasMoreMessages = MESSAGE_PAGE_SIZE == results.size
+          )
         }
       } catch (x: Throwable) {
         ensureActive()
@@ -226,8 +193,7 @@ class SearchPresenter @Inject constructor(
 
   internal fun add(result: ContactData, message: String = "") {
     val current = _uiState.value
-    val action = current.actionFor(result)
-    if (result !in current.userResults || (SearchAdd.REQUEST != action && SearchAdd.DIRECT != action)) {
+    if (result !in current.userResults || SearchAdd.REQUEST != current.actionFor(result)) {
       return
     }
     val id = result.userId
@@ -236,20 +202,11 @@ class SearchPresenter @Inject constructor(
       try {
         val owner = checkNotNull(session.await())
         withContext(Dispatchers.IO) {
-          if (SearchAdd.DIRECT == action) {
-            contactManager.addContact(id, owner)
-          } else {
-            contactManager.sendFriendRequest(id, message, owner)
-          }
+          contactManager.sendFriendRequest(id, message, owner)
         }
         val state = _uiState.value
-        if (SearchAdd.DIRECT == action) {
-          _uiState.value = state.copy(contactIds = state.contactIds + id)
-          notices.send(R.string.search_agent_added)
-        } else {
-          _uiState.value = state.copy(requested = state.requested + id)
-          notices.send(R.string.search_friend_request_sent)
-        }
+        _uiState.value = state.copy(requested = state.requested + id)
+        notices.send(R.string.search_friend_request_sent)
       } catch (x: Throwable) {
         ensureActive()
         notices.send(x.businessErrorResource() ?: R.string.request_error)

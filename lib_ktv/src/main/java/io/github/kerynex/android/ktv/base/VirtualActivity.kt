@@ -10,6 +10,8 @@ abstract class VirtualActivity {
   var originReady: (() -> Boolean)? = null
   open val rowTransitionTint: Int? get() = null
   open val drawsOwnTransition: Boolean get() = false
+  // Multi-stage transitions apply their own easing to a single reversible clock.
+  open fun linearTransitionMillis(opening: Boolean): Long? = null
   open val rootFromBottom: Boolean get() = false
   var sharedElement: View? = null
     protected set

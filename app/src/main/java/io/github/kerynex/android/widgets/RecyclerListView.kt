@@ -85,8 +85,9 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
       }
   }
 
-  fun showLoading(show: Boolean) {
-    if (loading != show) {
+  fun showLoading(show: Boolean, headerCount: Int = headers) {
+    if (loading != show || headers != headerCount) {
+      headers = headerCount
       loading = show
       if (show) {
         indicator.contentDescription = context.getString(R.string.loading)

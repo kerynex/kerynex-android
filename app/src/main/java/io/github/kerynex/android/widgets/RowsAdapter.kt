@@ -56,9 +56,12 @@ internal class RowsAdapter : RowSlots() {
     differ.submitList(rows?.takeIf { it.isNotEmpty() }, committed)
   }
 
-  fun submitRows(rows: List<ListRow>) {
+  fun submitRows(rows: List<ListRow>, committed: (() -> Unit)? = null) {
     committing = true
-    submitList(rows) { committing = false }
+    submitList(rows) {
+      committing = false
+      committed?.invoke()
+    }
   }
 
   fun ready(list: RecyclerView) = !committing && !list.hasPendingAdapterUpdates() && !list.isComputingLayout

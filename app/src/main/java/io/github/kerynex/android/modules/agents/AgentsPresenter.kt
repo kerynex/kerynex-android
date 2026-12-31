@@ -81,13 +81,35 @@ class AgentsPresenter @Inject constructor(
   storage: SecureStorage
 ) : Presenter() {
 
-  private var catalog = AgentsUiState(isLoading = true)
-  private val current = MutableStateFlow(catalog)
+  private data class Query(
+    val text: String,
+    val results: List<DiscoverAgent> = emptyList(),
+    val loading: Boolean = true,
+    val failed: Boolean = false
+  )
+
+  private val catalog = MutableStateFlow(AgentsUiState(isLoading = true))
+  private val query = MutableStateFlow<Query?>(null)
   private val adding = MutableStateFlow(emptySet<Int>())
-  internal val uiState = combine(current, contactManager.observeContactIds(), adding) { state, contacts, busy ->
+  internal val uiState = combine(catalog, contactManager.observeContactIds(), adding) { state, contacts, busy ->
     state.copy(contactIds = contacts, adding = busy)
   }
-    .stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), catalog)
+    .stateIn(scope, SharingStarted.WhileSubscribed(), catalog.value)
+
+  // Keep the original catalog intact behind the search transition, including while a chat covers it.
+  internal val searchState = combine(uiState, query) { state, request ->
+    if (null == request) {
+      state
+    } else {
+      state.copy(
+        searchQuery = request.text,
+        searchResults = request.results,
+        isLoading = request.loading,
+        failed = request.failed || (!state.ownershipLoaded && state.failed)
+      )
+    }
+  }
+
   private var refreshJob: Job? = null
   private var searchJob: Job? = null
   private val login = scope.async(Dispatchers.IO) { NotificationSession.current(storage) }
@@ -99,34 +121,16 @@ class AgentsPresenter @Inject constructor(
     appEventBus.agentsUpdated()
       .onEach {
         // A deleted agent can appear in both the catalog and the active search.
-        val query = current.value.searchQuery
-        catalog = AgentsUiState(isLoading = true)
-        if (query.isNotBlank()) {
-          search(query, immediate = true)
-        }
+        catalog.value = AgentsUiState(isLoading = true)
         loadAgents()
+        query.value?.let { search(it.text, immediate = true) }
       }
       .launchIn(scope)
   }
 
-  // A background catalog refresh may finish after the user starts searching.
-  private fun publishCatalog(state: AgentsUiState) {
-    catalog = state
-    val visible = current.value
-    current.value = if (visible.searchQuery.isBlank()) {
-      state
-    } else {
-      visible.copy(
-        myAgents = state.myAgents,
-        ownershipLoaded = state.ownershipLoaded,
-        failed = visible.failed || (!state.ownershipLoaded && state.failed)
-      )
-    }
-  }
-
   private fun loadAgents() {
     refreshJob?.cancel()
-    publishCatalog(catalog.copy(isLoading = true, failed = false))
+    catalog.value = catalog.value.copy(isLoading = true, failed = false)
     refreshJob = scope.launch {
       var failed = false
       try {
@@ -135,7 +139,7 @@ class AgentsPresenter @Inject constructor(
             .filterNot { it.isDeleted }
             .map(::DiscoverAgent)
         }
-        publishCatalog(catalog.copy(featuredAgents = featured))
+        catalog.value = catalog.value.copy(featuredAgents = featured)
       } catch (x: Throwable) {
         ensureActive()
         failed = true
@@ -146,39 +150,38 @@ class AgentsPresenter @Inject constructor(
             .filterNot { it.isDeleted }
             .map(::DiscoverAgent)
         }
-        publishCatalog(catalog.copy(myAgents = mine, ownershipLoaded = true, isLoading = false, failed = failed))
+        catalog.value = catalog.value.copy(myAgents = mine, ownershipLoaded = true, isLoading = false, failed = failed)
       } catch (x: Throwable) {
         ensureActive()
-        publishCatalog(catalog.copy(isLoading = false, failed = true))
+        catalog.value = catalog.value.copy(isLoading = false, failed = true)
       }
     }
   }
 
-  fun retry() {
-    val query = current.value.searchQuery
-    if (query.isBlank()) {
+  fun retry() = loadAgents()
+
+  fun retrySearch() {
+    val request = query.value ?: return
+    if (!catalog.value.ownershipLoaded) {
       loadAgents()
-    } else {
-      if (!catalog.ownershipLoaded) {
-        loadAgents()
-      }
-      search(query, immediate = true)
     }
+    search(request.text, immediate = true)
   }
 
-  fun search(query: String, immediate: Boolean = false) {
+  fun closeSearch() {
     searchJob?.cancel()
-    if (query.isBlank()) {
-      current.value = catalog
+    searchJob = null
+    query.value = null
+  }
+
+  fun search(text: String, immediate: Boolean = false) {
+    val term = text.trim()
+    if (term.isEmpty()) {
+      closeSearch()
       return
     }
-    current.value = AgentsUiState(
-      myAgents = catalog.myAgents,
-      ownershipLoaded = catalog.ownershipLoaded,
-      searchQuery = query,
-      isLoading = true,
-      failed = !catalog.ownershipLoaded && catalog.failed
-    )
+    searchJob?.cancel()
+    query.value = Query(term)
     searchJob = scope.launch {
       try {
         if (!immediate) {
@@ -186,20 +189,20 @@ class AgentsPresenter @Inject constructor(
         }
         val matches = withContext(Dispatchers.IO) {
           val owner = checkNotNull(login.await())
-          contactManager.searchUsers(query, AccountType.ACCOUNT_TYPE_AGENT, owner)
+          contactManager.searchUsers(term, AccountType.ACCOUNT_TYPE_AGENT, owner)
             .filter { AccountType.ACCOUNT_TYPE_AGENT == it.accountType }
             .distinctBy { it.userId }
         }
         // Search already returns public profiles. Let users act immediately while extra Mini App
         // details load only for matches the catalog has not supplied.
-        val known = (catalog.featuredAgents + catalog.myAgents)
+        val known = (catalog.value.featuredAgents + catalog.value.myAgents)
           .associateBy { it.userId }
         val rows = matches.map { result ->
           known[result.userId] ?: DiscoverAgent(
             result.userId, result.nickname.ifBlank { result.username }, result.signature, result.avatarURL
           )
         }
-        current.value = current.value.copy(searchResults = rows, isLoading = false)
+        query.value = Query(term, rows, loading = false)
         for (match in matches) {
           if (match.userId in known) {
             continue
@@ -210,25 +213,30 @@ class AgentsPresenter @Inject constructor(
             ensureActive()
             null
           } ?: continue
-          val visible = current.value
+          val visible = query.value ?: return@launch
           if (details.isDeleted) {
-            current.value = visible.copy(searchResults = visible.searchResults.filterNot { details.userId == it.userId })
+            query.value = visible.copy(results = visible.results.filterNot { details.userId == it.userId })
           } else if (details.miniAppEnabled) {
-            current.value = visible.copy(searchResults = visible.searchResults.map { agent ->
+            query.value = visible.copy(results = visible.results.map { agent ->
               if (details.userId == agent.userId) agent.copy(miniAppPermissions = details.miniAppPermissions) else agent
             })
           }
         }
       } catch (x: Throwable) {
         ensureActive()
-        current.value = current.value.copy(isLoading = false, failed = true)
+        query.value = Query(term, loading = false, failed = true)
       }
     }
   }
 
-  fun addAgent(agentUserId: Int) {
+  fun addAgent(agentUserId: Int, searching: Boolean) {
     val state = uiState.value
-    val visible = if (state.searchQuery.isBlank()) state.featuredAgents else state.searchResults
+    val visible = if (searching) {
+      query.value?.results
+        .orEmpty()
+    } else {
+      state.featuredAgents
+    }
     if (agentUserId in adding.value || AgentAction.ADD != state.actionFor(agentUserId) || visible.none { agentUserId == it.userId }) {
       return
     }

@@ -1,5 +1,6 @@
 package io.github.kerynex.android.modules.chat
 
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.*
@@ -25,7 +26,11 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 
-internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
+internal class MediaViewer(viewport: View?, private val open: (BaseActivity) -> Unit) {
+  constructor(open: (BaseActivity) -> Unit) : this(null, open)
+
+  private val viewport = viewport?.let { WeakReference(it) }
+
   fun play(url: String, video: Boolean) {
     if (video) {
       show(null, true) { url }
@@ -39,15 +44,36 @@ internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
   }
 
   fun show(source: View?, video: Boolean, resolve: suspend () -> String) {
-    val reference = WeakReference(source)
-    val id = source?.tag
     val page = PreviewPage(if (video) PreviewKind.VIDEO else PreviewKind.IMAGE, resolve)
-    if (null != source) {
-      page.origin = { reference.get()
-        ?.takeIf { it.tag == id && it.isAttachedToWindow } }
+    val content = viewport
+    // Decide before the keyboard closes. A clipped opening must also return normally.
+    if (null != source && source.canShare(content)) {
+      val reference = WeakReference(source)
+      val id = source.tag
+      page.origin = {
+        reference.get()
+          ?.takeIf { it.tag == id && it.canShare(content) }
+      }
     }
     open(page)
   }
+}
+
+private fun View.canShare(viewport: WeakReference<View>?): Boolean {
+  if (null == viewport) {
+    return isAttachedToWindow
+  }
+  val list = viewport.get() ?: return false
+  if (!isShown || !list.isShown || 0f >= alpha || 0f >= list.alpha) {
+    return false
+  }
+  if (this is MessageThumbnail && null == drawable) {
+    return false
+  }
+  val media = Rect()
+  val content = Rect()
+  return getGlobalVisibleRect(media) && width == media.width() && height == media.height() &&
+    list.getGlobalVisibleRect(content) && content.contains(media)
 }
 
 private enum class PreviewKind { IMAGE, VIDEO, AUDIO }

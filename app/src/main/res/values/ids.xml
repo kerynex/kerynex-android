@@ -5,9 +5,7 @@
     <item type="id" name="theme_toggle" />
     <item type="id" name="home_chats_list" />
     <item type="id" name="home_contacts_list" />
-    <item type="id" name="home_groups_list" />
     <item type="id" name="home_groups_query" />
     <item type="id" name="home_discover_list" />
-    <item type="id" name="home_discover_query" />
     <item type="id" name="home_me_list" />
 </resources>

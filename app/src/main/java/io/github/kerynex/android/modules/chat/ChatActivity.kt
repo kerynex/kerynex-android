@@ -19,6 +19,7 @@ import io.github.kerynex.android.modules.profile.UserProfileActivity
 import io.github.kerynex.android.modules.search.SearchActivity
 import io.github.kerynex.android.modules.search.SearchContent
 import android.widget.*
+import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsCompat
@@ -45,7 +46,6 @@ internal class ChatActivity(
   private val presenter by lazy { own(providers.chat.create(conversationID)) }
   private val reactions by lazy { own(providers.reactions.get()) }
   private val recorder by lazy { VoiceRecorder(host.applicationContext) }
-  private val media by lazy { MediaViewer { presentActivity(it) } }
   private lateinit var history: ChatHistory
   private lateinit var keyboard: ChatKeyboard
   private lateinit var input: EditText
@@ -92,9 +92,8 @@ internal class ChatActivity(
   override fun onCreateView(): View = with(host) {
     val page = column()
       .apply { this.setBackgroundColor(colors.surfaceVariant) }
-    val heading = navigationRow()
+    val heading = navigationRow(elevated = false)
       .apply {
-        this.setBackgroundColor(colors.surface)
         this.putBack(action = ::back)
         if (!group) {
           this@ChatActivity.face = this.put(FrameLayout(host), 40.dpi, 40.dpi)
@@ -123,7 +122,9 @@ internal class ChatActivity(
         this@ChatActivity.more = this.put(iconButton(Glyph.MORE, R.string.chat_more_actions, ::showMore))
       }
     val selectionBar = ChatSelectionBar(host, presenter::dismissSelection, ::confirmSelection)
+    // Both modes share one outline. A shadow drawn inside this frame would be clipped.
     page.put(FrameLayout(host)
+      .actionBarSurface()
       .apply {
         this.addView(heading, MATCH_PARENT, WRAP_CONTENT)
         this.addView(selectionBar.root, MATCH_PARENT, MATCH_PARENT)
@@ -153,6 +154,7 @@ internal class ChatActivity(
     val loading = loadingIndicator()
       .apply { this.isVisible = false }
     body.addView(loading, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+    val media = MediaViewer(list) { presentActivity(it) }
     val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile)
     history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime) { blink ->
       if (isCurrentPage() && !deferUntilTransitionEnds(blink)) {
@@ -212,6 +214,8 @@ internal class ChatActivity(
       emoji = privateBar.emoji
       controls.put(privateBar.root)
     }
+    (input as AppCompatEditText)
+      .attachEmoji()
     keyboard = ChatKeyboard(input, page.put(FrameLayout(host), height = 0), emoji) { emojiText ->
       val updated = insertTextAtSelection(value(), emojiText)
       replace(updated, adjustTextEntities(before, updated.text, entities))
@@ -387,7 +391,7 @@ internal class ChatActivity(
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
       }
     }
-    chatTitle.text = title
+    chatTitle.emoji(title)
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
       val url = user?.avatarURL ?: state.avatarURL ?: initialAvatarURL
@@ -558,8 +562,8 @@ internal class ChatActivity(
       add(R.string.chat_action_reply) {
         resetMode()
         reply = item
-        banner.text = getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, item.senderId),
-          io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText()))
+        val preview = io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText())
+        banner.emoji(getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, item.senderId), preview))
         banner.isVisible = true
         input.requestFocus()
       }
@@ -578,7 +582,8 @@ internal class ChatActivity(
     val config = reactions.state.value.config
     if (config.enabled && !item.recalled) {
       add(R.string.reactions_title) {
-        choose(R.string.reactions_title, config.emojisList.map { emoji -> emoji to { reactions.toggle(message, emoji) } })
+        val choices = config.emojisList.map { emoji -> emoji to { reactions.toggle(message, emoji) } }
+        choose(R.string.reactions_title, choices, renderEmoji = true)
       }
     }
     if (policy.canRecall) {
@@ -606,7 +611,8 @@ internal class ChatActivity(
         reactionList = it
         details = show(
           AlertDialog.Builder(host)
-            .setTitle(detail.second)
+            .setCustomTitle(label(detail.second, 24, renderEmoji = true)
+              .apply { this.pad(24, 16) })
             .setView(it)
             .setPositiveButton(android.R.string.ok, null)
         )
@@ -625,7 +631,7 @@ internal class ChatActivity(
     list.showLoading(state.loading && state.users.isEmpty())
     list.showRows(buildList {
       state.users.forEach { user ->
-        add(ListRow(user.userId.toString(), user) { entry(user.nickname, user.username) })
+        add(ListRow(user.userId.toString(), user) { entry(user.nickname, user.username, renderEmoji = true) })
       }
       if (state.hasMore && isNotEmpty()) {
         add(ListRow("more", state.loading to state.loadFailed) {

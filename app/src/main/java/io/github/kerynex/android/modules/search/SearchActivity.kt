@@ -1,11 +1,12 @@
 package io.github.kerynex.android.modules.search
 
+import android.graphics.Typeface
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,7 +19,6 @@ import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 
@@ -34,37 +34,53 @@ internal class SearchActivity(
   private val hint: Int,
   private val clearDescription: Int = R.string.search_clear,
   private val withBack: Boolean = false,
-  private val source: MessageSearchHeader? = null,
   private val bind: SearchActivity.(CoroutineScope) -> SearchContent
 ) : BaseActivity(route) {
-  constructor(usersOnly: Boolean, source: MessageSearchHeader? = null) : this(
+  constructor(usersOnly: Boolean) : this(
     route = Routes.searchRoute(if (usersOnly) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES),
     hint = if (usersOnly) R.string.contacts_search else R.string.search_placeholder,
-    source = source,
     bind = { this.directory(usersOnly) }
   )
 
-  override val drawsOwnTransition = null != source
+  override val drawsOwnTransition = Routes.searchRoute() == route || Routes.AGENT_SEARCH == route
+
+  override fun linearTransitionMillis(opening: Boolean): Long? = when {
+    !drawsOwnTransition -> null
+    opening             -> HomeSearchLayout.OPEN_MILLIS
+    else                -> HomeSearchLayout.CLOSE_MILLIS
+  }
+
+  private var focusPending = true
+  private var started = false
   private lateinit var editor: EditText
   private lateinit var results: SearchContent
-  private var animateSearch: ((Float) -> Unit)? = null
-
-  init {
-    if (null != source) {
-      origin = { source.pill }
-    }
-  }
+  private var homeSearch: HomeSearchLayout? = null
 
   override fun onCreateView(): View = with(host) {
     editor = field(hint)
       .apply {
         this.background = null
         this.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        if (withBack) {
-          this.textSize = 18f
-          this.pad(6, 0)
-        } else {
-          this.styleSearchText()
+        when {
+          drawsOwnTransition -> {
+            this.textSize = 18f
+            this.includeFontPadding = false
+            this.minHeight = 0
+            this.setPaddingRelative(24.dpi, 0, 0, 0)
+          }
+          withBack           -> {
+            this.textSize = 18f
+            this.pad(6, 0)
+          }
+          else               -> {
+            this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            this.includeFontPadding = false
+            this.minHeight = 0
+            this.typeface = Typeface.DEFAULT
+            this.compoundDrawablePadding = 14.dpi
+            this.setCompoundDrawablesRelativeWithIntrinsicBounds(symbol(Glyph.SEARCH, colors.onSurfaceVariant), null, null, null)
+            this.setPaddingRelative(14.dpi, 0, 0, 0)
+          }
         }
         this.setOnEditorActionListener { _, action, _ ->
           if (EditorInfo.IME_ACTION_SEARCH == action) {
@@ -83,7 +99,6 @@ internal class SearchActivity(
         focusSearch()
       }
     }
-      .apply { this.setColorFilter(colors.onSurfaceVariant) }
     results = bind.invoke(this@SearchActivity, lifetime)
     editor.doAfterTextChanged { text ->
       val description = if (text.isNullOrEmpty()) R.string.chat_close_search else clearDescription
@@ -93,7 +108,12 @@ internal class SearchActivity(
       }
       results.updateQuery(text.toString())
     }
-    editor.post(focusOnEntry)
+    if (drawsOwnTransition) {
+      val layout = HomeSearchLayout(editor, close, results.root)
+      homeSearch = layout
+      return@with layout.root
+    }
+    close.setColorFilter(colors.onSurfaceVariant)
     if (withBack) {
       return@with column()
         .apply {
@@ -107,47 +127,26 @@ internal class SearchActivity(
           this.grow(results.root)
         }
     }
-    val surface = box(colors.surface, SEARCH_HEIGHT / 2)
+    // Contacts opens directly into its standalone user search field.
     val pill = row()
       .apply {
-        this.background = surface
+        this.background = box(colors.elevatedSurface, 22)
+        this.elevation = ACTION_BAR_ELEVATION.dpf
         this.isBaselineAligned = false
         this.put(editor, 0, MATCH_PARENT, 1f)
         this.put(close, 48.dpi, MATCH_PARENT)
       }
-    val root = column()
+    column()
       .apply {
         this.clipChildren = false
         this.isClickable = true
-        this.addView(pill, LinearLayout.LayoutParams(MATCH_PARENT, SEARCH_HEIGHT.dpi)
+        this.setBackgroundColor(colors.background)
+        this.addView(pill, LinearLayout.LayoutParams(MATCH_PARENT, 44.dpi)
           .apply {
-            this.setMargins(SEARCH_INSET.dpi, SEARCH_TOP.dpi, SEARCH_INSET.dpi, 0)
+            this.setMargins(12.dpi, 8.dpi, 12.dpi, 0)
           })
         this.put(results.root, height = 0, weight = 1f, gap = 2)
       }
-    animateSearch = { progress ->
-      val remaining = 1f - progress
-      val reveal = ((progress - .16f) / .84f).coerceIn(0f, 1f)
-      root.setBackgroundColor(ColorUtils.setAlphaComponent(colors.background, (255 * progress).roundToInt()))
-      surface.setColor(ColorUtils.blendARGB(colors.surfaceVariant, colors.surface, progress))
-      pill.run {
-        translationY = (source?.travel ?: 0f) * remaining
-        elevation = 2.dpf * progress
-      }
-      close.run {
-        alpha = progress
-        rotation = -90f * remaining
-        scaleX = .66f + .34f * progress
-        scaleY = scaleX
-      }
-      results.root.run {
-        alpha = reveal
-        translationY = 24.dpf * (1f - reveal)
-      }
-    }
-    // Restored pages, direct routes and disabled animations start in their final pose.
-    animateSearch?.invoke(1f)
-    root
   }
 
   private fun directory(usersOnly: Boolean): SearchContent = with(host) {
@@ -174,15 +173,18 @@ internal class SearchActivity(
         presenter.remember(id)
         open(Routes.chatRoute(id, message))
       },
-      openUser = { user: ContactData ->
-        editor.hideIme()
-        contact(user.userId)
-          ?.let { presenter.remember(it, user) }
-      }
+      openUser = { user: ContactData -> openContact(user.userId) }
     )
     watch(presenter.uiState, results::render)
     watch(presenter.contactNotices) { notice(getString(it)) }
     SearchContent(results.root, presenter::updateQuery, results::setKeyboardInset, results::close)
+  }
+
+  internal fun openContact(id: Int) {
+    if (isCurrentPage()) {
+      editor.hideIme()
+      contact(id)
+    }
   }
 
   internal fun <T> observe(state: Flow<T>, render: (T) -> Unit) = watch(state, render)
@@ -206,15 +208,30 @@ internal class SearchActivity(
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    started = true
+    if (focusPending) {
+      editor.post(focusOnEntry)
+    }
+  }
+
   private val focusOnEntry = Runnable {
-    if (withBack && deferUntilTransitionEnds(::focusSearch)) {
+    if (!started || !isCurrentPage()) {
+      return@Runnable
+    }
+    if ((withBack || drawsOwnTransition) && deferUntilTransitionEnds(::focusSearch)) {
       return@Runnable
     }
     focusSearch()
   }
 
   private fun focusSearch() {
-    if (isCurrentPage() && editor.isShown && editor.requestFocus()) {
+    if (!started || !isCurrentPage() || host.isFinishing || host.isDestroyed || !editor.isShown) {
+      return
+    }
+    if (editor.requestFocus()) {
+      focusPending = false
       WindowCompat.getInsetsController(host.window, editor)
         .show(WindowInsetsCompat.Type.ime())
     }
@@ -231,8 +248,7 @@ internal class SearchActivity(
   }
 
   override fun onTransitionProgress(progress: Float, opening: Boolean) {
-    source?.setExpansion(progress)
-    animateSearch?.invoke(progress)
+    homeSearch?.setProgress(progress, opening)
   }
 
   override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
@@ -241,6 +257,7 @@ internal class SearchActivity(
   }
 
   override fun onStop() {
+    started = false
     editor.removeCallbacks(focusOnEntry)
     if (editor.hasFocus()) {
       editor.hideIme()

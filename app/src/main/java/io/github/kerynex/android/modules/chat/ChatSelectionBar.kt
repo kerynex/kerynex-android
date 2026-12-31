@@ -15,7 +15,7 @@ internal class ChatSelectionBar(private val context: Context, cancel: () -> Unit
   private val delete = context.action(context.caption(R.string.chat_action_delete), click = confirm)
     .apply { this.setTextColor(context.colors.error) }
 
-  val root = context.navigationRow()
+  val root = context.navigationRow(elevated = false)
     .apply {
       this.isVisible = false
       this.setBackgroundColor(context.colors.primaryContainer)

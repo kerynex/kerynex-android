@@ -12,10 +12,9 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.ktv.dpf
-import io.github.kerynex.android.modules.contacts.DirectoryPager
+import androidx.core.view.ViewCompat
 import io.github.kerynex.android.modules.main.HomeActivity
 import io.github.kerynex.android.modules.main.MessageRefreshLayout
-import io.github.kerynex.android.modules.search.MessageSearchHeader
 import io.github.kerynex.android.widgets.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -36,37 +35,6 @@ class ConversationListLiveTest {
         .localizedPreviewText(context))
     assertEquals(context.getString(R.string.conversations_draft, "draft"), chat.copy(draft = "draft")
       .localizedPreviewText(context))
-  }
-
-  @Test
-  fun searchHeaderKeepsPillAlignedWhileTheNameFades() = onMain { context ->
-    val header = MessageSearchHeader(context)
-    val brand = checkNotNull(header.root.text(context.getString(R.string.app_name)))
-    for (width in listOf(320.dpi, 412.dpi)) {
-      header.root.run {
-        measure(
-          View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-          View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        layout(0, 0, measuredWidth, measuredHeight)
-      }
-      val pill = header.pill
-      val left = pill.left
-      assertEquals(width - 2 * 12.dpi, pill.width)
-      assertEquals(44.dpi, pill.height)
-      assertTrue(brand.bottom <= pill.top)
-      header.setExpansion(.34f)
-      assertEquals(.5f, brand.alpha, .001f)
-      assertTrue(0f > brand.translationY)
-      assertTrue(1f > brand.scaleX)
-      assertEquals(left, pill.left)
-      header.setExpansion(1f)
-      assertEquals(0f, brand.alpha, 0f)
-      header.setExpansion(0f)
-      assertEquals(0f, brand.translationY, 0f)
-      assertEquals(1f, pill.alpha, 0f)
-      assertEquals(1f, brand.alpha, 0f)
-    }
   }
 
   @Test
@@ -172,7 +140,13 @@ class ConversationListLiveTest {
         val pager = front.tree()
           .filterIsInstance<ViewPager2>()
           .first()
-        index == pager.currentItem && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState && null != front.text(getString(titles[index]))
+        val shown = if (0 == index) {
+          front.tree()
+            .any { it.isShown && getString(titles[index]) == it.contentDescription }
+        } else {
+          null != front.text(getString(titles[index]))
+        }
+        index == pager.currentItem && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState && shown
       }
       onActivity { host ->
         val home = host.stack.currentActivity as HomeActivity
@@ -182,26 +156,71 @@ class ConversationListLiveTest {
         assertFalse(home.interceptBack())
         assertFalse(host.stack.onBackPressed())
         assertEquals(index, pager.currentItem)
-      }
-      if (R.string.tab_contacts == tab) {
-        val sections = listOf(R.string.contacts_section_contacts, R.string.contacts_group_chats)
-        val actions = listOf(R.string.contacts_add_friend, R.string.group_chats_create)
-        for (section in listOf(1, 0)) {
-          onActivity { host ->
-            val control = host.front.tree()
-              .filterIsInstance<TextView>()
-              .first { sections[section] == (it.getTag(R.id.localized_text) as? Caption)?.key }
-            assertTrue(control.performClick())
-          }
-          awaitView("directory section $section") {
-            val inner = front.tree()
-              .filterIsInstance<DirectoryPager>()
-              .first().pager
-            section == inner.currentItem && ViewPager2.SCROLL_STATE_IDLE == inner.scrollState &&
-              front.tree()
-                .any { getString(actions[section]) == it.contentDescription && it.isShown }
+        if (R.string.tab_chats == tab || R.string.tab_discover == tab) {
+          val hint = if (R.string.tab_chats == tab) R.string.search_placeholder else R.string.agents_search
+          val search = host.button(hint)
+          val header = search.parent as Actionbar
+          assertEquals(58.dpi, header.height)
+          assertEquals(4.dpf, header.elevation, 0f)
+          assertTrue(search.isClickable)
+          if (R.string.tab_discover == tab) {
+            val create = host.button(R.string.agent_create)
+            val title = checkNotNull(header.text(host.getString(R.string.agents_title)))
+            assertSame(title, header.getChildAt(0))
+            assertSame(create, header.getChildAt(1))
+            assertSame(search, header.getChildAt(2))
+            assertEquals(search.top, create.top)
+            assertTrue(create.isClickable)
           }
         }
+      }
+      if (R.string.tab_contacts == tab) {
+        val groups = R.string.contacts_group_chats
+        val contacts = R.string.contacts_section_contacts
+        fun branch(title: Int, expanded: Boolean, toggle: Boolean = false) {
+          val key = if (groups == title) "groups" else "contacts"
+          awaitView("directory $key expanded=$expanded") {
+            val list = front.tree()
+              .filterIsInstance<RecyclerListView>()
+              .firstOrNull { R.id.home_contacts_list == it.id && it.isShown } ?: return@awaitView false
+            val rows = list.adapter as? RowsAdapter ?: return@awaitView false
+            if (!rows.ready(list) || list.isAnimating) {
+              return@awaitView false
+            }
+            val position = rows.currentList.indexOfFirst { key == it.id }
+            if (0 > position) {
+              return@awaitView false
+            }
+            // Expanded groups can push the Contacts heading outside the viewport.
+            val item = list.findViewHolderForAdapterPosition(position)?.itemView
+            if (null == item) {
+              list.scrollToPosition(position)
+              return@awaitView false
+            }
+            val row = item.text(getString(title))?.parent as? View ?: return@awaitView false
+            val state = if (expanded) R.string.contacts_expanded else R.string.contacts_collapsed
+            val create = groups == title && list.tree()
+              .any { getString(R.string.group_chats_create) == it.contentDescription && it.isShown }
+            if (getString(state) != ViewCompat.getStateDescription(row) || (groups == title && expanded != create)) {
+              return@awaitView false
+            }
+            assertEquals(1, front.tree()
+              .count { it is ViewPager2 })
+            if (toggle) {
+              assertTrue(row.performClick())
+            }
+            true
+          }
+        }
+        branch(contacts, expanded = true)
+        branch(groups, expanded = false, toggle = true)
+        branch(groups, expanded = true)
+        branch(contacts, expanded = true, toggle = true)
+        branch(contacts, expanded = false)
+        branch(groups, expanded = true, toggle = true)
+        branch(groups, expanded = false)
+        branch(contacts, expanded = false, toggle = true)
+        branch(contacts, expanded = true)
       }
     }
   }

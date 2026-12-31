@@ -3,10 +3,12 @@ package io.github.kerynex.android.modules.theme
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Picture
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.ShapeDrawable
@@ -22,6 +24,9 @@ import androidx.core.graphics.withSave
 import androidx.core.graphics.withScale
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
+import io.github.kerynex.android.R
+import io.github.kerynex.android.ktv.dpf
+import io.github.kerynex.android.widgets.ACTION_BAR_ELEVATION
 import io.github.kerynex.android.widgets.MotionClock
 import kotlin.math.hypot
 import kotlin.math.max
@@ -109,7 +114,7 @@ internal class ThemeReveal(private val stage: FrameLayout) : View.OnAttachStateC
         recordFrame(stage)
       } else {
         val bitmap = Bitmap.createBitmap(stage.width, stage.height, Bitmap.Config.ARGB_8888)
-        stage.draw(Canvas(bitmap))
+        drawFrame(stage, Canvas(bitmap))
         Snapshot { canvas -> canvas.drawBitmap(bitmap, 0f, 0f, null) }
       }
     } catch (x: Throwable) {
@@ -146,15 +151,40 @@ private fun interface Snapshot {
   fun draw(canvas: Canvas)
 }
 
+private fun drawFrame(stage: FrameLayout, canvas: Canvas) {
+  stage.draw(canvas)
+  if (canvas.isHardwareAccelerated) {
+    return
+  }
+  // Bitmap and Picture recordings omit the hardware elevation shadows. Restore them
+  // only on the outgoing frame, along the two edges of the visible Me list.
+  val content = stage.findViewById<View>(R.id.home_me_list) ?: return
+  val bounds = Rect()
+  if (!content.getLocalVisibleRect(bounds)) {
+    return
+  }
+  stage.offsetDescendantRectToMyCoords(content, bounds)
+  val ink = stage.context.colors.barShadow
+  val clear = ColorUtils.setAlphaComponent(ink, 0)
+  val paint = Paint()
+  fun shade(from: Float, to: Float) {
+    paint.shader = LinearGradient(0f, from, 0f, to, ink, clear, Shader.TileMode.CLAMP)
+    canvas.drawRect(bounds.left.toFloat(), minOf(from, to), bounds.right.toFloat(), maxOf(from, to), paint)
+  }
+  val depth = ACTION_BAR_ELEVATION.dpf
+  shade(bounds.top.toFloat(), bounds.top + 2f * depth)
+  shade(bounds.bottom.toFloat(), bounds.bottom - depth)
+}
+
 @RequiresApi(Build.VERSION_CODES.Q)
-private fun recordFrame(stage: View): Snapshot {
+private fun recordFrame(stage: FrameLayout): Snapshot {
   // Drawing the live hierarchy straight into a RenderNode would reference the children's
   // display lists, which are discarded during remount. Picture freezes their draw commands
   // while still accepting hardware bitmaps for playback on a hardware canvas.
   val picture = Picture()
   val recording = picture.beginRecording(stage.width, stage.height)
   try {
-    stage.draw(recording)
+    drawFrame(stage, recording)
   } finally {
     picture.endRecording()
   }

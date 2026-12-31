@@ -2,7 +2,10 @@ package io.github.kerynex.android.modules.search
 
 import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
+import io.github.kerynex.android.core.managers.RecentChat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchContactActionTest {
@@ -10,38 +13,40 @@ class SearchContactActionTest {
   private val agent = person.copy(userId = 55, accountType = AccountType.ACCOUNT_TYPE_AGENT)
 
   @Test
-  fun addFriendRestrictsBothTheRequestAndTheVisibleResultsToOrdinaryPeople() {
+  fun addFriendShowsOnlyOrdinaryPeopleAndNeverShowsRecentChats() {
     val unspecified = person.copy(userId = 61, accountType = AccountType.ACCOUNT_TYPE_UNSPECIFIED)
     val future = person.copy(userId = 62, accountType = AccountType.UNRECOGNIZED)
     val mixed = listOf(agent, person, unspecified, future)
-    val users = SearchUiState(activeTab = SearchTab.USERS, usersOnly = true, userResults = mixed)
-    assertEquals(AccountType.ACCOUNT_TYPE_USER, users.accountFilter)
+    val users = SearchUiState(usersOnly = true, userResults = mixed, query = "alex")
     assertEquals(listOf(person), users.visibleUsers)
     assertEquals(SearchAdd.HIDDEN, users.actionFor(agent))
+    assertEquals(SearchAdd.HIDDEN, users.actionFor(unspecified))
+    assertEquals(SearchAdd.HIDDEN, users.actionFor(future))
     assertEquals(SearchAdd.REQUEST, users.actionFor(person))
-
-    val global = SearchUiState(activeTab = SearchTab.USERS, userResults = mixed)
-    assertEquals(AccountType.ACCOUNT_TYPE_UNSPECIFIED, global.accountFilter)
-    assertEquals(mixed, global.visibleUsers)
-    assertEquals(SearchAdd.DIRECT, global.actionFor(agent))
+    assertFalse(users.copy(query = "").showRecent)
   }
 
   @Test
-  fun onlyAgentsCanBeAddedDirectly() {
-    val state = SearchUiState()
-    assertEquals(SearchAdd.REQUEST, state.actionFor(person))
-    assertEquals(SearchAdd.DIRECT, state.actionFor(agent))
-    assertEquals(SearchAdd.HIDDEN, state.actionFor(person.copy(accountType = AccountType.ACCOUNT_TYPE_UNSPECIFIED)))
-    assertEquals(SearchAdd.HIDDEN, state.actionFor(person.copy(accountType = AccountType.UNRECOGNIZED)))
+  fun messageSearchHidesHistoryWhileTypingAndNeverOffersUserActions() {
+    val recent = RecentChat("42", null, person)
+    val state = SearchUiState(recent = listOf(recent), userResults = listOf(person, agent))
+    assertTrue(state.showRecent)
+    assertTrue(state.copy(query = "  ").showRecent)
+    val searching = state.copy(query = "alex")
+    assertFalse(searching.showRecent)
+    assertTrue(searching.visibleUsers.isEmpty())
+    assertEquals(SearchAdd.HIDDEN, searching.actionFor(person))
+    assertEquals(SearchAdd.HIDDEN, searching.actionFor(agent))
   }
 
   @Test
   fun knownContactsAndPendingRequestsCannotTriggerAnotherMutation() {
-    val state = SearchUiState(contactIds = setOf(agent.userId), requested = setOf(person.userId))
-    assertEquals(SearchAdd.HIDDEN, state.actionFor(agent))
-    assertEquals(SearchAdd.SENT, state.actionFor(person))
-    val busy = SearchUiState(adding = setOf(person.userId, agent.userId))
-    assertEquals(SearchAdd.SENDING, busy.actionFor(person))
-    assertEquals(SearchAdd.SENDING, busy.actionFor(agent))
+    val state = SearchUiState(usersOnly = true)
+    assertEquals(SearchAdd.HIDDEN, state.copy(contactIds = setOf(person.userId))
+      .actionFor(person))
+    assertEquals(SearchAdd.SENT, state.copy(requested = setOf(person.userId))
+      .actionFor(person))
+    assertEquals(SearchAdd.SENDING, state.copy(adding = setOf(person.userId))
+      .actionFor(person))
   }
 }

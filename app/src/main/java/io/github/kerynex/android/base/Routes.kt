@@ -10,6 +10,7 @@ object Routes {
   const val GROUP_CHATS = "group_chats"
   const val GROUP_DETAIL = "group_detail/{groupId}"
   const val AGENT_ADMIN = "agent_admin"
+  const val AGENT_SEARCH = "agent_search"
   const val CREATE_GROUP = "create_group"
   const val SEARCH = "search?tab={tab}"
   const val SEARCH_TAB_MESSAGES = "messages"

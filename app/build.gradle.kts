@@ -47,6 +47,9 @@ val hasReleaseSigning = listOf(
 android {
     namespace = "io.github.kerynex.android"
     compileSdk = 37
+    androidResources {
+        noCompress += "pack"
+    }
 
     defaultConfig {
         applicationId = "io.github.kerynex.android"
@@ -206,6 +209,10 @@ abstract class CollectNotices : DefaultTask() {
         }
         val standalone = Regex("META-INF/(.*/)?(LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT)([._-].*)?", RegexOption.IGNORE_CASE)
         add("Material Symbols Rounded (Google)", sources.resolve("Apache-2.0.txt")
+          .readBytes())
+        add("Noto Emoji (Google)", sources.resolve("Apache-2.0.txt")
+          .readBytes())
+        add("Noto Emoji and emoji-data", sources.resolve("emoji.txt")
           .readBytes())
         val native = sources.resolve("native")
         native.resolve("index.tsv")

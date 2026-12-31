@@ -134,7 +134,6 @@
     <string name="conversations_preview_recalled">[Message recalled]</string>
     <string name="conversations_preview_message">[Message]</string>
     <string name="conversations_no_preview">No messages yet</string>
-    <string name="conversations_search_placeholder">Search chats, contacts, or agents</string>
     <string name="conversations_title">Kerynex</string>
 
     <!-- Contacts -->
@@ -146,13 +145,14 @@
     <string name="contacts_groups_empty_desc">Groups you join or create will appear here.</string>
     <string name="contacts_load_failed">Failed to load contacts</string>
     <string name="contacts_search">Search users</string>
-    <string name="contacts_search_placeholder">Search contacts</string>
     <string name="contacts_pending_count">Pending friend requests: %1$d</string>
     <string name="contacts_friend_requests">Friend requests</string>
     <string name="contacts_add_friend">Add Friend</string>
     <string name="contacts_add_friend_desc">Search users and send a friend request</string>
     <string name="contacts_new_friends">New Friends</string>
     <string name="contacts_new_friends_desc">Review pending friend requests</string>
+    <string name="contacts_expanded">Expanded</string>
+    <string name="contacts_collapsed">Collapsed</string>
     <string name="contacts_group_chats">Group Chats</string>
     <string name="contacts_group_count">%d groups</string>
     <string name="contacts_group_chat">Group chat</string>
@@ -182,7 +182,7 @@
 
     <!-- Search -->
     <string name="search_title">Search</string>
-    <string name="search_placeholder">Search Chats</string>
+    <string name="search_placeholder">Search messages</string>
     <string name="search_recent">Recent</string>
     <string name="search_clear_all">Clear All</string>
     <string name="search_private_chat">Private chat</string>
@@ -194,8 +194,6 @@
     <string name="search_hint_messages">Enter text to search messages</string>
     <string name="search_add_friend">Add friend</string>
     <string name="search_friend_request_sent">Friend request sent</string>
-    <string name="search_tab_messages">Messages</string>
-    <string name="search_tab_users">Users</string>
     <string name="search_failed">Search failed</string>
 
     <!-- Group -->
@@ -265,6 +263,8 @@
     <!-- Agents -->
     <string name="agents_title">Agents</string>
     <string name="agents_search">Search agents</string>
+    <string name="agents_search_hint">Enter an agent name or username</string>
+    <string name="agents_search_empty">No matching agents</string>
     <string name="agents_my">My Agents</string>
     <string name="agents_featured">Featured</string>
     <string name="agents_system">System</string>
@@ -604,9 +604,7 @@
     <string name="friend_request_to">Send a friend request to %1$s</string>
     <string name="friend_request_greeting">Message (optional)</string>
     <string name="friend_requests_more">Load more requests</string>
-    <string name="search_agent_identity">Agent · %1$s</string>
     <string name="search_agent_added">Agent added to contacts</string>
-    <string name="search_add_agent">Add agent</string>
     <string name="search_request_pending">Sent</string>
     <string name="chat_action_select">Select messages</string>
     <string name="chat_selected_count">%1$d selected</string>

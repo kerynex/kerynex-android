@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.theme
 
+import android.graphics.drawable.ColorDrawable
+import android.view.View
 import android.widget.ImageButton
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.viewpager2.widget.ViewPager2
@@ -62,6 +64,14 @@ class ThemeSwitchTest {
           assertEquals(3, pager.currentItem)
           assertEquals(listOf(Routes.MAIN), host.stack.routes)
           assertEquals(host.getColor(R.color.kx_primary), host.colors.primary)
+          val bar = checkNotNull(host.toggle()).parent as View
+          assertEquals(host.colors.elevatedSurface, (bar.background as ColorDrawable).color)
+          if (dark) {
+            assertTrue(android.graphics.Color.luminance(host.colors.elevatedSurface) >
+              android.graphics.Color.luminance(host.colors.surfaceVariant))
+          } else {
+            assertEquals(host.colors.surface, host.colors.elevatedSurface)
+          }
         }
         runBlocking {
           withTimeout(5.seconds) { preferences.settings.first { it.nightMode == dark } }

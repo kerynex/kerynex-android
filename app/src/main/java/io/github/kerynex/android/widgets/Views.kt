@@ -101,20 +101,29 @@ internal fun Context.scrollForm(body: View) = scroll(body)
     }
   }
 
-internal fun Context.label(value: CharSequence = "", size: Int = 16, color: Int = colors.onSurface, bold: Boolean = false) =
-  TextView(this)
-    .apply {
-      if (value is Caption) {
-        this.setTag(R.id.localized_text, value)
-      }
-      this.text = value
-      this.textSize = size.toFloat()
-      this.includeFontPadding = false
-      this.setTextColor(color)
-      if (bold) {
-        this.typeface = Typeface.DEFAULT_BOLD
-      }
+internal fun Context.label(
+  value: CharSequence = "",
+  size: Int = 16,
+  color: Int = colors.onSurface,
+  bold: Boolean = false,
+  renderEmoji: Boolean = false
+) = TextView(this)
+  .apply {
+    if (value is Caption) {
+      this.setTag(R.id.localized_text, value)
     }
+    this.textSize = size.toFloat()
+    this.includeFontPadding = false
+    this.setTextColor(color)
+    if (bold) {
+      this.typeface = Typeface.DEFAULT_BOLD
+    }
+    if (renderEmoji) {
+      this.emoji(value)
+    } else {
+      this.text = value
+    }
+  }
 
 internal fun TextView.single(): TextView = apply {
   this.maxLines = 1
@@ -221,6 +230,7 @@ internal fun Context.entry(
   detail: CharSequence = "",
   icon: View? = null,
   suffix: View? = null,
+  renderEmoji: Boolean = false,
   click: (() -> Unit)? = null
 ): LinearLayout = row()
   .apply {
@@ -236,10 +246,10 @@ internal fun Context.entry(
     if (null != icon) {
       center.setPadding(12.dpi, 0, 8.dpi, 0)
     }
-    center.put(label(title, 16, colors.onSurface, true)
+    center.put(label(title, 16, colors.onSurface, true, renderEmoji = renderEmoji)
       .single())
     if (detail.isNotBlank()) {
-      center.put(label(detail, 14, colors.onSurfaceVariant)
+      center.put(label(detail, 14, colors.onSurfaceVariant, renderEmoji = renderEmoji)
         .single(), gap = 4)
     }
     if (null != suffix) {
@@ -248,11 +258,22 @@ internal fun Context.entry(
   }
 
 internal const val TOP_BAR_HEIGHT = 58
+internal const val ACTION_BAR_ELEVATION = 4
 
-internal fun Context.navigationRow() = row()
+internal fun <T : View> T.actionBarSurface(): T = apply {
+  if (null == this.background) {
+    this.setBackgroundColor(context.colors.elevatedSurface)
+  }
+  this.elevation = ACTION_BAR_ELEVATION.dpf
+}
+
+internal fun Context.navigationRow(elevated: Boolean = true) = row()
   .apply {
     this.minimumHeight = TOP_BAR_HEIGHT.dpi
     this.setPaddingRelative(0, 0, 8.dpi, 0)
+    if (elevated) {
+      this.actionBarSurface()
+    }
   }
 
 internal fun Context.backButton(params: MarginLayoutParams, description: Int = R.string.back, action: () -> Unit): ImageButton =
@@ -279,7 +300,6 @@ internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -
 
 internal fun Context.top(title: CharSequence, back: (() -> Unit)? = null, vararg actions: View) = navigationRow()
   .apply {
-    this.setBackgroundColor(colors.surface)
     if (null == back) {
       this.pad(8, 4)
     } else {

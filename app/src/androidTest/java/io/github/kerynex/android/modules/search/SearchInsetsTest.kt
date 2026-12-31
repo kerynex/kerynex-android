@@ -12,7 +12,6 @@ import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.onHost
 import io.github.kerynex.android.onMain
 import io.github.kerynex.android.stack
-import io.github.kerynex.android.text
 import io.github.kerynex.android.tree
 import io.github.kerynex.android.widgets.ListRow
 import io.github.kerynex.android.widgets.RecyclerListView
@@ -20,7 +19,6 @@ import io.github.kerynex.android.widgets.items
 import io.github.kerynex.android.widgets.showRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,13 +36,8 @@ class SearchInsetsTest {
       val field = host.front.tree()
         .filterIsInstance<EditText>()
         .single()
-      fun assertPeopleOnly() {
-        assertNull(host.front.text(host.getString(R.string.search_tab_users)))
-        assertNull(host.front.text(host.getString(R.string.search_tab_messages)))
-        assertFalse(host.front.tree()
-          .any { it is ViewPager2 })
-      }
-      assertPeopleOnly()
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
       val list = host.front.tree()
         .filterIsInstance<RecyclerListView>()
         .single()
@@ -62,7 +55,8 @@ class SearchInsetsTest {
       }
       // Clear during the debounce interval so no network lookup runs.
       field.setText("query")
-      assertPeopleOnly()
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
       assertEquals(host.getString(R.string.loading), list.contentDescription)
       assertFalse(list.isClickable)
       field.text.clear()
@@ -72,26 +66,30 @@ class SearchInsetsTest {
   }
 
   @Test
-  fun globalSearchRetainsBothTabsWhenTyping() = onHost {
+  fun chatsSearchUsesOneListAndHidesRecentRowsWhileTyping() = onHost {
     onActivity { it.navigate(Routes.searchRoute(Routes.SEARCH_TAB_MESSAGES)) }
-    awaitView("global search") {
+    awaitView("message search") {
       stack.currentActivity is SearchActivity && front.tree()
-        .any { it is EditText && it.isShown && it.isLaidOut }
+        .any { it is RecyclerListView && it.isShown && it.isLaidOut }
     }
     onActivity { host ->
       val field = host.front.tree()
         .filterIsInstance<EditText>()
         .single()
-      field.setText("query")
-      val pager = host.front.tree()
-        .filterIsInstance<ViewPager2>()
+      val list = host.front.tree()
+        .filterIsInstance<RecyclerListView>()
         .single()
-      assertTrue(pager.isShown)
-      assertEquals(2, checkNotNull(pager.adapter).itemCount)
-      assertTrue(checkNotNull(host.front.text(host.getString(R.string.search_tab_messages))).isShown)
-      assertTrue(checkNotNull(host.front.text(host.getString(R.string.search_tab_users))).isShown)
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
+      field.setText("query")
+      assertEquals(0, checkNotNull(list.adapter).itemCount)
+      assertEquals(host.getString(R.string.loading), list.contentDescription)
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
       field.text.clear()
-      assertFalse(pager.isShown)
+      if (0 == checkNotNull(list.adapter).itemCount) {
+        assertEquals(host.getString(R.string.search_hint_messages), list.contentDescription)
+      }
     }
   }
 

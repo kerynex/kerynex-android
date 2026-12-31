@@ -27,9 +27,9 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.github.kerynex.android.LauncherActivity
 import io.github.kerynex.android.R
-import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.theme.colors
+import io.github.kerynex.android.modules.theme.isNightMode
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -118,7 +118,6 @@ internal class AvatarAlbum(
     val ripple = background
     this.background = host.box(host.colors.surface, 26)
     this.foreground = ripple
-    this.elevation = 2.dpf
   }
 
   private fun showOptions() {
@@ -144,16 +143,23 @@ internal class AvatarAlbum(
     .single().center().apply { this.pad(60, 0) }
   val root: View = host.column().apply {
     this.setBackgroundColor(host.colors.surfaceVariant)
-    this.put(FrameLayout(host).apply {
-      ViewCompat.setAccessibilityHeading(title, true)
-      this.addView(title, MATCH_PARENT, MATCH_PARENT)
-      this.addView(more, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-        this.marginEnd = 6.dpi
-      })
-      this.addView(loading, FrameLayout.LayoutParams(24.dpi, 24.dpi, Gravity.START or Gravity.CENTER_VERTICAL).apply {
-        this.marginStart = 18.dpi
-      })
-    }, height = 60.dpi)
+    this.put(FrameLayout(host)
+      .apply {
+        if (!host.isNightMode) {
+          this.setBackgroundColor(host.colors.surfaceVariant)
+        }
+        ViewCompat.setAccessibilityHeading(title, true)
+        this.addView(title, MATCH_PARENT, MATCH_PARENT)
+        this.addView(more, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.END or Gravity.CENTER_VERTICAL)
+          .apply {
+            this.marginEnd = 6.dpi
+          })
+        this.addView(loading, FrameLayout.LayoutParams(24.dpi, 24.dpi, Gravity.START or Gravity.CENTER_VERTICAL)
+          .apply {
+            this.marginStart = 18.dpi
+          })
+      }
+      .actionBarSurface(), height = 60.dpi)
     this.put(limited)
     this.put(allow)
     this.grow(list)

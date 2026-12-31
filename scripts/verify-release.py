@@ -36,6 +36,15 @@ def check_class(name, lines, expected):
         raise ValueError(f"{name} lost fields: {sorted(missing)}")
 
 
+def verify_emoji(bundle, archive):
+    prefix = ("base/" if bundle.suffix == ".aab" else "") + "assets/emoji/"
+    for name in ("index.tsv", "emoji.pack"):
+        if archive.read(prefix + name) != (Path("app/src/main/assets/emoji") / name).read_bytes():
+            raise ValueError(f"{bundle.name} has stale emoji assets")
+    if bundle.suffix == ".apk" and archive.getinfo(prefix + "emoji.pack").compress_type != zipfile.ZIP_STORED:
+        raise ValueError("The emoji pack must support AssetManager.openFd")
+
+
 def verify_notices(bundle, archive):
     directory = Path("app/build/generated/assets/collectUniversalReleaseNotices/third-party")
     prefix = ("base/" if bundle.suffix == ".aab" else "") + "assets/third-party/"
@@ -62,6 +71,8 @@ def verify_notices(bundle, archive):
     packaged = set((directory.parent / "runtime-modules.tsv").read_text(encoding="utf-8").splitlines())
     if not packaged or not packaged.issubset(labels):
         raise ValueError("Missing runtime notices")
+    if not {"Noto Emoji (Google)", "Noto Emoji and emoji-data"}.issubset(labels):
+        raise ValueError("Missing emoji notices")
     if "Material Symbols Rounded (Google)" not in labels:
         raise ValueError("Missing Material Symbols license")
     for line in (sources / "native/index.tsv").read_text(encoding="utf-8").splitlines():
@@ -101,6 +112,7 @@ def verify(bundle, tool, messages):
     found = set()
     with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(bundle) as archive:
         verify_notices(bundle, archive)
+        verify_emoji(bundle, archive)
         dex = Path(folder) / "classes.dex"
         for entry in archive.namelist():
             if not re.fullmatch(r"(?:base/dex/)?classes[0-9]*\.dex", entry):

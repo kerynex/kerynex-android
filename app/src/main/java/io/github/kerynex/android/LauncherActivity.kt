@@ -50,7 +50,7 @@ import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.*
 
-private const val SEARCH_QUERY = "search_query"
+private const val SEARCH_QUERIES = "search_queries"
 
 @AndroidEntryPoint
 class LauncherActivity : AppCompatActivity() {
@@ -263,10 +263,12 @@ class LauncherActivity : AppCompatActivity() {
           ?.drop(1)
           .orEmpty()
         authenticate(signedIn, restored)
-        val search = pages.currentActivity as? SearchActivity
-        if (null != search && search.route == restored.lastOrNull()) {
-          previous?.getString(SEARCH_QUERY)
-            ?.let { search.query = it }
+        val queries = previous?.getBundle(SEARCH_QUERIES)
+        if (null != queries && restored == pages.routes.drop(1)) {
+          forEachSearch { page ->
+            queries.getString(page.route)
+              ?.let { page.query = it }
+          }
         }
       }
       pages.doOnPreDraw {
@@ -342,6 +344,7 @@ class LauncherActivity : AppCompatActivity() {
     val stack = if (null != target) listOf(target) else restored
     // Old saved stacks can include the former Settings and Group chats landing pages.
     val section = when (stack.firstOrNull()) {
+      Routes.AGENT_SEARCH   -> Routes.AGENT_SEARCH
       Routes.GROUP_CHATS    -> Routes.GROUP_CHATS
       Routes.SETTINGS,
       Routes.ACCOUNT_SECURITY,
@@ -357,11 +360,11 @@ class LauncherActivity : AppCompatActivity() {
         ?.takeIf { Routes.AGENT_ADMIN == it }
     }
     val root = if (signedIn) HomeActivity(section) else LoginActivity()
-    // Rebind search callbacks to the restored chat. Never persist references to the previous host.
+    // Restore the caller before binding its search callbacks. Never keep the previous host alive.
     val restoredPages = buildList<BaseActivity> {
       for (route in stack) {
-        val chat = lastOrNull() as? ChatActivity
-        page(route, chat)?.let { add(it) }
+        val caller = lastOrNull() ?: root
+        page(route, caller)?.let { add(it) }
       }
     }
     pages.replaceRoot(root, restoredPages, started)
@@ -388,12 +391,14 @@ class LauncherActivity : AppCompatActivity() {
     (pages.currentActivity as? BaseActivity)?.navigateTo(route)
   }
 
-  internal fun page(route: String, chat: ChatActivity? = pages.currentActivity as? ChatActivity): BaseActivity? = when (route.substringBefore('?')
+  internal fun page(route: String, caller: BaseActivity? = pages.currentActivity as? BaseActivity): BaseActivity? = when (route.substringBefore('?')
     .substringBefore('/')) {
     "chat"                 -> ChatActivity(route.substringAfter('/')
       .substringBefore('?'), route.substringAfter("messageId=", "")
         .toLongOrNull() ?: 0)
-    Routes.CHAT_SEARCH     -> chat?.takeIf { it.route == Routes.chatRoute(route.substringAfter('/')) }
+    Routes.AGENT_SEARCH    -> (caller as? HomeActivity)?.agentSearch()
+    Routes.CHAT_SEARCH     -> (caller as? ChatActivity)
+      ?.takeIf { it.route == Routes.chatRoute(route.substringAfter('/')) }
       ?.searchPage()
     "group_detail"         -> route.substringAfter('/')
       .toIntOrNull()
@@ -503,10 +508,22 @@ class LauncherActivity : AppCompatActivity() {
     }
   }
 
+  // An agent search can be covered by a chat and a second, conversation-specific search.
+  private fun forEachSearch(action: (SearchActivity) -> Unit) {
+    for (route in pages.routes) {
+      val page = pages.lastMatching { it is SearchActivity && route == it.route }
+      if (page is SearchActivity) {
+        action(page)
+      }
+    }
+  }
+
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
     (pages.currentActivity as? IntroActivity)?.let { outState.putInt("intro_page", it.selectedPage) }
-    (pages.currentActivity as? SearchActivity)?.let { outState.putString(SEARCH_QUERY, it.query) }
+    val queries = Bundle()
+    forEachSearch { queries.putString(it.route, it.query) }
+    outState.putBundle(SEARCH_QUERIES, queries)
     outState.putString("session", session)
     outState.putStringArrayList("stack", ArrayList(pages.routes))
   }
