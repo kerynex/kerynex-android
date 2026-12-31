@@ -98,6 +98,7 @@ internal class IntroArtwork(context: Context, attrs: AttributeSet?, style: Int, 
       palette.primary, Shader.TileMode.CLAMP)
   }
   private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = palette.tertiary }
+  private val sparkle = Paint(Paint.ANTI_ALIAS_FLAG)
   private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     this.color = palette.onPrimary
     this.strokeCap = Paint.Cap.ROUND
@@ -159,7 +160,12 @@ internal class IntroArtwork(context: Context, attrs: AttributeSet?, style: Int, 
     if (0f < agent) {
       val top = 78f - 34f * agent
       canvas.drawRoundRect(116f, top, 124f, 80f, 4f, 4f, accent)
-      canvas.drawCircle(120f, top, 10f * agent, accent)
+      val layer = canvas.save()
+      canvas.rotate(-54f * (1f - agent), 120f, top)
+      sparkle.color = ColorUtils.blendARGB(palette.tertiary, palette.primary, agent)
+      star(canvas, 120f, top, 18f * agent, sparkle)
+      star(canvas, 120f + 16f * agent, top - 10f * agent, 6f * agent * agent)
+      canvas.restoreToCount(layer)
       canvas.drawRoundRect(92f - 58f * agent, 106f, 148f + 58f * agent, 140f, 14f, 14f, accent)
     }
     canvas.drawPath(path, face)
@@ -207,13 +213,13 @@ internal class IntroArtwork(context: Context, attrs: AttributeSet?, style: Int, 
 
   private fun weight(phase: Float, page: IntroPage) = (1f - abs(phase - page.ordinal)).coerceAtLeast(0f)
 
-  private fun star(canvas: Canvas, x: Float, y: Float, size: Float) {
+  private fun star(canvas: Canvas, x: Float, y: Float, size: Float, paint: Paint = accent) {
     detail.rewind()
     detail.moveTo(x, y - size)
     detail.quadTo(x, y, x + size, y)
     detail.quadTo(x, y, x, y + size)
     detail.quadTo(x, y, x - size, y)
     detail.quadTo(x, y, x, y - size)
-    canvas.drawPath(detail, accent)
+    canvas.drawPath(detail, paint)
   }
 }

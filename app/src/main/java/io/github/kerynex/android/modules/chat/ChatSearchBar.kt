@@ -32,10 +32,9 @@ internal class ChatSearchBar(
   private val query = context.field(R.string.chat_search)
     .apply {
       this.background = null
-      this.imeOptions = EditorInfo.IME_ACTION_SEARCH
+      this.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
       this.textSize = 18f
       this.pad(6, 0)
-      this.doAfterTextChanged { presenter.setSearchQuery(it.toString()) }
       this.setOnEditorActionListener { _, action, _ ->
         if (EditorInfo.IME_ACTION_SEARCH == action) {
           this.hideIme()
@@ -45,16 +44,21 @@ internal class ChatSearchBar(
         }
       }
     }
+  private val clear = context.iconButton(Glyph.CLOSE, R.string.chat_close_search) {
+    if (query.text.isEmpty()) {
+      close()
+    } else {
+      query.text.clear()
+      focus()
+    }
+  }
   private val layer = context.navigationRow()
     .apply {
       this.visibility = View.INVISIBLE
       this.isClickable = true
-      this.putBack(R.string.chat_close_search, close)
+      this.putBack(action = close)
       this.grow(query)
-      this.put(context.iconButton(Glyph.CLOSE, R.string.chat_clear_search) {
-        query.text.clear()
-        focus()
-      })
+      this.put(clear)
     }
   val root = FrameLayout(context)
     .apply {
@@ -79,6 +83,16 @@ internal class ChatSearchBar(
   }
 
   init {
+    query.doAfterTextChanged { text ->
+      val description = if (text.isNullOrEmpty()) R.string.chat_close_search else R.string.chat_clear_search
+      clear.run {
+        contentDescription = context.getString(description)
+        setTag(R.id.localized_description, description)
+      }
+      if (opened) {
+        presenter.setSearchQuery(text.toString())
+      }
+    }
     icon.setOnTouchListener { _, event ->
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN   -> {

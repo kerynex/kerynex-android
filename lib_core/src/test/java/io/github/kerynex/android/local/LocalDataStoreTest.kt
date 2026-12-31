@@ -516,6 +516,29 @@ class LocalDataStoreTest {
   }
 
   @Test
+  fun inboxSnapshotPreservesNewEventsAndPreviouslyLoadedPages() = runBlocking {
+    fun request(id: Long) = PendingRequestData(id, 2, 1, null, 1, id)
+    val before = listOf(request(2), request(1))
+    store.upsertPendingRequests(before)
+    store.upsertPendingRequest(request(3))
+    store.mergePendingRequests(before, emptyList(), 2)
+    assertEquals(3, store.observePendingCount()
+      .first())
+
+    val current = store.listPendingRequests(limit = 2)
+    val fullPage = listOf(request(4), request(3))
+    store.mergePendingRequests(current, fullPage, 2)
+    assertEquals(4, store.observePendingCount()
+      .first())
+
+    store.mergePendingRequests(fullPage, listOf(request(4)), 2)
+    assertEquals(listOf(request(4)), store.listPendingRequests())
+    store.mergePendingRequests(listOf(request(4)), emptyList(), 2)
+    assertEquals(0, store.observePendingCount()
+      .first())
+  }
+
+  @Test
   fun `replacing blocked users preserves group cache`() {
     store.upsertGroups(listOf(GroupData(20, "Design", "", "", 1, 1)))
     store.replaceGroupMembers(

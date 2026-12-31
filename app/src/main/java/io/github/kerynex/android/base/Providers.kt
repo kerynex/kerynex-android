@@ -7,7 +7,6 @@ import io.github.kerynex.android.modules.contacts.ContactsPresenter
 import io.github.kerynex.android.modules.conversations.ConversationListPresenter
 import io.github.kerynex.android.modules.friends.FriendRequestsPresenter
 import io.github.kerynex.android.modules.groups.CreateGroupPresenter
-import io.github.kerynex.android.modules.groups.GroupChatsPresenter
 import io.github.kerynex.android.modules.groups.GroupDetailPresenter
 import io.github.kerynex.android.modules.login.LoginPresenter
 import io.github.kerynex.android.modules.main.ConnectionPresenter
@@ -31,7 +30,6 @@ class Providers @Inject constructor(
   val conversationList: Provider<ConversationListPresenter>,
   val friendRequests: Provider<FriendRequestsPresenter>,
   val createGroup: Provider<CreateGroupPresenter>,
-  val groupChats: Provider<GroupChatsPresenter>,
   val groupDetail: GroupDetailPresenter.Factory,
   val login: Provider<LoginPresenter>,
   val connection: Provider<ConnectionPresenter>,

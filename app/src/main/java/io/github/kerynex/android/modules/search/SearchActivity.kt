@@ -117,13 +117,8 @@ internal class SearchActivity(
     }
     // Restored pages, direct routes and disabled animations start in their final pose.
     animateSearch(1f)
-    watch(presenter.uiState) { state ->
-      results.render(state)
-      if (state.friendRequestSent) {
-        notice(getString(R.string.search_friend_request_sent))
-        presenter.consumeFriendRequestSent()
-      }
-    }
+    watch(presenter.uiState, results::render)
+    watch(presenter.friendRequestSent) { notice(getString(R.string.search_friend_request_sent)) }
     editor.post { focusSearch() }
     root
   }

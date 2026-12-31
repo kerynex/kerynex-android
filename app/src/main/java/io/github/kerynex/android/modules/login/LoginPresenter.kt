@@ -235,9 +235,7 @@ class LoginPresenter @Inject constructor(
     scope.launch {
       try {
         authManager.confirmPasswordReset(resetToken, password)
-        val email = lastIdentityValue
-        goBack()
-        _uiState.value = _uiState.value.copy(resetEmail = email)
+        returnToSignIn(lastIdentityValue)
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
@@ -258,14 +256,17 @@ class LoginPresenter @Inject constructor(
     }
     _uiState.value = state.copy(isLoading = true, error = null)
     scope.launch(Dispatchers.IO) {
-      runCatching { authManager.loginPassword(identityType, identityValue, password) }
-        .onSuccess { result ->
-          activateSession(result)
-          _uiState.value = _uiState.value.copy(isLoading = false, isLoggedIn = true)
+      try {
+        val result = authManager.loginPassword(identityType, identityValue, password)
+        ensureActive()
+        activateSession(result)
+        _uiState.value = _uiState.value.copy(isLoading = false, isLoggedIn = true)
+      } catch (x: Throwable) {
+        if (x is kotlinx.coroutines.CancellationException) {
+          throw x
         }
-        .onFailure { error ->
-          _uiState.value = _uiState.value.copy(isLoading = false, error = loginErrorResource(error, R.string.login_password_failed))
-        }
+        _uiState.value = _uiState.value.copy(isLoading = false, error = loginErrorResource(x, R.string.login_password_failed))
+      }
     }
   }
 
@@ -288,7 +289,9 @@ class LoginPresenter @Inject constructor(
     syncManager.startSession()
   }
 
-  fun goBack() {
+  fun goBack() = returnToSignIn("")
+
+  private fun returnToSignIn(resetEmail: String) {
     countdownJob?.cancel()
     resetToken = ""
     verifyToken = ""
@@ -298,7 +301,7 @@ class LoginPresenter @Inject constructor(
       isLoading = false,
       countdown = 0,
       resetting = false,
-      resetEmail = "",
+      resetEmail = resetEmail,
       error = null,
       codeDestination = ""
     )

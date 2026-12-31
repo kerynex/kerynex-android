@@ -1,5 +1,6 @@
 package io.github.kerynex.android.widgets
 
+import android.content.res.Resources
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -10,6 +11,15 @@ internal class TabAdapter(private val tabs: List<Lazy<View>>) : RecyclerView.Ada
   class Holder(val container: FrameLayout) : RecyclerView.ViewHolder(container)
 
   override fun getItemCount() = tabs.size
+
+  // ViewPager can keep a page in its recycler after detaching it from the view tree.
+  fun translateDetachedPages(resources: Resources) {
+    for (page in tabs) {
+      if (page.isInitialized() && !page.value.isAttachedToWindow) {
+        page.value.refreshTranslations(resources)
+      }
+    }
+  }
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(FrameLayout(parent.context)
     .apply {

@@ -90,7 +90,7 @@ Use a dedicated, signed-out emulator. Notification tests change device state.
 ./gradlew connectedDebugAndroidTest
 ```
 
-Run on API 26, 30, 33 and 36 with only the target emulator connected, the default font scale and 420 dpi. Check the report for failures, errors and skipped tests. Language tests check AppCompat and saved preferences below API 33 and system app locales from API 33 onward. Android 8.0 uses a separate visual baseline for message bubbles.
+Run on API 26, 30, 33 and 36 with only the target emulator connected, the default font scale and 420 dpi. Check the report for failures, errors and skipped tests. Language tests check AppCompat and saved preferences below API 33 and system app locales from API 33 onward. Bubble screenshot tests check the tail direction and compare bubble pixels with and without the timestamp.
 
 See the [app build script](app/build.gradle.kts) for signing and optional push configuration. Keep signing files, local properties and provider credentials private.
 

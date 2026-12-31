@@ -75,7 +75,7 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
     render(selectedPage.toFloat())
     column().apply {
       this.gravity = Gravity.CENTER_HORIZONTAL
-      this.setPadding(0, 0, 0, 18.dpi)
+      this.setPadding(0, 0, 0, 32.dpi)
       this.grow(stage)
       this.put(steps, width = WRAP_CONTENT)
       this.put(startButton, minOf(340.dpi, resources.configuration.screenWidthDp.dpi - 48.dpi), gap = 8)

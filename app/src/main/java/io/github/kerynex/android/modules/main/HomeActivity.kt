@@ -19,11 +19,12 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import androidx.core.widget.doAfterTextChanged
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
+import io.github.kerynex.android.modules.contacts.ContactsDot
+import io.github.kerynex.android.modules.contacts.ContactsPage
 import io.github.kerynex.android.modules.conversations.*
 import io.github.kerynex.android.modules.profile.UserProfileActivity
 import io.github.kerynex.android.modules.search.MessageSearchHeader
@@ -33,7 +34,7 @@ import io.github.kerynex.android.widgets.*
 import java.time.ZoneId
 import java.util.Locale
 
-internal class HomeActivity : BaseActivity(Routes.MAIN) {
+internal class HomeActivity(private val restoredSection: String? = null) : BaseActivity(Routes.MAIN) {
   private val tabs = listOf(R.string.tab_chats, R.string.tab_contacts, R.string.tab_discover, R.string.tab_me)
   private val icons = listOf(Glyph.CHATS, Glyph.CONTACTS, Glyph.DISCOVER, Glyph.ME)
   private var selected = 0
@@ -42,7 +43,29 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   private var searchHeader: MessageSearchHeader? = null
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
+  private val directory by lazy { own(providers.contacts.get()) }
+  private lateinit var contactsDot: ContactsDot
+  private var contactsPage: ContactsPage? = null
+  private var me: MePage? = null
+  private var preview: Pair<Context, String>? = null
+  private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
+  private var cacheBytes: Long? = null
   private var profile: io.github.kerynex.android.modules.profile.ProfilePresenter? = null
+
+  private val selection = object : ViewPager2.OnPageChangeCallback() {
+    override fun onPageSelected(position: Int) {
+      host.currentFocus?.hideIme()
+      if (0 != position) {
+        menu?.reset()
+      }
+      selected = position
+      tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
+    }
+
+    override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+      tint(position + positionOffset)
+    }
+  }
 
   override fun onCreateView(): View = with(host) {
     stage = FrameLayout(host)
@@ -53,7 +76,7 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
         this.elevation = 4.dpf
       }
     tabs.forEachIndexed { index, title ->
-      bar.grow(label(caption(title), 12)
+      val tab = bar.grow(label(caption(title), 12)
         .center()
         .apply {
           this.press { switchTo(index) }
@@ -61,6 +84,14 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           this.pad(4, 10)
           this.compoundDrawablePadding = 4.dpi
         })
+      if (R.string.tab_contacts == title) {
+        contactsDot = ContactsDot(tab)
+      }
+    }
+    // The bottom bar is visible before the directory page is ever inflated.
+    watch(directory.pendingCount) { count ->
+      contactsDot.update(count)
+      contactsPage?.requests(count)
     }
     val pages = listOf(
       lazy {
@@ -68,34 +99,33 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
           .create()
       },
       lazy {
-        Contacts()
-          .create()
+        val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity)
+        contactsPage = page
+        if (Routes.GROUP_CHATS == restoredSection) {
+          page.showGroups()
+        }
+        page.requests(contactsDot.count)
+        watch(directory.contacts, page::contacts)
+        watch(directory.groups, page::groups)
+        page.root
       },
       lazy {
         Discover()
           .create()
       },
       lazy {
-        Me()
-          .create()
+        createMe()
       }
     )
     pager.adapter = TabAdapter(pages)
-    pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-      override fun onPageSelected(position: Int) {
-        currentFocus?.hideIme()
-        if (0 != position) {
-          menu?.reset()
-        }
-        selected = position
-        tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
-      }
-
-      override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
-        tint(position + positionOffset)
-      }
-    })
-    tint(0f)
+    pager.registerOnPageChangeCallback(selection)
+    val initial = when (restoredSection) {
+      Routes.GROUP_CHATS -> 1
+      Routes.SETTINGS    -> 3
+      else               -> 0
+    }
+    pager.setCurrentItem(initial, false)
+    tint(initial.toFloat())
     // Even the expanded menu stays within the pager, above the navigation bar's top edge.
     stage.addView(pager, MATCH_PARENT, MATCH_PARENT)
     column()
@@ -145,6 +175,18 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
   override fun onStop() {
     menu?.reset()
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    pager.unregisterOnPageChangeCallback(selection)
+    contactsPage?.close()
+    contactsPage = null
+    me?.close()
+    me = null
+    preview = null
+    contactsDot.close()
+    pager.adapter = null
+    super.onDestroy()
   }
 
   private fun scan() {
@@ -207,34 +249,38 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
         })
       }
       watch(presenter.uiState) { state ->
-        refresh.isRefreshing = state.isPullRefreshing
-        if (state.conversations.isEmpty()) {
-          val loading = ConversationListPhase.LOADING == resolveConversationListPhase(state)
-          val error = ConversationListPhase.ERROR == resolveConversationListPhase(state)
-          list.emptyState(R.drawable.ic_ms_forum,
-            if (error) R.string.conversations_refresh_failed else if (loading) R.string.loading else R.string.conversations_empty,
-            if (error) R.string.retry else if (loading) 0 else R.string.conversations_empty_desc) {
-            if (error) {
-              presenter.refresh()
-            } else if (!loading) {
-              open(Routes.searchRoute(Routes.SEARCH_TAB_USERS))
-            }
+        val phase = resolveConversationListPhase(state)
+        refresh.isRefreshing = state.isPullRefreshing && state.conversations.isNotEmpty()
+        list.showLoading(ConversationListPhase.LOADING == phase)
+        when (phase) {
+          ConversationListPhase.ERROR -> list.emptyState(
+            R.drawable.ic_ms_forum, R.string.conversations_refresh_failed, R.string.retry, action = presenter::refresh
+          )
+          ConversationListPhase.EMPTY -> list.emptyState(
+            R.drawable.ic_ms_forum, R.string.conversations_empty, R.string.conversations_empty_desc
+          ) {
+            open(Routes.searchRoute(Routes.SEARCH_TAB_USERS))
           }
+          else                        -> Unit
         }
         rows.submitRows(buildList {
           if (null != state.error && state.conversations.isNotEmpty()) {
-            add(ListRow("retry", state.error) { action(caption(R.string.conversations_refresh_failed), click = presenter::refresh) })
+            add(ListRow("retry", state.error) {
+              entry(caption(R.string.conversations_refresh_failed), suffix = action(caption(R.string.retry), click = presenter::refresh))
+            })
           }
           state.conversations.forEach { item ->
             add(ListRow(item.conversationId, item) { conversation(item, list) })
           }
           if (state.conversations.isNotEmpty() && state.hasMore) {
             add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
-              action(getString(when {
-                state.isLoadingMore  -> R.string.conversations_loading_more
-                state.loadMoreFailed -> R.string.conversations_load_more_retry
-                else                 -> R.string.conversations_load_more
-              }), click = presenter::loadMore)
+              if (state.isLoadingMore) {
+                FrameLayout(host)
+                  .apply { this.addView(loadingIndicator(), FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER)) }
+              } else {
+                val label = if (state.loadMoreFailed) R.string.conversations_load_more_retry else R.string.conversations_load_more
+                action(caption(label), click = presenter::loadMore)
+              }
             })
           }
         })
@@ -293,54 +339,24 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
     }
   }
 
-  private inner class Contacts {
-    fun create() = with(host) {
-      val presenter = own(providers.contacts.get())
-      val rows = RowsAdapter()
-      val list = items()
-        .apply { this.adapter = rows }
-      watch(presenter.uiState) { state ->
-        rows.submitRows(buildList {
-          add(ListRow("friends", Unit) { entry(caption(R.string.contacts_new_friends), getString(R.string.contacts_new_friends_desc)) { open(Routes.FRIEND_REQUESTS) } })
-          add(ListRow("groups", state.groups.size) {
-            entry(caption(R.string.contacts_group_chats), getString(R.string.contacts_group_count, state.groups.size)) { open(Routes.GROUP_CHATS) }
-          })
-          add(ListRow("section", Unit) { section(caption(R.string.contacts_section_contacts)) })
-          if (state.contacts.isEmpty()) {
-            list.emptyState(R.drawable.ic_ms_contacts,
-              if (state.isLoading) R.string.loading else R.string.contacts_empty,
-              if (state.isLoading) 0 else R.string.contacts_empty_desc, 3, presenter::refresh)
-          }
-          state.contacts.forEach { user ->
-            add(contactProfileRow(user, list, rows, ::presentActivity))
-          }
-        })
-      }
-      column()
-        .apply {
-          this.put(top(caption(R.string.contacts_title), null,
-            iconButton(Glyph.ADD, R.string.contacts_add_friend) { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }))
-          this.grow(SwipeRefreshLayout(host)
-            .apply {
-              this.addView(list)
-              this.setOnRefreshListener {
-                presenter.refresh()
-                this.isRefreshing = false
-              }
-            })
-        }
-    }
-  }
-
   private inner class Discover {
     fun create() = with(host) {
       val presenter = own(providers.agents.get())
       val list = items()
-      list.emptyState(R.drawable.ic_ms_smart_toy, R.string.agents_empty)
       watch(presenter.uiState) { state ->
+        list.showLoading(state.isLoading && !state.hasContent)
+        if (!state.hasContent && !state.isLoading) {
+          if (state.failed) {
+            list.emptyState(R.drawable.ic_ms_smart_toy, R.string.request_error, R.string.retry, action = presenter::retry)
+          } else {
+            list.emptyState(R.drawable.ic_ms_smart_toy, R.string.agents_empty)
+          }
+        }
         list.showRows(buildList {
-          if (state.isLoading || null != state.error) {
-            add(ListRow("status", state.error) { section(getString(if (null != state.error) R.string.request_error else R.string.loading)) })
+          if (state.failed && state.hasContent) {
+            add(ListRow("retry", state.searchQuery) {
+              entry(caption(R.string.request_error), suffix = action(caption(R.string.retry), click = presenter::retry))
+            })
           }
           fun group(title: Int, agents: List<AgentInfoData>) {
             if (agents.isEmpty()) {
@@ -384,43 +400,50 @@ internal class HomeActivity : BaseActivity(Routes.MAIN) {
     }
   }
 
-  private inner class Me {
-    fun create() = with(host) {
-      val presenter = own(providers.profile.get())
-      profile = presenter
-      val header = FrameLayout(host)
-      val account = ProfileHeader(host) { face -> open(Routes.EDIT_PROFILE) { face } }
-      watch(presenter.uiState) { state ->
-        val user = state.profile
-        if (null == user) {
-          if (null == account.root.parent) {
-            header.removeAllViews()
-            header.addView(action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadProfile))
-          }
-          return@watch
-        }
-        if (null == account.root.parent) {
-          header.removeAllViews()
-          header.addView(account.root)
-        }
-        account.render(user)
-      }
-      column()
-        .apply {
-          this.put(top(caption(R.string.tab_me)))
-          this.put(header)
-          this.grow(items()
-            .apply {
-              this.showRows(listOf(
-                ListRow(Routes.SETTINGS, Unit) { entry(caption(R.string.settings_title)) { open(Routes.SETTINGS) } },
-                ListRow(Routes.DEVICES, Unit) {
-                  entry(caption(R.string.devices_title), caption(R.string.settings_devices_desc)) { open(Routes.DEVICES) }
-                },
-                ListRow(Routes.ABOUT, Unit) { entry(caption(R.string.settings_about)) { open(Routes.ABOUT) } }
-              ))
-            })
-        }
+  private fun createMe(): View {
+    val account = own(providers.profile.get())
+    profile = account
+    val page = MePage(host, logoutButton(allDevices = false), ::navigateTo, account::loadProfile) { face ->
+      open(Routes.EDIT_PROFILE) { face }
     }
+    me = page
+    watch(account.uiState, page::render)
+    watch(own(providers.languageSettings.get()).selectedLocale) { tag ->
+      language = tag
+      val pending = preview
+      // Switching to the system default may keep the effective locale and deliver no configuration change.
+      if (null != pending && tag == pending.second &&
+        host.resources.configuration.locales[0].language == pending.first.resources.configuration.locales[0].language) {
+        finishLanguage()
+      } else {
+        updateMe()
+      }
+    }
+    watch(host.preferences.lastCacheSize) { bytes ->
+      cacheBytes = bytes
+      updateMe()
+    }
+    return page.root
+  }
+
+  // During a pop the old locale is still active. Replayed preferences must not overwrite the preview.
+  fun prepareLanguage(target: Context, tag: String) {
+    preview = target to tag
+    bar.refreshTranslations(target.resources)
+    updateMe()
+  }
+
+  fun finishLanguage() {
+    preview = null
+    bar.refreshTranslations()
+    contactsDot.update(contactsDot.count)
+    contactsPage?.requests(contactsDot.count)
+    updateMe()
+  }
+
+  private fun updateMe() {
+    val requested = preview
+    me?.translate(requested?.first ?: host, requested?.second ?: language, cacheBytes)
   }
 }
 

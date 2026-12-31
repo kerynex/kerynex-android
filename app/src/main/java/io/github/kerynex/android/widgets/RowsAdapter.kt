@@ -52,7 +52,8 @@ internal class RowsAdapter : RowSlots() {
   private var committing = false
 
   fun submitList(rows: List<ListRow>?, committed: Runnable? = null) {
-    differ.submitList(rows, committed)
+    // An empty adapter has no diff to compute. Commit the next data or error state in the same frame.
+    differ.submitList(rows?.takeIf { it.isNotEmpty() }, committed)
   }
 
   fun submitRows(rows: List<ListRow>) {

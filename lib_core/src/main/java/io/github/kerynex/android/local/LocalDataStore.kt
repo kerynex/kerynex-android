@@ -540,6 +540,27 @@ class LocalDataStore @Inject constructor(
     )
   }
 
+  internal fun observePendingCount() = database.observe {
+    readableDatabase.rawQuery("SELECT COUNT(*) FROM pending_requests", emptyArray())
+      .use { row ->
+        check(row.moveToFirst())
+        row.getInt(0)
+      }
+  }
+
+  internal fun mergePendingRequests(before: List<PendingRequestData>, fresh: List<PendingRequestData>, limit: Int) {
+    writableDatabase.transaction {
+      // A live event or a local decision during the fetch takes precedence over the snapshot.
+      if (before != listPendingRequests(limit = limit)) {
+        return@transaction
+      }
+      if (limit > fresh.size) {
+        clearPendingRequests()
+      }
+      upsertPendingRequests(fresh)
+    }
+  }
+
   fun upsertPendingRequests(requests: List<PendingRequestData>) {
     if (requests.isEmpty()) return
     writableDatabase.transaction {

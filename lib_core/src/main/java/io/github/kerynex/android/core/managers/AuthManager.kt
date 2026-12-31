@@ -4,6 +4,7 @@ import io.github.kerynex.android.core.CoreConfiguration
 import io.github.kerynex.android.core.ClientConfigData
 import io.github.kerynex.android.core.EndpointURLs
 import io.github.kerynex.android.core.LoginResult
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.core.ServerConfigData
 import io.github.kerynex.android.core.VerifyCodeData
@@ -87,9 +88,9 @@ class AuthManager @Inject constructor(
 
   fun isAuthenticated(): Boolean = secureStorage.hasTokens() && secureStorage.getUserId() > 0
 
-  suspend fun logout() = authApi.logout()
+  suspend fun logout(session: NotificationSession? = null) = authApi.logout(session)
 
-  suspend fun logoutAll() = authApi.logoutAll()
+  suspend fun logoutAll(session: NotificationSession? = null) = authApi.logoutAll(session)
 
   suspend fun setupPassword(password: String) = authApi.setupPassword(password)
 

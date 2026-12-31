@@ -147,6 +147,7 @@
     <string name="contacts_load_failed">联系人加载失败</string>
     <string name="contacts_search">搜索用户</string>
     <string name="contacts_search_placeholder">搜索联系人</string>
+    <string name="contacts_pending_count">待处理的好友请求：%1$d</string>
     <string name="contacts_friend_requests">好友请求</string>
     <string name="contacts_add_friend">添加朋友</string>
     <string name="contacts_add_friend_desc">搜索用户并发送好友申请</string>
@@ -226,26 +227,30 @@
 
     <!-- Settings -->
     <string name="settings_title">设置</string>
-    <string name="settings_account">账号</string>
+    <string name="settings_security">账号与安全</string>
+    <string name="settings_preferences">应用设置</string>
+    <string name="settings_other">其他</string>
+    <string name="settings_account">登录密码</string>
     <string name="settings_account_desc">手机号、邮箱、密码</string>
-    <string name="settings_notifications">通知</string>
+    <string name="settings_notifications">消息通知</string>
     <string name="settings_notifications_desc">消息提醒、声音</string>
     <string name="settings_privacy">隐私</string>
     <string name="settings_privacy_desc">管理黑名单</string>
-    <string name="settings_about">关于</string>
+    <string name="settings_about">关于 Kerynex</string>
     <string name="settings_about_desc">版本 %s</string>
     <string name="settings_language">语言</string>
     <string name="settings_language_desc">应用显示语言</string>
     <string name="settings_devices_desc">已登录设备和会话</string>
     <string name="settings_logout">退出登录</string>
     <string name="settings_logout_title">退出登录</string>
-    <string name="settings_logout_message">确定要退出登录吗？</string>
+    <string name="settings_logout_message">确定退出当前设备的登录吗？</string>
     <string name="account_security_title">账号安全</string>
     <string name="account_current_password">当前密码</string>
     <string name="account_new_password">新密码</string>
     <string name="account_confirm_password">确认新密码</string>
     <string name="account_change_password">修改密码</string>
     <string name="account_setup_password">首次设置密码</string>
+    <string name="account_logout_all_message">确定退出所有设备的登录吗？当前设备也会退出。</string>
     <string name="account_logout_all">退出所有设备</string>
 
     <!-- Devices -->
@@ -402,6 +407,7 @@
     <string name="blocked_users_unblock">解除拉黑</string>
 
     <!-- Language Settings -->
+    <string name="language_change_error">语言切换失败，请重试。</string>
     <string name="language_settings_title">语言</string>
     <string name="language_system">跟随系统</string>
     <string name="language_en">English</string>
@@ -465,14 +471,18 @@
     <string name="avatar_open_error">无法打开这张图片</string>
     <string name="avatar_save_error">头像更新失败，请重试</string>
     <string name="profile_save_failed">资料保存失败</string>
+    <string name="cache_storage">本地缓存</string>
     <string name="cache_title">缓存管理</string>
+    <string name="cache_note">清理缓存会保留聊天消息和已保存的下载文件。再次查看附件时可能需要重新下载。</string>
     <string name="cache_desc">已缓存的图片、视频、音频和文件</string>
     <string name="cache_photos">图片</string>
     <string name="cache_videos">视频</string>
     <string name="cache_audio">音频</string>
-    <string name="cache_files">其他文件</string>
+    <string name="cache_files">文件</string>
     <string name="cache_measuring">正在计算占用空间…</string>
     <string name="cache_empty">暂无缓存文件</string>
+    <string name="cache_done">已清除所选缓存</string>
+    <string name="cache_clearing">正在清理缓存…</string>
     <string name="cache_clear">清理所选缓存</string>
     <string name="cache_failed">无法访问缓存</string>
     <string name="cache_warning">清理“%1$s”的缓存？聊天记录和已另存的文件会保留，再次打开附件可能需要联网。</string>

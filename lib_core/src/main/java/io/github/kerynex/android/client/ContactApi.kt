@@ -25,7 +25,7 @@ class ContactApi @Inject constructor(
   private val apiClientFactory: ApiClientFactory,
   private val headers: RpcHeaders
 ) {
-  suspend fun listContacts(limit: Int = 200): List<ContactData> {
+  suspend fun listContacts(limit: Int = 200, session: NotificationSession? = null): List<ContactData> {
     val contacts = mutableListOf<ContactData>()
     var afterId: Int? = null
 
@@ -38,7 +38,7 @@ class ContactApi @Inject constructor(
         .build()
       val response = apiClientFactory.createClients()
         .contacts
-        .listContacts(request, headers.current())
+        .listContacts(request, headers.forSession(session))
         .requireMessage()
 
       val page = response.contactsList.map { it.toData() }
@@ -116,31 +116,31 @@ class ContactApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun acceptFriendRequest(requestId: Long) {
+  suspend fun acceptFriendRequest(requestId: Long, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .acceptFriendRequest(
         request = AcceptFriendRequestRequest.newBuilder()
           .setRequestId(requestId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun rejectFriendRequest(requestId: Long) {
+  suspend fun rejectFriendRequest(requestId: Long, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .rejectFriendRequest(
         request = RejectFriendRequestRequest.newBuilder()
           .setRequestId(requestId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun listPendingRequests(beforeTime: Long? = null, limit: Int = 20): List<PendingRequestData> {
+  suspend fun listPendingRequests(beforeTime: Long? = null, limit: Int = 20, session: NotificationSession? = null): List<PendingRequestData> {
     return apiClientFactory.createClients()
       .contacts
       .listPendingRequests(
@@ -150,7 +150,7 @@ class ContactApi @Inject constructor(
             beforeTime?.let { this.setBeforeTime(it) }
           }
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
       .itemsList

@@ -1,6 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.EditText
 import android.widget.TextView
@@ -39,14 +40,21 @@ class ChatInteractionTest {
     }
     onActivity { host ->
       assertNull(host.editor(R.string.chat_placeholder))
-      checkNotNull(host.editor(R.string.chat_search))
-        .setText("History")
-      host.button(R.string.chat_clear_search)
-        .performClick()
-      assertEquals("", host.editor(R.string.chat_search)?.text
-        ?.toString())
-      host.button(R.string.chat_close_search)
-        .performClick()
+      val query = checkNotNull(host.editor(R.string.chat_search))
+      val close = host.button(R.string.chat_close_search)
+      val results = host.front.tree()
+        .filterIsInstance<RecyclerListView>()
+        .single { it.isShown }
+      query.setText("History")
+      assertEquals(host.getString(R.string.loading), results.contentDescription)
+      assertFalse(results.isClickable)
+      assertSame(close, host.button(R.string.chat_clear_search))
+      assertTrue(close.performClick())
+      assertNotEquals(host.getString(R.string.loading), results.contentDescription)
+      assertTrue(query.text.isEmpty())
+      assertTrue(query.hasFocus())
+      assertSame(close, host.button(R.string.chat_close_search))
+      assertTrue(close.performClick())
     }
     awaitView("composer recovered") {
       null == editor(R.string.chat_search) && "Draft" == editor(R.string.chat_placeholder)?.text
@@ -73,6 +81,73 @@ class ChatInteractionTest {
   private fun ActivityScenario<LauncherActivity>.openChat(message: Long = 0) {
     onActivity { it.navigate(Routes.chatRoute(conversation, message)) }
     awaitView("chat") { stack.currentActivity is ChatActivity && front.isLaidOut && front.alpha == 1f }
+  }
+
+  @Test
+  fun localSearchKeyboardKeepsTheEmptyResultsAndHistoryAnchored() = onHost {
+    openChat()
+    fun LauncherActivity.results() = front.tree()
+      .filterIsInstance<RecyclerListView>()
+      .firstOrNull {
+        it.isShown && (it.contentDescription
+          ?.toString()
+          ?.contains(getString(R.string.chat_search_prompt)) ?: false)
+      }
+    fun View.bottomInWindow(): Int {
+      val position = IntArray(2)
+      getLocationInWindow(position)
+      return position[1] + height
+    }
+    fun LauncherActivity.ime() = ViewCompat.getRootWindowInsets(front)
+      ?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
+    onActivity { host ->
+      host.button(R.string.chat_search)
+        .performClick()
+    }
+    awaitView("chat search keyboard") {
+      ime() && null != results() && front.tree()
+        .filterIsInstance<EditText>()
+        .any { it.isShown && it.hasFocus() }
+    }
+    var height = 0
+    var timeline = 0
+    onActivity { host ->
+      val results = checkNotNull(host.results())
+      assertEquals(0, results.paddingBottom)
+      assertEquals(host.front.bottomInWindow(), results.bottomInWindow())
+      height = results.height
+      timeline = host.history.bottomInWindow()
+      val query = host.front.tree()
+        .filterIsInstance<EditText>()
+        .single { it.isShown }
+      query.setText("Search")
+      host.button(R.string.chat_clear_search)
+        .performClick()
+      assertTrue(query.hasFocus())
+    }
+    awaitView("empty query keeps keyboard") { ime() && null != results() }
+    onActivity { host ->
+      androidx.core.view.WindowCompat.getInsetsController(host.window, host.front)
+        .hide(WindowInsetsCompat.Type.ime())
+    }
+    awaitView("chat search keyboard hidden") { !ime() }
+    onActivity { host ->
+      assertEquals(height, checkNotNull(host.results()).height)
+      assertEquals(timeline, host.history.bottomInWindow())
+      host.button(R.string.chat_close_search)
+        .performClick()
+    }
+    awaitView("composer after search") {
+      front.tree()
+        .filterIsInstance<EditText>()
+        .any { it.isShown && it.hint == getString(R.string.chat_placeholder) }
+    }
+    onActivity { host ->
+      assertEquals(timeline, host.history.bottomInWindow())
+      host.button(R.string.chat_emoji)
+        .performClick()
+    }
+    awaitView("emoji tray resumes after search") { null != front.text("😀") }
   }
 
   @Test

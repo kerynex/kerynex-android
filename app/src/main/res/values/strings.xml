@@ -147,6 +147,7 @@
     <string name="contacts_load_failed">Failed to load contacts</string>
     <string name="contacts_search">Search users</string>
     <string name="contacts_search_placeholder">Search contacts</string>
+    <string name="contacts_pending_count">Pending friend requests: %1$d</string>
     <string name="contacts_friend_requests">Friend requests</string>
     <string name="contacts_add_friend">Add Friend</string>
     <string name="contacts_add_friend_desc">Search users and send a friend request</string>
@@ -226,26 +227,30 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="settings_account">Account</string>
+    <string name="settings_security">Account and security</string>
+    <string name="settings_preferences">App settings</string>
+    <string name="settings_other">Other</string>
+    <string name="settings_account">Login password</string>
     <string name="settings_account_desc">Phone, email, password</string>
-    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications">Message notifications</string>
     <string name="settings_notifications_desc">Message alerts, sounds</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_desc">Manage blocked users</string>
-    <string name="settings_about">About</string>
+    <string name="settings_about">About Kerynex</string>
     <string name="settings_about_desc">Version %s</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_desc">App display language</string>
     <string name="settings_devices_desc">Signed-in devices and sessions</string>
-    <string name="settings_logout">Logout</string>
+    <string name="settings_logout">Log out</string>
     <string name="settings_logout_title">Logout</string>
-    <string name="settings_logout_message">Are you sure you want to logout?</string>
+    <string name="settings_logout_message">Log out of Kerynex on this device?</string>
     <string name="account_security_title">Account security</string>
     <string name="account_current_password">Current password</string>
     <string name="account_new_password">New password</string>
     <string name="account_confirm_password">Confirm new password</string>
     <string name="account_change_password">Change password</string>
     <string name="account_setup_password">Set password for the first time</string>
+    <string name="account_logout_all_message">Log out of Kerynex on all devices, including this device?</string>
     <string name="account_logout_all">Log out all devices</string>
 
     <!-- Devices -->
@@ -402,6 +407,7 @@
     <string name="blocked_users_unblock">Unblock</string>
 
     <!-- Language Settings -->
+    <string name="language_change_error">Could not change the language. Try again.</string>
     <string name="language_settings_title">Language</string>
     <string name="language_system">Follow System</string>
     <string name="language_en">English</string>
@@ -465,14 +471,18 @@
     <string name="avatar_open_error">Could not open this photo</string>
     <string name="avatar_save_error">Could not update your photo. Try again.</string>
     <string name="profile_save_failed">Could not save changes</string>
+    <string name="cache_storage">Local cache</string>
     <string name="cache_title">Manage cache</string>
+    <string name="cache_note">Clearing cached files keeps your messages and saved downloads. You may need to download attachments again.</string>
     <string name="cache_desc">Cached photos, videos, audio and files</string>
     <string name="cache_photos">Photos</string>
     <string name="cache_videos">Videos</string>
     <string name="cache_audio">Audio</string>
-    <string name="cache_files">Other files</string>
+    <string name="cache_files">Files</string>
     <string name="cache_measuring">Calculating size…</string>
     <string name="cache_empty">No cached files</string>
+    <string name="cache_done">Selected cache cleared</string>
+    <string name="cache_clearing">Clearing cache…</string>
     <string name="cache_clear">Clear selected cache</string>
     <string name="cache_failed">Could not access the cache</string>
     <string name="cache_warning">Delete cached copies of %1$s? Messages and saved downloads will stay on this device. Opening attachments again may require a network connection.</string>

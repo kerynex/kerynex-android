@@ -68,19 +68,42 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
     val search = root.put(field(R.string.notice_search))
     search.isVisible = null == selected
     val list = root.grow(items())
-    list.emptyState(R.drawable.ic_ms_description, R.string.notice_empty)
+    search.isEnabled = false
+    list.showLoading(true)
     reading = lifetime.launch {
-      val index = withContext(Dispatchers.IO) {
-        assets.open("third-party/index.tsv")
-          .bufferedReader()
-          .useLines { lines ->
-            lines.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
-          }
+      val (names, parts) = try {
+        withContext(Dispatchers.IO) {
+          val index = assets.open("third-party/index.tsv")
+            .bufferedReader()
+            .useLines { lines ->
+              lines.groupBy({ it.substringBefore('\t') }, { it.substringAfter('\t') })
+            }
+          val sections = selected?.let { index[it] }
+            .orEmpty()
+            .flatMap { hash ->
+              assets.open("third-party/$hash.txt")
+                .bufferedReader()
+                .useLines {
+                  it.chunked(32)
+                    .map { lines -> lines.joinToString("\n") }
+                    .toList()
+                }
+            }
+          index.keys to sections
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        list.emptyState(R.drawable.ic_ms_description, R.string.request_error, R.string.retry, action = this@AboutActivity::display)
+        list.showLoading(false)
+        return@launch
       }
+      list.showLoading(false)
+      list.emptyState(R.drawable.ic_ms_description, R.string.notice_empty)
       if (null == selected) {
+        search.isEnabled = true
         search.doAfterTextChanged { text ->
           filter = text.toString()
-          val entries = index.keys.filter { it.contains(filter.trim(), true) }
+          val entries = names.filter { it.contains(filter.trim(), true) }
           list.showRows(entries.map { name ->
             ListRow(name, name) {
               entry(name) {
@@ -93,16 +116,6 @@ internal class AboutActivity : BaseActivity(Routes.ABOUT) {
         }
         search.setText(filter)
       } else {
-        val parts = withContext(Dispatchers.IO) {
-          index[selected].orEmpty()
-            .flatMap { hash ->
-              assets.open("third-party/$hash.txt")
-                .bufferedReader()
-                .useLines { it.chunked(32)
-                  .map { lines -> lines.joinToString("\n") }
-                  .toList() }
-            }
-        }
         list.showRows(parts.mapIndexed { i, text -> ListRow(i.toString(), text) { label(text, 14)
           .apply { this.pad(14, 4) } } })
       }

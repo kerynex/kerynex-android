@@ -27,7 +27,17 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
   }
 
   protected fun <T> watch(flow: Flow<T>, render: (T) -> Unit) {
-    val subscribe: CoroutineScope.() -> Unit = { launch { flow.collect { render(it) } } }
+    if (!lifetime.isActive) {
+      return
+    }
+    val subscribe: CoroutineScope.() -> Unit = {
+      launch {
+        flow.collect { value ->
+          ensureActive()
+          render(value)
+        }
+      }
+    }
     bindings.add(subscribe)
     visible?.subscribe()
   }
@@ -83,6 +93,21 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     )
   }
 
+  protected fun logoutButton(allDevices: Boolean): ProgressButton = with(host) {
+    val title = if (allDevices) R.string.account_logout_all else R.string.settings_logout
+    val message = if (allDevices) R.string.account_logout_all_message else R.string.settings_logout_message
+    val button = ProgressButton(host)
+      .apply {
+        this.setText(title)
+        this.destructive()
+        this.press(colors.surface, 20) {
+          confirm(title, getString(message)) { signOut(allDevices) }
+        }
+      }
+    watch(signOutState) { button.loading = it.isSaving }
+    button
+  }
+
   protected fun choose(title: Int, choices: List<Pair<String, () -> Unit>>) {
     val menu = host.items()
     menu.showRows(choices.mapIndexed { index, (title, action) ->
@@ -117,23 +142,31 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
   protected abstract fun onCreateView(): View
 
   override fun onStart() {
-    val active = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    if (null != visible || !lifetime.isActive) {
+      return
+    }
+    // Each virtual page can be covered while its host and its business jobs remain active.
+    val active = CoroutineScope(lifetime.coroutineContext + SupervisorJob(lifetime.coroutineContext.job))
     visible = active
     bindings.toList()
       .forEach { it(active) }
   }
 
   override fun onStop() {
-    visible?.cancel()
+    val previous = visible
     visible = null
+    previous?.cancel()
   }
 
   override fun onDestroy() {
+    visible?.cancel()
+    visible = null
     dialog?.dismiss()
     dialog = null
     host.release(this)
     lifetime.cancel()
     presentations.forEach { it.close() }
+    presentations.clear()
     bindings.clear()
   }
 }

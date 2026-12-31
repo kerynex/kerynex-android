@@ -16,6 +16,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import io.github.kerynex.android.modules.profile.UserProfileActivity
 import android.widget.*
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -27,6 +28,8 @@ import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 internal class ChatActivity(
   private val conversationID: String,
@@ -48,7 +51,6 @@ internal class ChatActivity(
   private lateinit var tools: View
   private lateinit var banner: TextView
   private lateinit var chatTitle: TextView
-  private lateinit var status: TextView
   private lateinit var suggestions: RecyclerView
   private val group = (conversationID.toLongOrNull() ?: 0L) in 1L..Int.MAX_VALUE.toLong()
   private var composer: ChatComposer? = null
@@ -59,7 +61,7 @@ internal class ChatActivity(
       composer?.prepareVoicePlayback() ?: false
     }
   }
-  private lateinit var messageBar: View
+  private lateinit var conversation: View
   private lateinit var searchBar: ChatSearchBar
   private lateinit var face: FrameLayout
   private var faceName: String? = null
@@ -78,9 +80,14 @@ internal class ChatActivity(
   private var voiceDialog: AlertDialog? = null
   private var mentionOpen = false
   private var reactionList: RecyclerListView? = null
+  private val leaveGroup = Runnable {
+    if (lifetime.isActive && isCurrentPage() && presenter.groupExited.value) {
+      back()
+    }
+  }
 
   override fun onCreateView(): View = with(host) {
-    val root = column()
+    val page = column()
       .apply { this.setBackgroundColor(colors.surfaceVariant) }
     val searchIcon = iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) }
     val heading = navigationRow()
@@ -114,16 +121,20 @@ internal class ChatActivity(
         this@ChatActivity.tools = this.put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
       }
     searchBar = ChatSearchBar(heading, searchIcon, presenter) { search(false) }
-    root.put(searchBar.root)
-    status = root.put(label("", 14, colors.primary)
+    page.put(searchBar.root)
+    val content = page.grow(FrameLayout(host))
+    val root = column()
+    conversation = root
+    content.addView(root, MATCH_PARENT, MATCH_PARENT)
+    val status = root.put(label(caption(R.string.chat_load_failed), 14, colors.primary)
       .center()
       .apply {
+        this.isVisible = false
         this.pad(10, 6)
         this.setOnClickListener { presenter.retryLoad() }
       })
     val body = root.grow(FrameLayout(host))
     val list = items()
-    list.emptyState(R.drawable.ic_ms_chat_bubble, R.string.chat_empty, R.string.chat_empty_desc)
     body.addView(list, MATCH_PARENT, MATCH_PARENT)
     val latest = iconButton(Glyph.DOWN, R.string.chat_scroll_to_latest) {}
     latest.run {
@@ -136,11 +147,11 @@ internal class ChatActivity(
         this.marginEnd = 16.dpi
         this.bottomMargin = 14.dpi
       })
-    val loading = label(caption(R.string.loading), 14, colors.primary)
-      .center()
+    // The history itself is transparent until its first reading position has been laid out.
+    val loading = loadingIndicator()
       .apply { this.isVisible = false }
-    body.addView(loading, FrameLayout.LayoutParams(MATCH_PARENT, 48.dpi, Gravity.CENTER))
-    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini)
+    body.addView(loading, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile)
     history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime)
     list.post {
       if (list.isAttachedToWindow && !deferUntilTransitionEnds(history::showLoading)) {
@@ -152,7 +163,7 @@ internal class ChatActivity(
         this.setBackgroundColor(colors.surface)
         this.isVisible = false
       }
-    body.addView(results, MATCH_PARENT, MATCH_PARENT)
+    content.addView(results, MATCH_PARENT, MATCH_PARENT)
     suggestions = root.put(items(), height = 140.dpi)
     banner = root.put(label("", 14, colors.primary)
       .single()
@@ -164,7 +175,7 @@ internal class ChatActivity(
     val emoji: ImageButton
     if (group) {
       emoji = iconButton(Glyph.EMOJI, R.string.chat_emoji) {}
-      messageBar = root.put(row()
+      root.put(row()
         .apply {
           this.pad(4, 6)
           this@ChatActivity.attachments = this.put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
@@ -198,7 +209,7 @@ internal class ChatActivity(
       composer = privateBar
       input = privateBar.input
       emoji = privateBar.emoji
-      messageBar = root.put(privateBar.root)
+      root.put(privateBar.root)
     }
     keyboard = ChatKeyboard(input, root.put(FrameLayout(host), height = 0), emoji) { emojiText ->
       val updated = insertTextAtSelection(value(), emojiText)
@@ -212,18 +223,34 @@ internal class ChatActivity(
       changed = true
       refreshInput()
     }
-    refreshInput()
-    watch(presenter.uiState, ::render)
+    refreshComposer()
+    watch(presenter.render.header, ::renderTitle)
+    watch(presenter.render.tools) { tools.isVisible = it }
+    watch(presenter.render.status) { state ->
+      status.isVisible = ChatStatus.HISTORY_ERROR == state
+      if (ChatStatus.EMPTY_ERROR == state) {
+        list.emptyState(R.drawable.ic_ms_chat_bubble, R.string.chat_load_failed, R.string.chat_load_failed_desc, action = presenter::retryLoad)
+      } else {
+        list.emptyState(R.drawable.ic_ms_chat_bubble, R.string.chat_empty, R.string.chat_empty_desc)
+      }
+    }
+    watch(presenter.render.history, history::render)
+    watch(presenter.render.suggestions, ::suggest)
+    watch(presenter.mentionedUsers, ::showMentionedUser)
     watch(presenter.searchState, ::renderResults)
-    watch(reactions.state, ::renderReactions)
-    watch(client.get().features) {
-      allowMedia = it?.media ?: false
-      refreshInput()
+    watch(reactions.detailsState, ::renderReactions)
+    watch(reactions.failures) { notice(getString(R.string.reactions_failed)) }
+    val mediaEnabled = client.get().features
+      .map { it?.media ?: false }
+      .distinctUntilChanged()
+    watch(mediaEnabled) {
+      allowMedia = it
+      refreshComposer()
     }
     watch(presenter.groupExited) { exited ->
       if (exited) {
         presenter.remember(null)
-        input.post { if (lifetime.isActive) { back() } }
+        input.post(leaveGroup)
       }
     }
     lifetime.launch {
@@ -237,12 +264,23 @@ internal class ChatActivity(
       }
       draftReady = true
     }
-    val overlay = composer?.layers ?: return@with root
+    val overlay = composer?.layers ?: return@with page
     FrameLayout(host)
       .apply {
-        this.addView(root, MATCH_PARENT, MATCH_PARENT)
+        this.addView(page, MATCH_PARENT, MATCH_PARENT)
         this.addView(overlay, MATCH_PARENT, MATCH_PARENT)
       }
+  }
+
+  private fun showSenderProfile(sender: SenderStamp, face: View) {
+    if (!isCurrentPage() || !face.isAttachedToWindow || sender.anchor != face.tag) {
+      return
+    }
+    keyboard.close()
+    val page = UserProfileActivity(sender.anchor.user, sender.name, sender.avatarURL, updated = presenter::updateSender)
+    page.originReady = history::senderReady
+    page.origin = { history.senderAvatar(sender.anchor) }
+    presentActivity(page, face)
   }
 
   private fun showProfile() {
@@ -253,17 +291,17 @@ internal class ChatActivity(
     keyboard.close()
     val page = UserProfileActivity(userId, chatTitle.text.toString(), faceURL) { user ->
       profile = user
-      renderTitle(presenter.uiState.value)
+      renderTitle(presenter.uiState.value.header)
     }
     page.origin = { face }
     presentActivity(page)
   }
 
-  private fun renderTitle(state: ChatUiState) = with(host) {
-    val peer = state.conversationPeerId
+  private fun renderTitle(state: ChatHeader) = with(host) {
+    val peer = state.peerId
     val user = profile?.takeIf { it.userId == peer }
-    val title = user?.displayName() ?: state.conversationTitle.ifBlank {
-      initialTitle ?: state.senderNames[peer] ?: when {
+    val title = user?.displayName() ?: state.title.ifBlank {
+      initialTitle ?: state.senderName ?: when {
         group    -> getString(R.string.chat_group_fallback, conversationID)
         0 < peer -> getString(R.string.chat_user_fallback, peer)
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
@@ -272,8 +310,7 @@ internal class ChatActivity(
     chatTitle.text = title
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
-      val url = user?.avatarURL ?: state.conversationAvatarURL?.takeIf { it.isNotBlank() }
-        ?: state.senderAvatarURLs[peer] ?: initialAvatarURL?.takeIf { null == state.conversationAvatarURL }
+      val url = user?.avatarURL ?: state.avatarURL ?: initialAvatarURL
       if (url != faceURL || title != faceName && url.isNullOrBlank()) {
         faceName = title
         faceURL = url
@@ -283,31 +320,22 @@ internal class ChatActivity(
     }
   }
 
-  private fun render(state: ChatUiState) = with(host) {
-    renderTitle(state)
-    composer?.refresh(allowMedia, null != editing)
-    tools.isVisible = null != state.agentInfo || state.agentToolsLoadFailed
-    status.text = when {
-      state.isLocatingMessage && history.shown -> getString(R.string.loading)
-      null != state.error                      -> if (state.messages.isEmpty()) getString(R.string.chat_load_failed_desc) else getString(R.string.chat_load_failed)
-      else                                     -> ""
-    }
-    status.isVisible = status.text.isNotBlank()
-    history.render(state)
-    suggest(state)
-    state.mentionedUser?.let { user ->
-      presenter.dismissMentionedUser()
-      show(
-        AlertDialog.Builder(host)
-          .setTitle(user.displayName())
-          .setMessage(user.username)
-          .setNegativeButton(R.string.cancel, null)
-          .setPositiveButton(R.string.profile_message) { _, _ -> contact(user.userId) }
-      )
-    }
+  private fun showMentionedUser(user: ContactData) {
+    show(
+      AlertDialog.Builder(host)
+        .setTitle(user.displayName())
+        .setMessage(user.username)
+        .setNegativeButton(R.string.cancel, null)
+        .setPositiveButton(R.string.profile_message) { _, _ -> contact(user.userId) }
+    )
   }
 
   private fun refreshInput() {
+    refreshComposer()
+    suggest(presenter.uiState.value.suggestions)
+  }
+
+  private fun refreshComposer() {
     if (group) {
       send.isVisible = input.text.isNotBlank()
       attachments.isVisible = allowMedia
@@ -315,7 +343,6 @@ internal class ChatActivity(
     } else {
       composer?.refresh(allowMedia, null != editing)
     }
-    suggest(presenter.uiState.value)
   }
 
   private fun value(): TextFieldValue {
@@ -331,7 +358,7 @@ internal class ChatActivity(
     refreshInput()
   }
 
-  private fun suggest(state: ChatUiState) = with(host) {
+  private fun suggest(state: ChatSuggestions) = with(host) {
     val value = value()
     val mention = mentionQuery(value)
       ?.takeIf { state.isGroupConversation }
@@ -357,13 +384,13 @@ internal class ChatActivity(
     } else {
       mentionOpen = false
     }
-    if (null != command && null != state.agentInfo) {
-      filteredAgentCommands(state.agentInfo.commands, command)
+    if (null != command && state.commands.isNotEmpty()) {
+      filteredAgentCommands(state.commands, command)
         .forEach { item ->
           rows.add(ListRow(item.command, item) { entry(item.command, item.description) { insertCommand(item.command) } })
         }
     }
-    suggestions.isVisible = !searchBar.opened && rows.isNotEmpty()
+    suggestions.isVisible = rows.isNotEmpty()
     suggestions.showRows(rows)
   }
 
@@ -478,14 +505,11 @@ internal class ChatActivity(
   }
 
   private fun renderReactions(state: ReactionsUiState) = with(host) {
-    if (state.error) {
-      notice(getString(R.string.reactions_failed))
-      reactions.dismiss()
-      return@with
-    }
     val detail = state.details ?: return@with
     val list = reactionList ?: items()
       .also {
+        // A dialog measures its list from the rows. Leave room for the overlay before any arrive.
+        it.minimumHeight = 160.dpi
         reactionList = it
         details = show(
           AlertDialog.Builder(host)
@@ -498,32 +522,59 @@ internal class ChatActivity(
           reactions.dismiss()
         }
       }
-    list.emptyState(R.drawable.ic_ms_person, if (state.loading) R.string.loading else R.string.reactions_empty)
+    if (state.users.isEmpty() && !state.loading) {
+      if (state.loadFailed) {
+        list.emptyState(R.drawable.ic_ms_person, R.string.request_error, R.string.retry, action = reactions::loadMore)
+      } else {
+        list.emptyState(R.drawable.ic_ms_person, R.string.reactions_empty)
+      }
+    }
+    list.showLoading(state.loading && state.users.isEmpty())
     list.showRows(buildList {
       state.users.forEach { user ->
         add(ListRow(user.userId.toString(), user) { entry(user.nickname, user.username) })
       }
-      if (state.hasMore) {
-        add(ListRow("more", state.loading) { action(caption(R.string.conversations_load_more), click = reactions::loadMore) })
+      if (state.hasMore && isNotEmpty()) {
+        add(ListRow("more", state.loading to state.loadFailed) {
+          if (state.loading) {
+            loadingIndicator()
+          } else {
+            val title = if (state.loadFailed) R.string.conversations_load_more_retry else R.string.conversations_load_more
+            action(caption(title), click = reactions::loadMore)
+          }
+        })
       }
     })
   }
 
   private fun search(enabled: Boolean) {
-    if (composer?.recording ?: false) {
+    if (enabled == searchBar.opened || (composer?.recording ?: false)) {
       return
     }
     if (enabled) {
-      keyboard.close()
+      keyboard.stop()
     }
     searchBar.show(enabled)
+    // Keep the timeline and its composer measured together while the search pane owns the IME.
+    conversation.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
     results.isVisible = enabled
-    messageBar.isVisible = !enabled
-    banner.isVisible = !enabled && (null != reply || null != editing)
-    suggest(presenter.uiState.value)
+    if (enabled) {
+      ViewCompat.requestApplyInsets(results)
+    } else {
+      results.setKeyboardInset(0)
+      keyboard.start()
+    }
   }
 
   private fun renderResults(state: ChatSearchState) = with(host) {
+    if (state.results.isEmpty() && !state.isLoading) {
+      when {
+        state.failed      -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_retry, action = presenter::retrySearch)
+        state.hasSearched -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_empty)
+        else              -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_prompt, R.string.chat_search_local_hint)
+      }
+    }
+    results.showLoading(state.results.isEmpty() && state.isLoading)
     results.showRows(buildList {
       state.results.forEach { message ->
         add(ListRow(message.messageId.toString(), message) {
@@ -533,29 +584,12 @@ internal class ChatActivity(
           }
         })
       }
-      val label = when {
-        state.failed            -> R.string.chat_search_retry
-        state.isLoading         -> R.string.loading
-        state.hasMore           -> R.string.chat_search_more
-        !state.hasSearched      -> R.string.chat_search_prompt
-        state.results.isEmpty() -> R.string.chat_search_empty
-        else                    -> null
-      }
-      if (null != label && isEmpty()) {
-        val detail = if (R.string.chat_search_prompt == label) R.string.chat_search_local_hint else 0
-        results.emptyState(R.drawable.ic_ms_search_off, label, detail) {
-          if (state.failed) {
-            presenter.retrySearch()
-          }
-        }
-      } else if (null != label) {
-        add(ListRow("status", label) {
-          action(getString(label)) {
-            if (state.failed) {
-              presenter.retrySearch()
-            } else if (state.hasMore) {
-              presenter.loadMoreSearchResults()
-            }
+      if (isNotEmpty() && (state.hasMore || state.failed || state.isLoading)) {
+        add(ListRow("status", state.isLoading to state.failed) {
+          when {
+            state.isLoading -> loadingIndicator()
+            state.failed    -> action(caption(R.string.chat_search_retry), click = presenter::retrySearch)
+            else            -> action(caption(R.string.chat_search_more), click = presenter::loadMoreSearchResults)
           }
         })
       }
@@ -659,10 +693,15 @@ internal class ChatActivity(
     }
   }
 
-  // Before Android 11, IME insets rely on adjustResize. Only the local tray consumes their height.
+  // Before Android 11, IME insets rely on adjustResize. Each pane handles its own keyboard.
   override val resizeForKeyboard get() = Build.VERSION_CODES.R > Build.VERSION.SDK_INT
 
-  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int) = bars
+  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
+    if (searchBar.opened) {
+      results.setKeyboardInset(keyboardHeight(keyboard, bars))
+    }
+    return bars
+  }
 
   override fun interceptBack(): Boolean {
     if (composer?.consumeBack() ?: false) {
@@ -678,11 +717,16 @@ internal class ChatActivity(
   override fun onStart() {
     presenter.visible()
     composer?.start()
-    keyboard.start()
+    if (searchBar.opened) {
+      ViewCompat.requestApplyInsets(results)
+    } else {
+      keyboard.start()
+    }
     super.onStart()
   }
 
   override fun onStop() {
+    input.removeCallbacks(leaveGroup)
     voicePlayback.stop()
     if (!presenter.groupExited.value) {
       history.save()

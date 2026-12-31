@@ -14,6 +14,8 @@
 - Android 表现层采用 MVP、继承 lib_ktv VirtualActivity 的 BaseActivity 和纯 Kotlin View 布局，优先于全局 MVVM 与 DataBinding 约定。不引入 Compose、XML 布局或页面 ViewModel。
 - 延续 Client_Android 的编码风格。按模块组织，使用两空格缩进，Presenter 管理状态和业务，页面管理控件与生命周期。应用命名空间为 io.github.kerynex.android。
 - 仅在可见期间订阅界面事件，关闭页面时清理异步任务、监听、输入法、图片和播放器。页面跳转及异步结果校验当前页面与账号。
+- MVP 的持续性界面状态使用 StateFlow，由 BaseActivity.watch() 按 VirtualActivity 的可见生命周期收集。页面被覆盖时停止界面订阅，返回时恢复最新状态。同步、发送等业务任务按照各自的生命周期管理。
+- 高频状态按渲染区域拆分并去重，允许使用不可变数据模型与 copy()。弹窗、提示和导航等一次性行为单独交付，避免页面恢复时重复触发。必须送达的定位请求在实际完成后再确认消费。
 - 由 LauncherActivity 承载页面栈。沿用 Hilt 和 WorkManager。通信与 SQLite 由 lib_core 的 Rust 核心处理，app 不得直接引用协议类型。代码标识符与注释使用英文，界面文案同步提供中英文资源。
 - 新增依赖同步核对运行时归档及第三方声明。设备测试使用独立模拟器。编译和提交遵照用户授权。
 

@@ -6,6 +6,10 @@ import io.github.kerynex.android.core.managers.ContactManager
 import io.github.kerynex.android.core.managers.GroupManager
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,8 +20,8 @@ data class CreateGroupUiState(
   val selectedIds: Set<Int> = emptySet(),
   val groupName: String = "",
   val isCreating: Boolean = false,
-  val createdGroupId: Int? = null,
-  val error: String? = null
+  val loadingContacts: Boolean = false,
+  val contactsFailed: Boolean = false
 )
 
 class CreateGroupPresenter @Inject constructor(
@@ -28,19 +32,25 @@ class CreateGroupPresenter @Inject constructor(
   private val _uiState = MutableStateFlow(CreateGroupUiState())
   val uiState: StateFlow<CreateGroupUiState> = _uiState.asStateFlow()
 
+  private val results = Channel<Int?>(Channel.BUFFERED)
+  internal val creationResults = results.receiveAsFlow()
+
   init {
     loadContacts()
   }
 
-  private fun loadContacts() {
-    scope.launch(Dispatchers.IO) {
+  fun loadContacts() {
+    if (_uiState.value.loadingContacts) {
+      return
+    }
+    _uiState.value = _uiState.value.copy(loadingContacts = true, contactsFailed = false)
+    scope.launch {
       try {
-        val contacts = contactManager.getContacts()
-        _uiState.value = _uiState.value.copy(contacts = contacts)
+        val contacts = withContext(Dispatchers.IO) { contactManager.getContacts() }
+        _uiState.value = _uiState.value.copy(contacts = contacts, loadingContacts = false)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
+        ensureActive()
+        _uiState.value = _uiState.value.copy(loadingContacts = false, contactsFailed = true)
       }
     }
   }
@@ -58,21 +68,21 @@ class CreateGroupPresenter @Inject constructor(
 
   fun createGroup() {
     val state = _uiState.value
-    if (state.groupName.isBlank() || 2 > state.selectedIds.size) {
+    if (state.isCreating || state.groupName.isBlank() || 2 > state.selectedIds.size) {
       return
     }
-
-    scope.launch(Dispatchers.IO) {
-      _uiState.value = _uiState.value.copy(isCreating = true, error = null)
-      try {
-        val groupId = groupManager.createGroup(state.groupName, state.selectedIds.toList())
-        _uiState.value = _uiState.value.copy(isCreating = false, createdGroupId = groupId)
-      } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
+    _uiState.value = state.copy(isCreating = true)
+    scope.launch {
+      val group = try {
+        withContext(Dispatchers.IO) {
+          groupManager.createGroup(state.groupName, state.selectedIds.toList())
         }
-        _uiState.value = _uiState.value.copy(isCreating = false, error = x.message)
+      } catch (x: Throwable) {
+        ensureActive()
+        null
       }
+      _uiState.value = _uiState.value.copy(isCreating = false)
+      results.send(group)
     }
   }
 }

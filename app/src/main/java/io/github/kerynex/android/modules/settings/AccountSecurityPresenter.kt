@@ -2,6 +2,8 @@ package io.github.kerynex.android.modules.settings
 
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.R
+import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.managers.AuthManager
 import javax.inject.Inject
@@ -9,17 +11,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 data class AccountSecurityUiState(
   val isSaving: Boolean = false,
   val message: Int? = null,
-  val error: Int? = null,
-  val loggedOut: Boolean = false
+  val error: Int? = null
 )
 
 class AccountSecurityPresenter @Inject constructor(
   private val authManager: AuthManager,
+  private val storage: SecureStorage,
   private val syncManager: SyncManager
 ) : Presenter() {
   private val _uiState = MutableStateFlow(AccountSecurityUiState())
@@ -43,24 +47,43 @@ class AccountSecurityPresenter @Inject constructor(
     runAction { authManager.changePassword(currentPassword, newPassword) }
   }
 
-  fun logout(allDevices: Boolean) {
-    scope.launch(Dispatchers.IO) {
-      _uiState.value = AccountSecurityUiState(isSaving = true)
-      runCatching { if (allDevices) authManager.logoutAll() else authManager.logout() }
-        .onSuccess {
-          syncManager.stopSession()
-          _uiState.value = AccountSecurityUiState(loggedOut = true)
+  internal suspend fun logout(allDevices: Boolean, owner: String): Boolean {
+    _uiState.value = AccountSecurityUiState(isSaving = true)
+    return try {
+      withContext(Dispatchers.IO) {
+        val login = NotificationSession.current(storage) ?: return@withContext false
+        if (owner != login.id) {
+          return@withContext false
         }
-        .onFailure { _uiState.value = AccountSecurityUiState(error = R.string.request_error) }
+        if (allDevices) {
+          authManager.logoutAll(login)
+        } else {
+          authManager.logout(login)
+        }
+        syncManager.stopSession(login)
+      }
+    } catch (x: Throwable) {
+      kotlinx.coroutines.currentCoroutineContext()
+        .ensureActive()
+      false
+    } finally {
+      _uiState.value = AccountSecurityUiState()
     }
   }
 
   private fun runAction(action: suspend () -> Unit) {
+    if (_uiState.value.isSaving) {
+      return
+    }
+    _uiState.value = AccountSecurityUiState(isSaving = true)
     scope.launch(Dispatchers.IO) {
-      _uiState.value = AccountSecurityUiState(isSaving = true)
-      runCatching { action() }
-        .onSuccess { _uiState.value = AccountSecurityUiState(message = R.string.password_success) }
-        .onFailure { _uiState.value = AccountSecurityUiState(error = R.string.request_error) }
+      _uiState.value = try {
+        action()
+        AccountSecurityUiState(message = R.string.password_success)
+      } catch (x: Throwable) {
+        ensureActive()
+        AccountSecurityUiState(error = R.string.request_error)
+      }
     }
   }
 

@@ -79,6 +79,11 @@ internal class ProgressButton(context: Context, attrs: AttributeSet?, style: Int
 
   override fun getAccessibilityClassName() = Button::class.java.name
 
+  fun destructive() {
+    caption.setTextColor(context.colors.error)
+    spinner.indeterminateTintList = ColorStateList.valueOf(context.colors.error)
+  }
+
   fun setText(resource: Int) {
     title = resource
     caption.setTag(R.id.localized_text, context.caption(resource))

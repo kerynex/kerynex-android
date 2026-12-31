@@ -110,11 +110,14 @@ internal class ChatKeyboard(
   private fun height(insets: WindowInsetsCompat) =
     keyboardHeight(insets.getInsets(ime).bottom, insets.getInsets(bars).bottom).coerceAtMost(maximum)
 
+  // Search can release focus before its IME has finished closing.
+  private val ownsKeyboard get() = input.hasFocus() || 0 < heights.keyboard || heights.emoji || heights.waiting
+
   private val animation = object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
     override fun onPrepare(animation: WindowInsetsAnimationCompat) {
       if (active && 0 != (animation.typeMask and ime)) {
         transition = animation
-        following = !heights.emoji && !heights.waiting && !panel.isVisible
+        following = ownsKeyboard && !heights.emoji && !heights.waiting && !panel.isVisible
         if (following) {
           motion.cancel()
         }
@@ -145,7 +148,7 @@ internal class ChatKeyboard(
   }
 
   private fun applyInsets(insets: WindowInsetsCompat) {
-    val next = height(insets)
+    val next = if (ownsKeyboard) height(insets) else 0
     val previous = heights.keyboard
     heights.report(next)
     if (!heights.emoji && 0 < next) {
@@ -257,6 +260,9 @@ internal class ChatKeyboard(
   }
 
   fun stop() {
+    if (!active) {
+      return
+    }
     active = false
     following = false
     transition = null

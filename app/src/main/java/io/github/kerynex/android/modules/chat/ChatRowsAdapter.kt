@@ -14,6 +14,15 @@ internal class ChatRowsAdapter(private val scope: CoroutineScope) : RowSlots() {
     private set
   private var diff: Job? = null
 
+  override fun onBindViewHolder(holder: RowSlots.Holder, position: Int) {
+    val content = currentList[position].content
+    val previous = holder.slot.getChildAt(0)?.tag as? MessageFooter
+    if (content is MessageRowKey && null != previous && previous.update(content)) {
+      return
+    }
+    super.onBindViewHolder(holder, position)
+  }
+
   fun submitList(rows: List<ListRow>, outgoing: Boolean, committed: () -> Unit) {
     diff?.cancel()
     val old = currentList

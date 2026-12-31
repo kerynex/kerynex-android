@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
-import androidx.core.view.setPadding
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
@@ -25,9 +24,6 @@ import io.noties.markwon.Markwon
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.image.ImagesPlugin
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.*
 
 internal fun Context.sendReceipt(started: Long?) = ImageView(this).apply {
@@ -112,7 +108,8 @@ internal class MessageBubbles(
   private val voicePlayback: VoicePlayback,
   private val actions: (ChatMessageItem.Remote) -> Unit,
   private val save: (MessageContent.File) -> Unit,
-  private val mini: (Int, String) -> Unit
+  private val mini: (Int, String) -> Unit,
+  private val openSender: ((SenderStamp, View) -> Unit)? = null
 ) {
   private val markdown by lazy {
     Markwon.builder(host)
@@ -142,14 +139,26 @@ internal class MessageBubbles(
   private val cards = android.util.LruCache<String, CardModel>(32)
   private val clocks = android.util.LruCache<String, Long>(64)
 
-  fun key(row: ChatTimelineItem.Message, state: ChatUiState): Any {
+  fun key(row: ChatTimelineItem.Message, state: ChatUiState): MessageRowKey {
     val item = row.message
     val media = if (item.content is MessageContent.Card) state.mediaURLs else null
-    return listOf(row, item.senderId == state.currentUserId, state.isGroupConversation, state.senderNames[item.senderId],
-      state.senderAvatarURLs[item.senderId], media, state.pendingMessageActionId == (item as? ChatMessageItem.Remote)?.data?.messageId)
+    val source = (item as? ChatMessageItem.Local)
+      ?.let { state.uploadSources[it.data.clientMessageId] }
+    val own = item is ChatMessageItem.Local || item.senderId == state.currentUserId
+    val sender = if (!own && state.isGroupConversation && row.showSenderIdentity) {
+      val name = state.senderNames[item.senderId]
+        ?.takeIf { it.isNotBlank() }
+        ?: host.getString(R.string.chat_user_fallback, item.senderId)
+      SenderStamp(SenderAnchor(item.stableId, item.senderId), name, state.senderAvatarURLs[item.senderId])
+    } else {
+      null
+    }
+    val pending = item is ChatMessageItem.Remote && item.data.messageId == state.pendingMessageActionId
+    val eventNames = if (item.content is MessageContent.GroupEvent) state.senderNames else null
+    return MessageRowKey(listOf(item, media, source, pending, eventNames), own, sender, item.createdAt.takeIf { row.showTime && 0L < it })
   }
 
-  fun create(row: ChatTimelineItem.Message, state: ChatUiState): View = with(host) {
+  fun create(row: ChatTimelineItem.Message, state: ChatUiState, appearance: MessageRowKey = key(row, state)): View = with(host) {
     val item = row.message
     val remote = item as? ChatMessageItem.Remote
     val event = item.content as? MessageContent.GroupEvent
@@ -158,24 +167,9 @@ internal class MessageBubbles(
         .center()
         .apply { this.pad(18, 10) }
     }
-    val own = item.senderId == state.currentUserId
-    val sender = state.senderNames[item.senderId] ?: getString(R.string.chat_user_fallback, item.senderId)
-    val container = row()
-      .apply {
-        this.gravity = (if (own) Gravity.END else Gravity.START) or Gravity.TOP
-        this.setPadding((if (own) 52 else 12).dpi, (if (row.showSenderIdentity) 10 else 2).dpi, (if (own) 12 else 52).dpi, 2.dpi)
-      }
-    if (!own && state.isGroupConversation) {
-      container.put(if (row.showSenderIdentity) avatar(sender, state.senderAvatarURLs[item.senderId], 34) else Space(host), 40.dpi)
-    }
-    val bubble = container.put(column()
-      .apply {
-        this.background = box(if (own) colors.primaryContainer else colors.surface, 18)
-        this.pad(14, 10)
-      })
-    if (!own && row.showSenderIdentity && state.isGroupConversation) {
-      bubble.put(label(sender, 14, colors.primary, true))
-    }
+    val own = appearance.own
+    val shell = MessageBubble(host)
+    val bubble = shell.body
     item.replyToMessageId?.let { id ->
       val preview = item.replyPreview
       val reference = preview?.let { getString(R.string.details_pair, it.senderNickname, io.github.kerynex.android.modules.conversations.localizedMessage(host, it.text)) } ?: getString(R.string.chat_reply_reference, id)
@@ -186,40 +180,33 @@ internal class MessageBubbles(
         })
     }
     val content = content(item, state)
-    bubble.put(content, WRAP_CONTENT, gap = 2)
+    if (content is TextView && (item.content is MessageContent.Text || item.content is MessageContent.Markdown)) {
+      content.run {
+        minWidth = 24.dpi
+        minHeight = 28.dpi
+        maxWidth = 440.dpi
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        if (own) {
+          setTextColor(colors.onPrimaryContainer)
+        }
+      }
+    }
+    bubble.put(content, WRAP_CONTENT, gap = if (0 == bubble.childCount) 0 else 4)
     if (content is VoiceMessageView) {
       // Keep the padding tappable without exposing a second play action to TalkBack.
-      bubble.run {
+      shell.run {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         setOnClickListener { content.callOnClick() }
       }
     }
-    val tag = bubble.put(row(), gap = 4)
-    tag.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-    if (item.edited) {
-      tag.put(label(caption(R.string.message_edited), 12, colors.secondary))
-    }
-    tag.put(label(item.createdAt.formatMessageTime(), 12, colors.onSurfaceVariant), gap = if (item.edited) 4 else 0)
-    if (MessageSendState.SENDING != item.sendState) {
-      clocks.remove(item.stableId)
-    }
-    if (item is ChatMessageItem.Local && MessageSendState.FAILED == item.sendState) {
-      tag.put(action(caption(R.string.chat_send_retry)) { presenter.retryMessage(item.data.clientMessageId) })
-    } else if (own || item is ChatMessageItem.Local) {
-      // Resolving a thumbnail or updating metadata must not restart the hands.
-      val started = if (MessageSendState.SENDING == item.sendState) {
-        clocks.get(item.stableId) ?: SystemClock.uptimeMillis().also { clocks.put(item.stableId, it) }
-      } else {
-        null
-      }
-      tag.put(sendReceipt(started), gap = 4)
-    }
+    val failed = item is ChatMessageItem.Local && MessageSendState.FAILED == item.sendState
+    val status = receipt(item, own && !failed)
     if (null != remote && state.pendingMessageActionId != remote.data.messageId) {
       val listener = View.OnLongClickListener {
         actions(remote)
         true
       }
-      bubble.setOnLongClickListener(listener)
+      shell.setOnLongClickListener(listener)
       content.setOnLongClickListener(listener)
       val counts = remote.data.reactions?.state?.countsList.orEmpty()
       if (counts.isNotEmpty()) {
@@ -245,7 +232,62 @@ internal class MessageBubbles(
         bubble.put(chips, height = 36.dpi, gap = 4)
       }
     }
-    container
+    shell.bind(own, status)
+    val line = if (failed && item is ChatMessageItem.Local) {
+      row()
+        .apply {
+          this.clipChildren = false
+          this.put(action(caption(R.string.chat_send_retry)) { presenter.retryMessage(item.data.clientMessageId) }
+            .apply { this.setTextColor(colors.error) })
+          this.put(shell)
+        }
+    } else {
+      shell
+    }
+    val root = column()
+      .apply {
+        this.clipChildren = false
+        this.addView(line, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+          .apply {
+            this.gravity = if (own) Gravity.END else Gravity.START
+            this.topMargin = 6.dpi
+            this.bottomMargin = 4.dpi
+            this.marginStart = if (own) 60.dpi else 12.dpi
+            this.marginEnd = if (own) 12.dpi else 60.dpi
+          })
+      }
+    MessageFooter(root, appearance, openSender)
+    root
+  }
+
+  private fun receipt(item: ChatMessageItem, showDelivery: Boolean): View? = with(host) {
+    if (MessageSendState.SENDING != item.sendState) {
+      clocks.remove(item.stableId)
+    }
+    if (!item.edited && !showDelivery) {
+      return@with null
+    }
+    val status = row()
+    if (item.edited) {
+      status.put(label(caption(R.string.message_edited), 12, colors.secondary))
+    }
+    if (showDelivery) {
+      // Resolving media metadata must not restart the sending clock.
+      val started = if (MessageSendState.SENDING == item.sendState) {
+        clocks.get(item.stableId) ?: SystemClock.uptimeMillis()
+          .also { clocks.put(item.stableId, it) }
+      } else {
+        null
+      }
+      status.put(sendReceipt(started), gap = if (item.edited) 4 else 0)
+    }
+    if (item.content is MessageContent.Image) {
+      status.run {
+        background = box(colors.surface, 12)
+        pad(6, 2)
+      }
+    }
+    status
   }
 
   private fun formatted(text: String): TextView {
@@ -275,7 +317,8 @@ internal class MessageBubbles(
       }
       return resolved
     }
-    val source = (item as? ChatMessageItem.Local)?.let { state.uploadSources[it.data.clientMessageId] }
+    val source = (item as? ChatMessageItem.Local)
+      ?.let { state.uploadSources[it.data.clientMessageId] }
     when (val body = item.content) {
       is MessageContent.Text     -> richText(body, presenter::showMentionedUser)
       is MessageContent.Markdown -> formatted(body.text)
@@ -294,6 +337,8 @@ internal class MessageBubbles(
         .apply {
           this.tag = item.stableId
           this.contentDescription = getString(R.string.conversations_preview_image)
+          this.background = box(colors.surfaceVariant, 12)
+          this.clipToOutline = true
           this.photo(body.width, body.height)
           if (null != source) {
             this.preview(source)
@@ -312,6 +357,8 @@ internal class MessageBubbles(
           val poster = this.put(MessageThumbnail(host)
             .apply {
               this.tag = item.stableId
+              this.photo(206, 126)
+              this.clipToOutline = true
               this.scaleType = ImageView.ScaleType.CENTER_CROP
               this.contentDescription = getString(R.string.conversations_preview_video)
               this.background = box(colors.surfaceVariant)
@@ -323,7 +370,7 @@ internal class MessageBubbles(
                 this.scaleType = ImageView.ScaleType.CENTER
                 this.setImageDrawable(symbol(Glyph.PLAY))
               }
-            }, 206.dpi, 126.dpi)
+            }, WRAP_CONTENT)
           fun preview() {
             media.show(poster, true) { presenter.localMedia(body.fileId) }
           }
@@ -385,12 +432,4 @@ private fun Context.groupEventText(event: MessageContent.GroupEvent, memberNames
     }
     GroupEventType.UNKNOWN            -> getString(R.string.message_group_update)
   }
-}
-
-private fun Long.formatMessageTime(): String {
-  if (0L >= this) {
-    return ""
-  }
-  return SimpleDateFormat("HH:mm", Locale.getDefault())
-    .format(Date(this))
 }

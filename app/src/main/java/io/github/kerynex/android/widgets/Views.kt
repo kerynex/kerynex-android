@@ -277,6 +277,17 @@ internal fun Context.items() = RecyclerListView(this)
     this.itemAnimator = null
   }
 
+// Small, fixed forms keep their live controls when a row is recycled or the language changes.
+internal fun RecyclerListView.showControls(controls: List<View>) {
+  showRows(controls.mapIndexed { index, control ->
+    ListRow(index.toString(), control) {
+      (control.parent as? android.view.ViewGroup)
+        ?.removeView(control)
+      control
+    }
+  })
+}
+
 internal fun RecyclerView.showRows(rows: List<ListRow>) {
   val current = adapter as? RowsAdapter ?: RowsAdapter()
     .also { adapter = it }

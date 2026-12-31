@@ -4,6 +4,11 @@ import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.managers.UserManager
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,8 +21,7 @@ data class EditProfileUiState(
   val avatarURL: String = "",
   val loaded: Boolean = false,
   val isSaving: Boolean = false,
-  val saved: Boolean = false,
-  val error: String? = null
+  val loadFailed: Boolean = false
 )
 
 class EditProfilePresenter @Inject constructor(
@@ -29,22 +33,30 @@ class EditProfilePresenter @Inject constructor(
   private val _uiState = MutableStateFlow(EditProfileUiState())
   val uiState: StateFlow<EditProfileUiState> = _uiState.asStateFlow()
 
+  private val saves = Channel<Boolean>(Channel.BUFFERED)
+  internal val saveResults = saves.receiveAsFlow()
+
   init {
     loadProfile()
   }
 
+  internal fun retry() {
+    if (_uiState.value.loadFailed) {
+      loadProfile()
+    }
+  }
+
   private fun loadProfile() {
-    scope.launch(Dispatchers.IO) {
+    _uiState.value = EditProfileUiState()
+    scope.launch {
       val profile = try {
-        checkNotNull(userManager.getMyProfile())
+        withContext(Dispatchers.IO) { checkNotNull(userManager.getMyProfile()) }
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.value = _uiState.value.copy(error = x.javaClass.simpleName)
+        ensureActive()
+        _uiState.value = EditProfileUiState(loadFailed = true)
         return@launch
       }
-      _uiState.value = _uiState.value.copy(
+      _uiState.value = EditProfileUiState(
         nickname = profile.nickname,
         signature = profile.signature,
         loaded = true,
@@ -57,14 +69,14 @@ class EditProfilePresenter @Inject constructor(
   fun setNickname(value: String) { _uiState.value = _uiState.value.copy(nickname = value) }
   fun setSignature(value: String) { _uiState.value = _uiState.value.copy(signature = value) }
 
-  suspend fun uploadAvatar(jpeg: ByteArray) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+  suspend fun uploadAvatar(jpeg: ByteArray) = withContext(Dispatchers.IO) {
     val session = storage.notificationSession()
     check(session.isNotBlank())
     val uploaded = media.uploadFile(jpeg, "avatar.jpg", "image/jpeg", io.github.kerynex.android.core.MediaPurpose.MEDIA_PURPOSE_AVATAR)
     check(session == storage.notificationSession() && uploaded.publicURL.isNotBlank())
     userManager.updateProfile(avatarURL = uploaded.publicURL)
     if (session == storage.notificationSession()) {
-      _uiState.value = _uiState.value.copy(avatarURL = uploaded.publicURL)
+      _uiState.update { it.copy(avatarURL = uploaded.publicURL) }
     }
   }
 
@@ -72,20 +84,20 @@ class EditProfilePresenter @Inject constructor(
     if (_uiState.value.isSaving || !_uiState.value.loaded) {
       return
     }
-    _uiState.value = _uiState.value.copy(isSaving = true, error = null)
-    scope.launch(Dispatchers.IO) {
-      try {
-        userManager.updateProfile(
-          nickname = _uiState.value.nickname,
-          signature = _uiState.value.signature
-        )
-        _uiState.value = _uiState.value.copy(isSaving = false, saved = true)
-      } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
+    val state = _uiState.value
+    _uiState.value = state.copy(isSaving = true)
+    scope.launch {
+      val success = try {
+        withContext(Dispatchers.IO) {
+          userManager.updateProfile(nickname = state.nickname, signature = state.signature)
         }
-        _uiState.value = _uiState.value.copy(isSaving = false, error = x.message)
+        true
+      } catch (x: Throwable) {
+        ensureActive()
+        false
       }
+      _uiState.update { it.copy(isSaving = false) }
+      saves.send(success)
     }
   }
 }

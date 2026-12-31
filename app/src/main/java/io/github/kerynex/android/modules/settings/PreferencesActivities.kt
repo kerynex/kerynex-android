@@ -1,6 +1,14 @@
 package io.github.kerynex.android.modules.settings
 
 import android.content.Context
+import android.content.res.Configuration
+import android.os.LocaleList
+import androidx.core.app.LocaleManagerCompat
+import androidx.lifecycle.lifecycleScope
+import io.github.kerynex.android.util.LocaleManager
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import android.view.View
 import android.widget.*
 import androidx.core.view.isVisible
@@ -10,26 +18,59 @@ import io.github.kerynex.android.core.*
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
 
+internal fun Context.languagePreview(tag: String): Context {
+  val tags = if (LocaleManager.SYSTEM == tag) {
+    LocaleManagerCompat.getSystemLocales(this)
+      .toLanguageTags()
+  } else {
+    tag
+  }
+  return createConfigurationContext(Configuration()
+    .apply { this.setLocales(LocaleList.forLanguageTags(tags)) })
+}
+
 internal class LanguageSettingsActivity : BaseActivity(Routes.LANGUAGE_SETTINGS) {
+  private var closing = false
+
   override fun onCreateView(): View = with(host) {
     val presenter = own(providers.languageSettings.get())
-    val options = listOf("system" to R.string.language_system, "en" to R.string.language_en, "zh-CN" to R.string.language_zh)
+    val list = items()
+    watch(presenter.selectedLocale) { selected ->
+      list.showRows(languageOptions.map { (tag, name) ->
+        ListRow(tag, selected == tag) {
+          val radio = RadioButton(host)
+            .apply {
+              this.isClickable = false
+              this.isFocusable = false
+              this.isChecked = selected == tag
+            }
+          entry(caption(name), suffix = radio) {
+            if (!closing && isCurrentPage()) {
+              closing = true
+              if (tag == selected) {
+                this@LanguageSettingsActivity.finish()
+              } else {
+                val launcher = host
+                launcher.previewLanguage(languagePreview(tag), tag)
+                finishThen {
+                  val request = presenter.applyAfterReturn(tag)
+                  launcher.lifecycleScope.launch {
+                    if (!request.await()) {
+                      launcher.finishLanguageChange()
+                      launcher.notice(launcher.getString(R.string.language_change_error))
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      })
+    }
     column()
       .apply {
         this.put(top(caption(R.string.language_settings_title), ::back))
-        val list = this.grow(items())
-        this@LanguageSettingsActivity.watch(presenter.selectedLocale) { selected ->
-          list.showRows(options.map { (tag, name) ->
-            ListRow(tag, selected) {
-              val radio = RadioButton(host)
-                .apply {
-                  this.isClickable = false
-                  this.isChecked = selected == tag
-                }
-              entry(caption(name), suffix = radio) { presenter.setLocale(tag) }
-            }
-          })
-        }
+        this.grow(list)
       }
   }
 }
@@ -54,10 +95,11 @@ internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_S
         (button.parent as? android.view.ViewGroup)?.removeView(button)
         entry(caption(name), description?.let { caption(it) } ?: "", suffix = button) { button.performClick() }
       })
-      watch(presenter.settings) { state ->
+      watch(presenter.settings.map { value(it) }
+        .distinctUntilChanged()) { checked ->
         button.setOnCheckedChangeListener(null)
-        button.isChecked = value(state)
-        button.setOnCheckedChangeListener { _, checked -> toggle(checked) }
+        button.isChecked = checked
+        button.setOnCheckedChangeListener { _, enabled -> toggle(enabled) }
       }
     }
     option(R.string.notification_settings_alerts, AppSettings::notificationAlerts, presenter::setAlertsEnabled, R.string.notification_settings_alerts_desc)
@@ -80,18 +122,30 @@ internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_S
 internal class BlockedUsersActivity : BaseActivity(Routes.BLOCKED_USERS) {
   override fun onCreateView(): View = with(host) {
     val presenter = own(providers.blockedUsers.get())
+    val rows = RowsAdapter()
     val list = items()
+      .apply {
+        this.adapter = rows
+        this.showLoading(true)
+      }
     watch(presenter.uiState) { state ->
-      list.showRows(buildList {
-        if (state.users.isEmpty()) {
-          list.emptyState(R.drawable.ic_ms_block, if (state.isLoading) R.string.loading else R.string.blocked_users_empty)
-        }
-        state.users.forEach { user ->
-          add(ListRow(user.userId.toString(), user) {
-            entry(user.nickname, user.username, suffix = action(caption(R.string.blocked_users_unblock)) { presenter.unblock(user.userId) })
-          })
-        }
-      })
+      if (state.failed) {
+        list.emptyState(R.drawable.ic_ms_block, R.string.request_error, R.string.retry, action = presenter::loadBlockedUsers)
+      } else if (!state.isLoading && state.users.isEmpty()) {
+        list.emptyState(R.drawable.ic_ms_block, R.string.blocked_users_empty)
+      }
+      if (state.users.isNotEmpty() || rows.currentList.isNotEmpty()) {
+        rows.submitList(state.users.map { user ->
+          ListRow(user.userId.toString(), user) {
+            val title = user.nickname.ifBlank { user.username.ifBlank { getString(R.string.chat_user_fallback, user.userId) } }
+            val label = if (user.retry) R.string.retry else R.string.blocked_users_unblock
+            val unblock = action(caption(label)) { presenter.unblock(user.userId) }
+            unblock.isEnabled = !user.unblocking
+            entry(title, if (title == user.username) "" else user.username, suffix = unblock)
+          }
+        })
+      }
+      list.showLoading(state.isLoading)
     }
     column()
       .apply {

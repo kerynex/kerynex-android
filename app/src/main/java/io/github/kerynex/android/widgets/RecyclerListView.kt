@@ -3,16 +3,27 @@ package io.github.kerynex.android.widgets
 import io.github.kerynex.android.ktv.dpi
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.util.AttributeSet
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import io.github.kerynex.android.R
 import io.github.kerynex.android.modules.theme.colors
+
+internal fun Context.loadingIndicator(description: Int = R.string.loading) = ProgressBar(this)
+  .apply {
+    this.isIndeterminate = true
+    this.indeterminateTintList = ColorStateList.valueOf(context.colors.primary)
+    this.contentDescription = context.getString(description)
+    this.setTag(R.id.localized_description, description)
+  }
 
 internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: Int) : RecyclerView(context, attrs, style) {
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, androidx.recyclerview.R.attr.recyclerViewStyle)
@@ -20,13 +31,29 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
 
   private var empty: LinearLayout? = null
   private var translation: (() -> Unit)? = null
-
-  fun translateEmptyState() {
-    translation?.invoke()
-  }
   private var headers = 0
-  private var shown = false
+  private var shown: View? = null
+  private var loading = false
+  private val indicator by lazy(LazyThreadSafetyMode.NONE) { context.loadingIndicator() }
+  private var requestedInset = 0
+  private var appliedInset = 0
   private var retry: (() -> Unit)? = null
+  // A ViewGroupOverlay only draws. RecyclerView handles scrolling itself and does not dispatch a View click.
+  private val taps by lazy(LazyThreadSafetyMode.NONE) {
+    GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+      private var target: View? = null
+
+      override fun onDown(event: MotionEvent): Boolean {
+        target = shown?.takeIf { null == findChildViewUnder(event.x, event.y) }
+        return null != target
+      }
+
+      override fun onSingleTapUp(event: MotionEvent): Boolean {
+        return null != target && target === shown && performClick()
+      }
+    })
+      .apply { this.setOnDoubleTapListener(null) }
+  }
   private val observer = object : AdapterDataObserver() {
     override fun onChanged() = refresh()
     override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = refresh()
@@ -41,15 +68,28 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
     refresh()
   }
 
+  fun showLoading(show: Boolean) {
+    if (loading != show) {
+      loading = show
+      if (show) {
+        indicator.contentDescription = context.getString(R.string.loading)
+      }
+      refresh()
+    }
+  }
+
+  fun translateEmptyState() {
+    if (loading) {
+      indicator.contentDescription = context.getString(R.string.loading)
+      if (indicator === shown) {
+        contentDescription = indicator.contentDescription
+      }
+    }
+    translation?.invoke()
+  }
+
   fun emptyState(icon: Int, title: Int, detail: Int = 0, headerCount: Int = 0, action: (() -> Unit)? = null) {
     translation = { emptyState(icon, title, detail, headerCount, action) }
-    empty?.let { overlay.remove(it) }
-    if (shown) {
-      contentDescription = null
-      setOnClickListener(null)
-      isClickable = false
-    }
-    shown = false
     headers = headerCount
     retry = action
     empty = context.column()
@@ -64,7 +104,8 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
         this.put(context.label(context.getString(title), 16, bold = true)
           .center(), gap = 14)
         if (0 != detail) {
-          this.put(context.label(context.getString(detail), 14, context.colors.onSurfaceVariant)
+          val color = if (R.string.retry == detail) context.colors.primary else context.colors.onSurfaceVariant
+          this.put(context.label(context.getString(detail), 14, color, bold = R.string.retry == detail)
             .center(), gap = 6)
         }
         this.contentDescription = listOf(title, detail)
@@ -74,27 +115,52 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
     refresh()
   }
 
+  // The IME extends the scroll range only after the adapter has committed real rows.
+  fun setKeyboardInset(bottom: Int) {
+    if (requestedInset != bottom) {
+      requestedInset = bottom
+      updateScrollRange()
+    }
+  }
+
+  private fun updateScrollRange() {
+    val inset = if (0 < requestedInset && (adapter?.itemCount ?: 0) > headers) requestedInset else 0
+    if (inset != appliedInset) {
+      setPadding(paddingLeft, paddingTop, paddingRight, paddingBottom - appliedInset + inset)
+      appliedInset = inset
+    }
+  }
+
   private fun refresh() {
-    val message = empty ?: return
-    val show = (adapter?.itemCount ?: 0) <= headers
-    if (show != shown) {
-      shown = show
-      if (show) {
-        overlay.add(message)
-        contentDescription = message.contentDescription
-        if (null != retry) {
+    updateScrollRange()
+    // Consult committed rows here as well as on state changes. Async diffs may finish a frame later.
+    val next = when {
+      (adapter?.itemCount ?: 0) > headers -> null
+      loading                             -> indicator
+      else                                -> empty
+    }
+    if (next !== shown) {
+      shown?.let { overlay.remove(it) }
+      shown = next
+      contentDescription = next?.contentDescription
+      setOnClickListener(null)
+      isClickable = false
+      if (null != next) {
+        overlay.add(next)
+        if (next === empty && null != retry) {
           setOnClickListener { retry?.invoke() }
         }
-      } else {
-        overlay.remove(message)
-        contentDescription = null
-        setOnClickListener(null)
-        isClickable = false
       }
     }
-    if (show) {
-      positionMessage()
+    positionMessage()
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    val handled = super.onTouchEvent(event)
+    if (isEnabled && isClickable && null != retry && shown === empty) {
+      return taps.onTouchEvent(event) || handled
     }
+    return handled
   }
 
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -103,15 +169,22 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
   }
 
   private fun positionMessage() {
-    val message = empty ?: return
-    if (!shown || 0 >= width) {
+    val message = shown ?: return
+    if (0 >= width) {
       return
     }
     val start = if (0 < headers) getChildAt(childCount - 1)?.bottom ?: 0 else paddingTop
     val space = (height - start - paddingBottom).coerceAtLeast(0)
-    message.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(space, MeasureSpec.AT_MOST))
+    if (message is ProgressBar) {
+      val size = minOf(48.dpi, width, space)
+      val spec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+      message.measure(spec, spec)
+    } else {
+      message.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(space, MeasureSpec.AT_MOST))
+    }
+    val left = (width - message.measuredWidth) / 2
     val top = start + (space - message.measuredHeight) / 2
-    message.layout(0, top, width, top + message.measuredHeight)
+    message.layout(left, top, left + message.measuredWidth, top + message.measuredHeight)
   }
 
   override fun onScrollStateChanged(state: Int) {

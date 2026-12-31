@@ -5,7 +5,6 @@ import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.LocalMessageData
 import io.github.kerynex.android.core.MessageSendState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -29,7 +28,7 @@ class ChatTimelinePolicyTest {
   }
 
   @Test
-  fun consecutiveMessagesOnlyShowIdentityAtStartOfVisualGroup() {
+  fun eachSenderRunEndsWithAnIdentityButOnlyTheNewestHasTheTime() {
     val messages = listOf(
       message(3, 7, "2026-09-03T10:02:00Z"),
       message(2, 7, "2026-09-03T10:01:00Z"),
@@ -39,9 +38,27 @@ class ChatTimelinePolicyTest {
     val entries = buildChatTimeline(messages, ZoneOffset.UTC)
       .filterIsInstance<ChatTimelineItem.Message>()
 
-    assertFalse(entries[0].showSenderIdentity)
-    assertTrue(entries[1].showSenderIdentity)
-    assertTrue(entries[2].showSenderIdentity)
+    assertEquals(listOf(true, false, true), entries.map { it.showSenderIdentity })
+    assertEquals(listOf(true, false, false), entries.map { it.showTime })
+  }
+
+  @Test
+  fun fiveMinuteWindowsFollowTheLastDisplayedTimeAcrossSendersAndPages() {
+    val recent = listOf(
+      message(5, 7, "2026-09-03T10:10:00Z"),
+      message(4, 8, "2026-09-03T10:05:00.001Z"),
+      message(3, 8, "2026-09-03T10:05:00Z"),
+      message(2, 7, "2026-09-03T10:01:00Z")
+    )
+    val older = message(1, 7, "2026-09-03T10:00:00Z")
+    val initial = buildChatTimeline(recent, ZoneOffset.UTC)
+      .filterIsInstance<ChatTimelineItem.Message>()
+    val loaded = buildChatTimeline(recent + older, ZoneOffset.UTC)
+      .filterIsInstance<ChatTimelineItem.Message>()
+    assertEquals(initial, loaded.take(initial.size))
+    assertEquals(listOf(true, false, true, false, true), loaded.map { it.showTime })
+    assertTrue(loaded[1].showSenderIdentity)
+    assertTrue(loaded[2].showSenderIdentity)
   }
 
   @Test
@@ -67,7 +84,7 @@ class ChatTimelinePolicyTest {
     val entries = buildChatTimeline(messages, ZoneOffset.UTC)
       .filterIsInstance<ChatTimelineItem.Message>()
 
-    assertTrue(entries.all { it.showSenderIdentity })
+    assertTrue(entries.all { it.showSenderIdentity && it.showTime })
   }
 
   @Test

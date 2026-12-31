@@ -169,22 +169,22 @@ class AuthApi @Inject constructor(
     return true
   }
 
-  suspend fun logout() {
+  suspend fun logout(session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .auth
       .logout(
         request = LogoutRequest.getDefaultInstance(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun logoutAll() {
+  suspend fun logoutAll(session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .auth
       .logoutAll(
         request = LogoutAllRequest.getDefaultInstance(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }

@@ -12,6 +12,7 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.ktv.dpf
+import io.github.kerynex.android.modules.contacts.DirectoryPager
 import io.github.kerynex.android.modules.main.HomeActivity
 import io.github.kerynex.android.modules.main.MessageRefreshLayout
 import io.github.kerynex.android.modules.search.MessageSearchHeader
@@ -159,12 +160,12 @@ class ConversationListLiveTest {
       }
     }
     val tabs = listOf(R.string.tab_chats, R.string.tab_contacts, R.string.tab_discover, R.string.tab_me)
-    val titles = listOf(R.string.search_placeholder, R.string.contacts_new_friends, R.string.agents_title, R.string.settings_title)
+    val titles = listOf(R.string.search_placeholder, R.string.contacts_group_chats, R.string.agents_title, R.string.settings_account)
     tabs.forEachIndexed { index, tab ->
       onActivity { host ->
         val control = host.front.tree()
           .filterIsInstance<TextView>()
-          .first { it.isClickable && it.text == host.getString(tab) }
+          .first { it.isClickable && tab == (it.getTag(R.id.localized_text) as? Caption)?.key }
         assertTrue(control.performClick())
       }
       awaitView("page $index") {
@@ -172,6 +173,26 @@ class ConversationListLiveTest {
           .filterIsInstance<ViewPager2>()
           .first()
         index == pager.currentItem && ViewPager2.SCROLL_STATE_IDLE == pager.scrollState && null != front.text(getString(titles[index]))
+      }
+      if (R.string.tab_contacts == tab) {
+        val sections = listOf(R.string.contacts_section_contacts, R.string.contacts_group_chats)
+        val actions = listOf(R.string.contacts_add_friend, R.string.group_chats_create)
+        for (section in listOf(1, 0)) {
+          onActivity { host ->
+            val control = host.front.tree()
+              .filterIsInstance<TextView>()
+              .first { sections[section] == (it.getTag(R.id.localized_text) as? Caption)?.key }
+            assertTrue(control.performClick())
+          }
+          awaitView("directory section $section") {
+            val inner = front.tree()
+              .filterIsInstance<DirectoryPager>()
+              .first().pager
+            section == inner.currentItem && ViewPager2.SCROLL_STATE_IDLE == inner.scrollState &&
+              front.tree()
+                .any { getString(actions[section]) == it.contentDescription && it.isShown }
+          }
+        }
       }
     }
   }

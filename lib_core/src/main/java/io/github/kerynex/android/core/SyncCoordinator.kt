@@ -85,6 +85,14 @@ class SyncCoordinator @Inject constructor(
     finishLogout()
   }
 
+  fun stopSession(login: NotificationSession): Boolean {
+    if (!sessionManager.clearIfCurrent(login)) {
+      return false
+    }
+    finishLogout()
+    return true
+  }
+
   private fun finishLogout() {
     syncBridge.stopSync()
     notificationHelper.cancelAll()
@@ -112,8 +120,9 @@ class SyncCoordinator @Inject constructor(
         if (event.login == null) {
           stopSession()
         } else {
-          if (!sessionManager.clearIfCurrent(event.login)) return@onEach
-          finishLogout()
+          if (!stopSession(event.login)) {
+            return@onEach
+          }
         }
         onForceLogout?.invoke()
       }

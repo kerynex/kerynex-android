@@ -25,7 +25,7 @@ internal fun nearestMessage(rows: List<Long?>, id: Long): Int {
 }
 
 internal class ChatHistory(
-  private val list: RecyclerView,
+  private val list: RecyclerListView,
   private val presenter: ChatPresenter,
   private val latest: View,
   private val loading: View,
@@ -44,8 +44,7 @@ internal class ChatHistory(
   private var pending: ReadingPosition? = null
   private var ready = false
   private var restoring = false
-  var shown = false
-    private set
+  private var shown = false
   private val reveal = MotionClock.Track(160L, { progress ->
     val opacity = MotionClock.ease.getInterpolation(progress)
     list.alpha = opacity
@@ -74,8 +73,24 @@ internal class ChatHistory(
     latest.alpha = 0f
   }
 
+  fun senderReady() = !submitted && !layingOut && !list.hasPendingAdapterUpdates() && !list.isComputingLayout
+
+  fun senderAvatar(anchor: SenderAnchor): View? {
+    if (!senderReady()) {
+      return null
+    }
+    val position = adapter.currentList.indexOfFirst { it.id == anchor.message }
+    if (0 > position) {
+      return null
+    }
+    val holder = list.findViewHolderForAdapterPosition(position) ?: return null
+    return holder.itemView.findViewWithTag<View>(anchor)
+  }
+
   fun showLoading() {
-    loading.isVisible = !shown && !closed
+    if (!shown && !closed) {
+      loading.isVisible = true
+    }
   }
 
   suspend fun start(explicit: Long) {
@@ -147,6 +162,10 @@ internal class ChatHistory(
     if (!ready || closed) {
       return
     }
+    if (shown) {
+      loading.isVisible = state.isLocatingMessage
+      list.showLoading(state.isLoading && state.messages.isEmpty() && !state.isLocatingMessage)
+    }
     if (state.isLocatingMessage) {
       locating = true
       return
@@ -166,15 +185,12 @@ internal class ChatHistory(
       }
       locating = false
     }
+    if (null == target && null == pending && null != previousState && state.sameRows(previousState)) {
+      return
+    }
     val local = findNewestOutgoingLocalMessageId(state.messages, state.currentUserId)
     val send = null != previousState && null != local && local > (outgoing ?: Long.MIN_VALUE)
     outgoing = local
-    if (null == target && null == pending && null != previousState && state.messages === previousState.messages &&
-      state.mediaURLs == previousState.mediaURLs && state.senderNames == previousState.senderNames &&
-      state.senderAvatarURLs == previousState.senderAvatarURLs && state.currentUserId == previousState.currentUserId &&
-      state.isGroupConversation == previousState.isGroupConversation && state.pendingMessageActionId == previousState.pendingMessageActionId) {
-      return
-    }
     previous = state
     if (!submitted && !layingOut && ids.isNotEmpty()) {
       keep = anchor()
@@ -191,10 +207,13 @@ internal class ChatHistory(
               .apply { this.pad(8, 12) }
           }
         }
-        is ChatTimelineItem.Message      -> ListRow(row.stableId, bubbles.key(row, state)) { bubbles.create(row, state) }
+        is ChatTimelineItem.Message      -> {
+          val key = bubbles.key(row, state)
+          ListRow(row.stableId, key) { bubbles.create(row, state, key) }
+        }
       }
     }
-    val highlight = target?.takeUnless { restoring }
+    val highlight = !restoring
     val first = adapter.currentList.firstOrNull()?.id
     val added = if (null == first) {
       if (send || followSend) 1 else 0
@@ -236,35 +255,40 @@ internal class ChatHistory(
         layout.scrollToPositionWithOffset(0, 0)
         keep = null
       }
-      pending = null
-      restoring = false
       layingOut = rows.isNotEmpty()
-      list.doOnNextLayout {
-        if (!closed && generation == ticket) {
-          layingOut = false
-          latest.isVisible = list.canScrollVertically(1)
-          if (!shown) {
-            shown = true
-            loading.isVisible = false
-            reveal.play()
-          }
-          if (null != highlight) {
-            layout.findViewByPosition(ids.indexOf(highlight))
-              ?.run {
-                alpha = 0.55f
-                animate()
-                  .alpha(1f)
-                  .setDuration(350)
-                  .start()
-              }
-          }
-          save()
+      fun finishLayout() {
+        if (closed || generation != ticket) {
+          return
         }
+        val row = target?.let { layout.findViewByPosition(ids.indexOf(it)) }
+        if (null != target && (null == row || 0 >= list.height || 0 >= row.height)) {
+          // A committed diff can precede the first usable viewport. Keep the target until it is laid out.
+          list.doOnNextLayout { finishLayout() }
+          return
+        }
+        pending = null
+        restoring = false
+        layingOut = false
+        latest.isVisible = list.canScrollVertically(1)
+        if (!shown) {
+          shown = true
+          loading.isVisible = false
+          reveal.play()
+        }
+        if (null != target && null != row) {
+          if (highlight) {
+            row.alpha = 0.55f
+            row.animate()
+              .alpha(1f)
+              .setDuration(350)
+              .start()
+          }
+          presenter.consumeScrollTarget(target)
+        }
+        save()
       }
+      list.doOnNextLayout { finishLayout() }
       list.requestLayout()
-      if (null != target) {
-        presenter.consumeScrollTarget(target)
-      }
     }
   }
 
