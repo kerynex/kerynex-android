@@ -2,7 +2,10 @@ package io.github.kerynex.android.modules.chat
 
 import io.github.kerynex.android.core.MessageContent
 import io.github.kerynex.android.core.MessageData
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +58,29 @@ class ChatRenderFlowsTest {
     )
     assertEquals(ChatHeader(7, "", null, null), state.header)
     assertEquals(ChatHeader(7, "", "Member", "member"), state.copy(isGroupConversation = false).header)
+  }
+
+  @Test
+  fun aLookupWaitsForItsExactRowAndTimesOutIfTheRowWasDeleted() = runBlocking {
+    val row = ChatMessageItem.Remote(MessageData("8", 12, 7, MessageContent.Text("target"), null, null, 1, false, false))
+    val state = MutableStateFlow(ChatUiState(isLocatingMessage = true))
+    val pending = async(start = CoroutineStart.UNDISPATCHED) {
+      state.awaitScrollTarget(12L, 12L, restoring = false)
+    }
+    assertFalse(pending.isCompleted)
+    state.value = state.value.copy(messages = listOf(row))
+    assertEquals(12L, pending.await())
+    state.value = state.value.copy(messages = emptyList())
+    assertNull(state.awaitScrollTarget(12L, 12L, restoring = false, timeout = 10.milliseconds))
+    assertNull(state.awaitScrollTarget(12L, null, restoring = true))
+  }
+
+  @Test
+  fun onlySilentReadingPositionRestorationMayUseANeighbor() = runBlocking {
+    val neighbor = ChatMessageItem.Remote(MessageData("8", 11, 7, MessageContent.Text("nearby"), null, null, 1, false, false))
+    val state = MutableStateFlow(ChatUiState(messages = listOf(neighbor)))
+    assertNull(state.awaitScrollTarget(12L, 11L, restoring = false))
+    assertEquals(11L, state.awaitScrollTarget(12L, 11L, restoring = true))
   }
 
   @Test

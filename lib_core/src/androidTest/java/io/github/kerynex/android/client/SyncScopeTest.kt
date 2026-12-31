@@ -35,6 +35,7 @@ class SyncScopeTest {
       storage.saveTokens("next", "second", 60, 21, newLogin = true)
       assertEquals(false, first.matches(storage))
       org.junit.Assert.assertNull(headers.forNotification(first))
+      state.setLocalSn(76, first.id)
       assertEquals(0, state.getLocalSn())
       storage.clearTokens()
       storage.saveTokens("another", "three", 60, 21)

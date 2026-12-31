@@ -7,6 +7,7 @@ import com.shared.v1.ConversationActionType
 import com.shared.v1.NonSnUpdate
 import com.shared.v1.SnUpdate
 import io.github.kerynex.android.core.AppEventBus
+import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.PendingRequestData
 import io.github.kerynex.android.core.requestNative
@@ -33,25 +34,33 @@ class SyncEngine @Inject constructor(
 
   fun getLocalSn(): Int = stateStore.getLocalSn()
 
-  suspend fun coldStart(): Int {
+  suspend fun coldStart(): Int = syncMutex.withLock {
+    val session = NotificationSession.current(secureStorage) ?: return@withLock 0
     val response = apiClientFactory.createClients()
       .sync
       .getCurrentState(
         request = GetCurrentStateRequest.getDefaultInstance(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
 
     val latestSn = response.state.latestSn
-    stateStore.setLocalSn(latestSn)
+    if (!session.matches(secureStorage)) {
+      return@withLock 0
+    }
+    stateStore.setLocalSn(latestSn, session.id)
     appEventBus.emitConversationsUpdated()
     appEventBus.emitContactsUpdated()
     Log.i("KerynexSync", "Cold-start baseline set to sn=$latestSn")
-    return latestSn
+    latestSn
   }
 
   suspend fun fetchDifference(): Boolean = syncMutex.withLock {
     val session = NotificationSession.current(secureStorage) ?: return@withLock false
+    fetchDifferenceLocked(session)
+  }
+
+  private suspend fun fetchDifferenceLocked(session: NotificationSession, pending: Update? = null): Boolean {
     var currentSn = stateStore.getLocalSn()
     var coldStartRequired = false
 
@@ -78,32 +87,51 @@ class SyncEngine @Inject constructor(
       val updates = response.getJSONArray("updates")
       for (index in 0 until updates.length()) {
         if (!session.matches(secureStorage)) {
-          return@withLock false
+          return false
         }
         val bytes = Base64.getDecoder()
           .decode(updates.getString(index))
         val update = SnUpdate.parseFrom(bytes)
-        applySnUpdate(update, isPush = false, allowGapFetch = false)
+        val related = pending?.takeIf { it.snUpdate.sn == update.sn }
+        applySnUpdate(update, session, related, allowGap = false)
       }
       currentSn = response.getInt("sn")
       if (!session.matches(secureStorage)) {
         break
       }
-      stateStore.setLocalSn(currentSn)
+      stateStore.setLocalSn(currentSn, session.id)
       if (!response.getBoolean("more")) {
         break
       }
     }
 
     Log.i("KerynexSync", "Difference sync complete, local_sn=${stateStore.getLocalSn()}")
-    coldStartRequired
+    return coldStartRequired
   }
 
-  suspend fun processGatewayUpdate(update: Update, isPush: Boolean) {
+  suspend fun processGatewayUpdate(update: Update, isPush: Boolean, session: NotificationSession) {
     when (val classified = updateDecoder.classify(update)) {
-      is GatewayUpdate.Sequenced -> processSnUpdate(classified.payload, isPush)
-      is GatewayUpdate.Ephemeral -> applyNonSnUpdate(classified.payload)
-      is GatewayUpdate.Unknown -> Log.w("KerynexSync", "Received gateway update without payload")
+      is GatewayUpdate.Sequenced -> syncMutex.withLock {
+        if (!session.matches(secureStorage)) {
+          return@withLock
+        }
+        val incoming = classified.payload
+        when (applySnUpdate(incoming, session, update, allowGap = true)) {
+          SyncSequenceDecision.IGNORE    -> return@withLock
+          SyncSequenceDecision.APPLY     -> Unit
+          SyncSequenceDecision.FETCH_GAP -> {
+            // GetDifference omits the related users and groups. Join them only to the matching SN.
+            if (fetchDifferenceLocked(session, update) || stateStore.getLocalSn() < incoming.sn) {
+              return@withLock
+            }
+          }
+        }
+        notifications.withSession(session) { notifications.onUpdate(incoming, alert = isPush) }
+      }
+      is GatewayUpdate.Ephemeral -> notifications.withSession(session) {
+        applyNonSnUpdate(classified.payload, session.owner, update)
+      }
+      is GatewayUpdate.Unknown   -> Log.w("KerynexSync", "Received gateway update without payload")
     }
   }
 
@@ -117,57 +145,54 @@ class SyncEngine @Inject constructor(
     localDataStore.clearSyncedData()
   }
 
-  private suspend fun processSnUpdate(update: SnUpdate, isPush: Boolean) {
-    val currentSn = stateStore.getLocalSn()
-    when (applySequencedUpdate(
-      currentSn = currentSn,
-      incomingSn = update.sn,
-      allowGap = true,
-      apply = { dispatchSnUpdate(update) },
-      commitSn = stateStore::setLocalSn
-    )) {
-      SyncSequenceDecision.IGNORE -> return
-      SyncSequenceDecision.APPLY -> {
-        notifications.onUpdate(update, alert = isPush)
-        Log.i("KerynexSync", "Applied sn=${update.sn} kind=${update.updateCase} push=$isPush")
-        return
-      }
-      SyncSequenceDecision.FETCH_GAP -> Unit
-    }
-    if (update.sn > currentSn + 1) {
-      Log.w("KerynexSync", "Gap detected: local_sn=$currentSn received=${update.sn}")
-      fetchDifference()
-      notifications.onUpdate(update, alert = isPush)
-    }
-  }
-
-  private suspend fun applySnUpdate(update: SnUpdate, isPush: Boolean, allowGapFetch: Boolean) {
-    when (applySequencedUpdate(
+  private suspend fun applySnUpdate(
+    update: SnUpdate,
+    session: NotificationSession,
+    raw: Update?,
+    allowGap: Boolean
+  ): SyncSequenceDecision {
+    val decision = applySequencedUpdate(
       currentSn = stateStore.getLocalSn(),
       incomingSn = update.sn,
-      allowGap = allowGapFetch,
-      apply = { dispatchSnUpdate(update) },
-      commitSn = stateStore::setLocalSn
-    )) {
-      SyncSequenceDecision.IGNORE -> return
-      SyncSequenceDecision.FETCH_GAP -> {
-        fetchDifference()
-        return
+      allowGap = allowGap,
+      apply = {
+        notifications.withSession(session) {
+          dispatchSnUpdate(update, session.owner, raw)
+        }
+      },
+      commitSn = { stateStore.setLocalSn(it, session.id) }
+    )
+    if (SyncSequenceDecision.APPLY == decision && session.matches(secureStorage)) {
+      // The flow may suspend. Keep that outside the credential lock.
+      when (update.updateCase) {
+        SnUpdate.UpdateCase.REMOVED_FROM_GROUP -> appEventBus.emitGroupExit(update.removedFromGroup.groupId)
+        SnUpdate.UpdateCase.GROUP_DISSOLVED    -> appEventBus.emitGroupExit(update.groupDissolved.groupId)
+        else                                   -> Unit
       }
-      SyncSequenceDecision.APPLY ->
-        Log.i("KerynexSync", "Applied sn=${update.sn} kind=${update.updateCase} push=$isPush")
     }
+    return decision
   }
 
-  private fun applyNonSnUpdate(update: NonSnUpdate) {
+  private fun cachePayload(owner: Int, raw: Update?, message: MessageData? = null) {
+    val users = raw?.usersList
+      ?.map { it.toRelatedContactData() }
+      .orEmpty()
+    val groups = raw?.groupsList
+      ?.map { it.toData() }
+      .orEmpty()
+    localDataStore.applyGatewayData(owner, users, groups, message)
+  }
+
+  private fun applyNonSnUpdate(update: NonSnUpdate, owner: Int, raw: Update) {
     when (update.updateCase) {
-      NonSnUpdate.UpdateCase.MESSAGE_ENVELOPE -> {
+      NonSnUpdate.UpdateCase.MESSAGE_ENVELOPE   -> {
         val message = update.messageEnvelope.toMessageData()
-        localDataStore.upsertMessage(message)
+        cachePayload(owner, raw, message)
         appEventBus.emitMessagesUpdated(message.conversationId)
         appEventBus.emitConversationsUpdated()
       }
       NonSnUpdate.UpdateCase.CARD_ACTION_ANSWER -> {
+        cachePayload(owner, raw)
         val answer = update.cardActionAnswer
         if (answer.text.isNotBlank()) {
           appEventBus.emitCardActionAnswered(
@@ -179,21 +204,21 @@ class SyncEngine @Inject constructor(
           )
         }
       }
-      NonSnUpdate.UpdateCase.CARD_ACTION -> Unit
-      NonSnUpdate.UpdateCase.UPDATE_NOT_SET -> Unit
+      NonSnUpdate.UpdateCase.CARD_ACTION        -> Unit
+      NonSnUpdate.UpdateCase.UPDATE_NOT_SET     -> Unit
     }
   }
 
-  private suspend fun dispatchSnUpdate(update: SnUpdate) {
+  private fun dispatchSnUpdate(update: SnUpdate, owner: Int, raw: Update?) {
     notifications.onUpdate(update, alert = false)
     when (update.updateCase) {
       SnUpdate.UpdateCase.MESSAGE_REACTIONS_CHANGED -> localDataStore.applyReactionEvent(update.messageReactionsChanged, secureStorage.getUserId())
-      SnUpdate.UpdateCase.MESSAGE_ENVELOPE -> {
-        localDataStore.upsertMessage(update.messageEnvelope.toMessageData())
+      SnUpdate.UpdateCase.MESSAGE_ENVELOPE          -> {
+        cachePayload(owner, raw, update.messageEnvelope.toMessageData())
         appEventBus.emitMessagesUpdated(update.messageEnvelope.conversationId.toString())
         appEventBus.emitConversationsUpdated()
       }
-      SnUpdate.UpdateCase.CONVERSATION_ACTION -> {
+      SnUpdate.UpdateCase.CONVERSATION_ACTION       -> {
         localDataStore.applyConversationAction(
           conversationId = update.conversationAction.conversationId,
           action = update.conversationAction.action,
@@ -201,14 +226,14 @@ class SyncEngine @Inject constructor(
         )
         appEventBus.emitConversationsUpdated()
       }
-      SnUpdate.UpdateCase.READ_RECEIPT -> {
+      SnUpdate.UpdateCase.READ_RECEIPT              -> {
         localDataStore.markConversationRead(
           conversationId = update.readReceipt.conversationId,
           lastReadMessageId = update.readReceipt.lastReadMessageId
         )
         appEventBus.emitConversationsUpdated()
       }
-      SnUpdate.UpdateCase.MESSAGE_DELETED -> {
+      SnUpdate.UpdateCase.MESSAGE_DELETED           -> {
         if (update.messageDeleted.messageIdsList.isNotEmpty()) {
           localDataStore.deleteMessages(
             conversationId = update.messageDeleted.conversationId,
@@ -223,7 +248,7 @@ class SyncEngine @Inject constructor(
         appEventBus.emitMessagesUpdated(update.messageDeleted.conversationId.toString())
         appEventBus.emitConversationsUpdated()
       }
-      SnUpdate.UpdateCase.FRIEND_REQUEST_RECEIVED -> {
+      SnUpdate.UpdateCase.FRIEND_REQUEST_RECEIVED   -> {
         val request = update.friendRequestReceived.request
         localDataStore.upsertPendingRequest(
           PendingRequestData(
@@ -237,52 +262,59 @@ class SyncEngine @Inject constructor(
         )
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.FRIEND_REQUEST_ACCEPTED -> {
+      SnUpdate.UpdateCase.FRIEND_REQUEST_ACCEPTED   -> {
         localDataStore.removePendingRequest(update.friendRequestAccepted.request.requestId)
         localDataStore.clearContacts()
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.FRIEND_REQUEST_REJECTED -> {
+      SnUpdate.UpdateCase.FRIEND_REQUEST_REJECTED   -> {
         localDataStore.removePendingRequest(update.friendRequestRejected.requestId)
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.CONTACT_DELETED -> {
+      SnUpdate.UpdateCase.CONTACT_DELETED           -> {
         localDataStore.deleteContact(update.contactDeleted.peerUserId)
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.USER_BLOCK_TOGGLED -> {
+      SnUpdate.UpdateCase.USER_BLOCK_TOGGLED        -> {
         localDataStore.setBlockedUser(
           userId = update.userBlockToggled.targetUserId,
           isBlocked = update.userBlockToggled.isBlocked
         )
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.CONTACT_ALIAS_UPDATED -> {
+      SnUpdate.UpdateCase.CONTACT_ALIAS_UPDATED     -> {
         localDataStore.updateContactAlias(
           userId = update.contactAliasUpdated.contactUserId,
           alias = update.contactAliasUpdated.newAlias.takeIf { it.isNotBlank() }
         )
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.USER_PROFILE_UPDATED -> {
-        localDataStore.deleteUserCache(update.userProfileUpdated.userId)
+      SnUpdate.UpdateCase.USER_PROFILE_UPDATED,
+      SnUpdate.UpdateCase.USERNAME_CHANGED          -> {
+        val userId = if (update.hasUserProfileUpdated()) {
+          update.userProfileUpdated.userId
+        } else {
+          update.usernameChanged.userId
+        }
+        // A full profile can replace the public fields without evicting private aliases.
+        if (null != raw && raw.usersList.any { userId == it.userId }) {
+          cachePayload(owner, raw)
+          appEventBus.emitContactsUpdated()
+          return
+        }
+        localDataStore.deleteUserCache(userId)
         localDataStore.clearContacts()
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.FRIEND_REQUEST_SENT -> {
+      SnUpdate.UpdateCase.FRIEND_REQUEST_SENT       -> {
         localDataStore.clearContacts()
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.USERNAME_CHANGED -> {
-        localDataStore.deleteUserCache(update.usernameChanged.userId)
+      SnUpdate.UpdateCase.CONTACT_ADDED             -> {
         localDataStore.clearContacts()
         appEventBus.emitContactsUpdated()
       }
-      SnUpdate.UpdateCase.CONTACT_ADDED -> {
-        localDataStore.clearContacts()
-        appEventBus.emitContactsUpdated()
-      }
-      SnUpdate.UpdateCase.AGENT_STATUS_CHANGED -> {
+      SnUpdate.UpdateCase.AGENT_STATUS_CHANGED      -> {
         localDataStore.updateAgentStatus(
           agentUserId = update.agentStatusChanged.agentUserId,
           status = update.agentStatusChanged.newStatus.number
@@ -292,7 +324,7 @@ class SyncEngine @Inject constructor(
         appEventBus.emitContactsUpdated()
       }
       SnUpdate.UpdateCase.REMOVED_FROM_GROUP,
-      SnUpdate.UpdateCase.GROUP_DISSOLVED -> {
+      SnUpdate.UpdateCase.GROUP_DISSOLVED           -> {
         val groupId = if (update.hasRemovedFromGroup()) {
           update.removedFromGroup.groupId
         } else {
@@ -304,10 +336,13 @@ class SyncEngine @Inject constructor(
           action = ConversationActionType.CONVERSATION_ACTION_TYPE_DELETE,
           clearMessages = true
         )
-        appEventBus.emitGroupExit(groupId)
         appEventBus.emitConversationsUpdated()
       }
-      SnUpdate.UpdateCase.UPDATE_NOT_SET -> Unit
+      SnUpdate.UpdateCase.UPDATE_NOT_SET            -> Unit
+    }
+    // Apply public profile replacements after invalidation. A removal must never add a group back.
+    if (null != raw && !update.hasMessageEnvelope() && !update.hasRemovedFromGroup() && !update.hasGroupDissolved()) {
+      cachePayload(owner, raw)
     }
   }
 }

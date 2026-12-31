@@ -1,6 +1,8 @@
 package io.github.kerynex.android.modules.miniapp
 
+import android.graphics.Color
 import io.github.kerynex.android.modules.theme.Palette
+import java.util.Locale
 import org.json.JSONObject
 
 internal object MiniAppTheme {
@@ -19,8 +21,6 @@ internal object MiniAppTheme {
     return params.toString()
   }
 
-  private fun Int.toHex(): String {
-    val argb = this
-    return String.format("#%06X", 0xFFFFFF and argb)
-  }
+  private fun Int.toHex(): String =
+    String.format(Locale.ROOT, "#%02X%02X%02X", Color.red(this), Color.green(this), Color.blue(this))
 }

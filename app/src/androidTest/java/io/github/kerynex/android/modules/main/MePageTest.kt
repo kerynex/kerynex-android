@@ -21,7 +21,7 @@ class MePageTest {
   @Test
   fun previewKeepsOneDeviceEntryAndRetainsTheProfileAndRoutes() = onMain { context ->
     var route: String? = null
-    val page = MePage(context, ProgressButton(context), { route = it }, {}) {}
+    val page = MePage(context, ProgressButton(context), { route = it }, {}, {}) {}
     val user = ProfileData(7, "User", "Kerynex User", "", "", null, null)
     val root = page.root
     val original = context.getString(R.string.tab_me)

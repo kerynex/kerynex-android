@@ -1,11 +1,12 @@
 package io.github.kerynex.android.modules.search
 
+import android.graphics.Typeface
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,33 +19,69 @@ import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+
+internal class SearchContent(
+  val root: View,
+  val updateQuery: (String) -> Unit,
+  val setKeyboardInset: (Int) -> Unit,
+  val close: () -> Unit
+)
 
 internal class SearchActivity(
-  private val usersFirst: Boolean,
-  private val source: MessageSearchHeader? = null
-) : BaseActivity(Routes.searchRoute(if (usersFirst) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES)) {
-  override val drawsOwnTransition = null != source
-  private lateinit var editor: EditText
-  private lateinit var results: SearchResults
-  private lateinit var animateSearch: (Float) -> Unit
+  route: String,
+  private val hint: Int,
+  private val clearDescription: Int = R.string.search_clear,
+  private val withBack: Boolean = false,
+  private val bind: SearchActivity.(CoroutineScope) -> SearchContent
+) : BaseActivity(route) {
+  constructor(usersOnly: Boolean) : this(
+    route = Routes.searchRoute(if (usersOnly) Routes.SEARCH_TAB_USERS else Routes.SEARCH_TAB_MESSAGES),
+    hint = if (usersOnly) R.string.contacts_search else R.string.search_placeholder,
+    bind = { this.directory(usersOnly) }
+  )
 
-  init {
-    if (null != source) {
-      origin = { source.pill }
-    }
+  override val drawsOwnTransition = Routes.searchRoute() == route || Routes.AGENT_SEARCH == route
+
+  override fun linearTransitionMillis(opening: Boolean): Long? = when {
+    !drawsOwnTransition -> null
+    opening             -> HomeSearchLayout.OPEN_MILLIS
+    else                -> HomeSearchLayout.CLOSE_MILLIS
   }
 
+  private var focusPending = true
+  private var started = false
+  private lateinit var editor: EditText
+  private lateinit var results: SearchContent
+  private var homeSearch: HomeSearchLayout? = null
+
   override fun onCreateView(): View = with(host) {
-    val presenter = own(providers.search.get())
-    if (usersFirst) {
-      presenter.switchTab(SearchTab.USERS)
-    }
-    editor = field(if (usersFirst) R.string.contacts_search else R.string.search_placeholder)
+    editor = field(hint)
       .apply {
         this.background = null
         this.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        this.styleSearchText()
+        when {
+          drawsOwnTransition -> {
+            this.textSize = 18f
+            this.includeFontPadding = false
+            this.minHeight = 0
+            this.setPaddingRelative(24.dpi, 0, 0, 0)
+          }
+          withBack           -> {
+            this.textSize = 18f
+            this.pad(6, 0)
+          }
+          else               -> {
+            this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            this.includeFontPadding = false
+            this.minHeight = 0
+            this.typeface = Typeface.DEFAULT
+            this.compoundDrawablePadding = 14.dpi
+            this.setCompoundDrawablesRelativeWithIntrinsicBounds(symbol(Glyph.SEARCH, colors.onSurfaceVariant), null, null, null)
+            this.setPaddingRelative(14.dpi, 0, 0, 0)
+          }
+        }
         this.setOnEditorActionListener { _, action, _ ->
           if (EditorInfo.IME_ACTION_SEARCH == action) {
             this.hideIme()
@@ -61,91 +98,171 @@ internal class SearchActivity(
         editor.text.clear()
         focusSearch()
       }
-    }.apply {
-      this.setColorFilter(colors.onSurfaceVariant)
     }
+    results = bind.invoke(this@SearchActivity, lifetime)
     editor.doAfterTextChanged { text ->
-      val description = if (text.isNullOrEmpty()) R.string.chat_close_search else R.string.search_clear
+      val description = if (text.isNullOrEmpty()) R.string.chat_close_search else clearDescription
       close.run {
         contentDescription = getString(description)
         setTag(R.id.localized_description, description)
       }
-      presenter.updateQuery(text.toString())
+      results.updateQuery(text.toString())
     }
-    val surface = box(colors.surface, SEARCH_HEIGHT / 2)
-    val pill = row().apply {
-      this.background = surface
-      this.isBaselineAligned = false
-      this.put(editor, 0, MATCH_PARENT, 1f)
-      this.put(close, 48.dpi, MATCH_PARENT)
+    if (drawsOwnTransition) {
+      val layout = HomeSearchLayout(editor, close, results.root)
+      homeSearch = layout
+      return@with layout.root
     }
-    results = SearchResults(host, presenter, usersFirst, { id, message ->
-      editor.hideIme()
-      presenter.remember(id)
-      open(Routes.chatRoute(id, message))
-    }) { user: ContactData ->
-      editor.hideIme()
-      contact(user.userId)?.let { presenter.remember(it, user) }
+    close.setColorFilter(colors.onSurfaceVariant)
+    if (withBack) {
+      return@with column()
+        .apply {
+          this.setBackgroundColor(colors.surface)
+          this.put(navigationRow()
+            .apply {
+              this.putBack(action = ::back)
+              this.grow(editor)
+              this.put(close)
+            })
+          this.grow(results.root)
+        }
     }
-    val root = column().apply {
-      this.clipChildren = false
-      this.isClickable = true
-      this.addView(pill, LinearLayout.LayoutParams(MATCH_PARENT, SEARCH_HEIGHT.dpi).apply {
-        this.setMargins(SEARCH_INSET.dpi, SEARCH_TOP.dpi, SEARCH_INSET.dpi, 0)
-      })
-      this.put(results.root, height = 0, weight = 1f, gap = 2)
-    }
-    animateSearch = { progress ->
-      val remaining = 1f - progress
-      val reveal = ((progress - .16f) / .84f).coerceIn(0f, 1f)
-      root.setBackgroundColor(ColorUtils.setAlphaComponent(colors.background, (255 * progress).roundToInt()))
-      surface.setColor(ColorUtils.blendARGB(colors.surfaceVariant, colors.surface, progress))
-      pill.run {
-        translationY = (source?.travel ?: 0f) * remaining
-        elevation = 2.dpf * progress
+    // Contacts opens directly into its standalone user search field.
+    val pill = row()
+      .apply {
+        this.background = box(colors.elevatedSurface, 22)
+        this.elevation = ACTION_BAR_ELEVATION.dpf
+        this.isBaselineAligned = false
+        this.put(editor, 0, MATCH_PARENT, 1f)
+        this.put(close, 48.dpi, MATCH_PARENT)
       }
-      close.run {
-        alpha = progress
-        rotation = -90f * remaining
-        scaleX = .66f + .34f * progress
-        scaleY = scaleX
+    column()
+      .apply {
+        this.clipChildren = false
+        this.isClickable = true
+        this.setBackgroundColor(colors.background)
+        this.addView(pill, LinearLayout.LayoutParams(MATCH_PARENT, 44.dpi)
+          .apply {
+            this.setMargins(12.dpi, 8.dpi, 12.dpi, 0)
+          })
+        this.put(results.root, height = 0, weight = 1f, gap = 2)
       }
-      results.root.run {
-        alpha = reveal
-        translationY = 24.dpf * (1f - reveal)
-      }
-    }
-    // Restored pages, direct routes and disabled animations start in their final pose.
-    animateSearch(1f)
+  }
+
+  private fun directory(usersOnly: Boolean): SearchContent = with(host) {
+    val presenter = own(providers.search.get())
+    presenter.start(usersOnly = usersOnly)
+    val results = SearchResults(
+      host, presenter,
+      requestFriend = { result ->
+        editor.hideIme()
+        contactEditor(
+          present = this@SearchActivity::show,
+          title = getString(R.string.friend_request_to, result.displayName()),
+          hint = R.string.friend_request_greeting,
+          maximum = 200,
+          positive = R.string.chat_send
+        ) { greeting ->
+          if (isCurrentPage()) {
+            presenter.add(result, greeting)
+          }
+        }
+      },
+      openChat = { id, message ->
+        editor.hideIme()
+        presenter.remember(id)
+        open(Routes.chatRoute(id, message))
+      },
+      openUser = { user: ContactData -> openContact(user.userId) }
+    )
     watch(presenter.uiState, results::render)
-    watch(presenter.friendRequestSent) { notice(getString(R.string.search_friend_request_sent)) }
-    editor.post { focusSearch() }
-    root
+    watch(presenter.contactNotices) { notice(getString(it)) }
+    SearchContent(results.root, presenter::updateQuery, results::setKeyboardInset, results::close)
+  }
+
+  internal fun openContact(id: Int) {
+    if (isCurrentPage()) {
+      editor.hideIme()
+      contact(id)
+    }
+  }
+
+  internal fun <T> observe(state: Flow<T>, render: (T) -> Unit) = watch(state, render)
+
+  internal var query: String
+    get() = editor.text.toString()
+    set(value) {
+      editor.run {
+        setText(value)
+        setSelection(text.length)
+      }
+    }
+
+  internal fun finishSearch(deliver: () -> Unit = {}) {
+    if (isCurrentPage()) {
+      editor.hideIme()
+      // pop() resumes the original caller synchronously, including after stack restoration.
+      if (finish()) {
+        deliver()
+      }
+    }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    started = true
+    if (focusPending) {
+      editor.post(focusOnEntry)
+    }
+  }
+
+  private val focusOnEntry = Runnable {
+    if (!started || !isCurrentPage()) {
+      return@Runnable
+    }
+    if ((withBack || drawsOwnTransition) && deferUntilTransitionEnds(::focusSearch)) {
+      return@Runnable
+    }
+    focusSearch()
   }
 
   private fun focusSearch() {
-    if (isCurrentPage() && editor.isShown && editor.requestFocus()) {
-      WindowCompat.getInsetsController(host.window, editor).show(WindowInsetsCompat.Type.ime())
+    if (!started || !isCurrentPage() || host.isFinishing || host.isDestroyed || !editor.isShown) {
+      return
+    }
+    if (editor.requestFocus()) {
+      focusPending = false
+      WindowCompat.getInsetsController(host.window, editor)
+        .show(WindowInsetsCompat.Type.ime())
     }
   }
 
   override fun interceptBack(): Boolean {
     val ime = WindowInsetsCompat.Type.ime()
-    if (true == ViewCompat.getRootWindowInsets(editor)?.isVisible(ime)) {
-      WindowCompat.getInsetsController(host.window, editor).hide(ime)
+    if (ViewCompat.getRootWindowInsets(editor)?.isVisible(ime) ?: false) {
+      WindowCompat.getInsetsController(host.window, editor)
+        .hide(ime)
       return true
     }
     return false
   }
 
   override fun onTransitionProgress(progress: Float, opening: Boolean) {
-    source?.setExpansion(progress)
-    animateSearch(progress)
+    homeSearch?.setProgress(progress, opening)
   }
 
   override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
     results.setKeyboardInset((keyboard - bars).coerceAtLeast(0))
     return bars
+  }
+
+  override fun onStop() {
+    started = false
+    editor.removeCallbacks(focusOnEntry)
+    if (editor.hasFocus()) {
+      editor.hideIme()
+    }
+    super.onStop()
   }
 
   override fun onDestroy() {

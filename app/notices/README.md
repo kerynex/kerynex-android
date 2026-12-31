@@ -23,3 +23,11 @@ The Rust notices in `native/index.tsv` cover the union of the four Android targe
 4. Rebuild both variants. Run the [release checks](../../README.en.md) on the APK and AAB and run the offline notice screen tests. Verify the name, version and text from the application.
 
 The catalog covers identified runtime archives. Source distribution, attribution of artwork, native code and any separate terms still require review.
+
+## Offline emoji
+
+The two files under `app/src/main/assets/emoji` are self-contained. No download or generation step is needed for normal builds. The Noto PNGs and the Unicode index use the notices in `emoji.txt` and `Apache-2.0.txt`.
+
+To refresh the pack, use Python 3.11 or later and the [pinned npm archive](https://registry.npmjs.org/emoji-datasource-google/-/emoji-datasource-google-16.0.0.tgz). Run `python scripts/package-emoji.py emoji-datasource-google-16.0.0.tgz` from the repository root. The script checks the archive digest. Copy both generated files together when updating another client.
+
+Each UTF-8 TSV record stores the emoji, byte offset, PNG length and category icon. A dash in the last column marks a sequence only used inline. The pack concatenates original 64 × 64 PNGs. Android maps the uncompressed pack and reads individual images on demand.

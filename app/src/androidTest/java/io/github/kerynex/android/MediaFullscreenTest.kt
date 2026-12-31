@@ -20,6 +20,8 @@ import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +29,7 @@ class MediaFullscreenTest {
   private class Gallery : VirtualActivity() {
     override val route = "gallery"
     val media = MediaViewer { presentActivity(it) }
+    lateinit var viewport: FrameLayout
     lateinit var thumbnail: View
 
     override fun onCreate(): View {
@@ -38,9 +41,13 @@ class MediaFullscreenTest {
           this.setImageBitmap(Bitmap.createBitmap(90, 160, Bitmap.Config.ARGB_8888)
             .apply { this.eraseColor(Color.BLUE) })
         }
-      return FrameLayout(context)
+      viewport = FrameLayout(context)
         .apply {
           this.addView(thumbnail, FrameLayout.LayoutParams(120.dpi, 80.dpi, Gravity.CENTER))
+        }
+      return FrameLayout(context)
+        .apply {
+          this.addView(viewport, FrameLayout.LayoutParams(160.dpi, 160.dpi, Gravity.CENTER))
         }
     }
   }
@@ -57,6 +64,39 @@ class MediaFullscreenTest {
       }
     }
     return visible
+  }
+
+  @Test
+  fun chatPreviewsOnlyShareFullyVisibleThumbnailsOnEntryAndReturn() = onHost {
+    val gallery = Gallery()
+    onActivity { it.stack.replaceRoot(gallery, emptyList(), true) }
+    awaitView("chat viewport") { gallery.thumbnail.isLaidOut }
+    onActivity {
+      val viewport = gallery.viewport
+      val thumbnail = gallery.thumbnail
+      lateinit var page: VirtualActivity
+      val media = MediaViewer(viewport) { page = it }
+      for (video in listOf(false, true)) {
+        for (top in listOf(true, false)) {
+          viewport.clipChildren = true
+          val edge = if (top) -thumbnail.top else viewport.height - thumbnail.bottom
+          thumbnail.translationY = edge.toFloat()
+          media.show(thumbnail, video) { awaitCancellation() }
+          assertSame(thumbnail, page.origin?.invoke())
+
+          thumbnail.translationY += if (top) -1f else 1f
+          assertNull(page.origin?.invoke())
+          // Even when overflow is drawn, it is outside the chat's usable area.
+          viewport.clipChildren = false
+          media.show(thumbnail, video) { awaitCancellation() }
+          thumbnail.translationY = 0f
+          assertNull(page.origin)
+        }
+        media.show(thumbnail, video) { awaitCancellation() }
+        thumbnail.tag = Any()
+        assertNull(page.origin?.invoke())
+      }
+    }
   }
 
   @Test

@@ -1,4 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Branding, camera and photo overlays keep their contrast in both modes. -->
     <color name="ic_launcher_background">#7638E6</color>
+    <color name="kx_white">#FFFFFFFF</color>
+    <color name="kx_black">#FF000000</color>
+    <color name="kx_transparent">#00000000</color>
+    <color name="kx_avatar_camera_tile">#FF242532</color>
+    <color name="kx_avatar_shutter">#22000000</color>
+    <color name="kx_avatar_album_scrim">#38000000</color>
+    <color name="kx_crop_scrim">#90000000</color>
+    <color name="kx_crop_hint_text">#FFCCCCCC</color>
+    <color name="kx_crop_hint_background">#FF222222</color>
+    <color name="kx_scanner_scrim">#77000000</color>
+    <color name="kx_scanner_hint_background">#99000000</color>
+
+    <!-- Semantic colors used by the Kotlin View palette. -->
+    <color name="kx_primary">@color/kerynex_accent</color>
+    <color name="kx_on_primary">@color/kx_white</color>
+    <color name="kx_primary_container">#FFF0E9FF</color>
+    <color name="kx_on_primary_container">#FF351272</color>
+    <color name="kx_secondary">#FF64748B</color>
+    <color name="kx_on_secondary">@color/kx_white</color>
+    <color name="kx_secondary_container">#FFF1F5F9</color>
+    <color name="kx_on_secondary_container">#FF334155</color>
+    <color name="kx_tertiary">#FF06B6D4</color>
+    <color name="kx_on_tertiary">@color/kx_white</color>
+    <color name="kx_tertiary_container">#FFE0F7FA</color>
+    <color name="kx_on_tertiary_container">#FF164E63</color>
+    <color name="kx_background">@color/kx_white</color>
+    <color name="kx_on_background">#FF0A0A0A</color>
+    <color name="kx_surface">@color/kx_white</color>
+    <color name="kx_elevated_surface">@color/kx_surface</color>
+    <color name="kx_search_surface">@color/kx_surface_variant</color>
+    <color name="kx_bar_shadow">#24000000</color>
+    <color name="kx_on_surface">#FF0A0A0A</color>
+    <color name="kx_surface_variant">#FFF5F5F5</color>
+    <color name="kx_on_surface_variant">#FF737373</color>
+    <color name="kx_outline">#FFE5E5E5</color>
+    <color name="kx_outline_variant">#FFF1F5F9</color>
+    <color name="kx_error">#FFEF4444</color>
+    <color name="kx_on_error">@color/kx_white</color>
+    <color name="kx_error_container">#FFFEE2E2</color>
+    <color name="kx_on_error_container">#FF991B1B</color>
 </resources>

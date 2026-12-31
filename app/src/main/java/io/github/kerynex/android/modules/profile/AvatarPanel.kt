@@ -7,6 +7,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import io.github.kerynex.android.LauncherActivity
 import io.github.kerynex.android.R
+import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.MotionClock
 import java.io.File
 
@@ -28,7 +29,7 @@ internal class AvatarPanel(
   private val camera = AvatarCamera(host, requestCamera, captured)
   private val album = AvatarAlbum(host, requestAccess, systemPicker, select, camera.slot)
   private val shade = View(host).apply {
-    this.setBackgroundColor(0x38000000)
+    this.setBackgroundColor(host.colors.avatarAlbumScrim)
     this.contentDescription = context.getString(R.string.cancel)
     this.setTag(R.id.localized_description, R.string.cancel)
     this.setOnClickListener { dismiss() }

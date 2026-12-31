@@ -9,11 +9,14 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.github.kerynex.android.R
 import io.github.kerynex.android.modules.theme.colors
 
@@ -35,6 +38,7 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
   private var shown: View? = null
   private var loading = false
   private val indicator by lazy(LazyThreadSafetyMode.NONE) { context.loadingIndicator() }
+  private var loadingBackground: ProgressBar? = null
   private var requestedInset = 0
   private var appliedInset = 0
   private var retry: (() -> Unit)? = null
@@ -68,8 +72,22 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
     refresh()
   }
 
-  fun showLoading(show: Boolean) {
-    if (loading != show) {
+  // Keep the list as the direct swipe target. The frame centers the spinner independently of list padding.
+  fun withLoadingBackground(refresh: SwipeRefreshLayout): FrameLayout {
+    val progress = indicator
+    loadingBackground = progress
+    progress.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    progress.isVisible = false
+    return FrameLayout(context)
+      .apply {
+        this.addView(progress, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+        this.addView(refresh)
+      }
+  }
+
+  fun showLoading(show: Boolean, headerCount: Int = headers) {
+    if (loading != show || headers != headerCount) {
+      headers = headerCount
       loading = show
       if (show) {
         indicator.contentDescription = context.getString(R.string.loading)
@@ -140,12 +158,14 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
       else                                -> empty
     }
     if (next !== shown) {
-      shown?.let { overlay.remove(it) }
+      shown?.takeUnless { it === loadingBackground }
+        ?.let { overlay.remove(it) }
+      loadingBackground?.isVisible = next === loadingBackground
       shown = next
       contentDescription = next?.contentDescription
       setOnClickListener(null)
       isClickable = false
-      if (null != next) {
+      if (null != next && next !== loadingBackground) {
         overlay.add(next)
         if (next === empty && null != retry) {
           setOnClickListener { retry?.invoke() }
@@ -170,7 +190,7 @@ internal class RecyclerListView(context: Context, attrs: AttributeSet?, style: I
 
   private fun positionMessage() {
     val message = shown ?: return
-    if (0 >= width) {
+    if (message === loadingBackground || 0 >= width) {
       return
     }
     val start = if (0 < headers) getChildAt(childCount - 1)?.bottom ?: 0 else paddingTop

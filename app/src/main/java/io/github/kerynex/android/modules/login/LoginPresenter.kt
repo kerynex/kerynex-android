@@ -8,6 +8,7 @@ import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.isRetryableBackgroundRpcError
 import io.github.kerynex.android.core.managers.AuthManager
+import io.github.kerynex.android.widgets.businessErrorResource
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
@@ -20,15 +21,13 @@ import kotlinx.coroutines.launch
 
 @StringRes
 internal fun loginErrorResource(error: Throwable, @StringRes fallback: Int): Int {
+  error.businessErrorResource()
+    ?.let { return it }
   if (error.isRetryableBackgroundRpcError()) {
     return R.string.login_request_failed
   }
   if (error is CoreException && CoreCode.RESOURCE_EXHAUSTED == error.code) {
-    return if (error.message == "VERIFY_CODE_DAILY_LIMIT") {
-      R.string.login_limit_today
-    } else {
-      R.string.login_try_later
-    }
+    return R.string.login_try_later
   }
   return fallback
 }

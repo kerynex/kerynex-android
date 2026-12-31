@@ -1,5 +1,6 @@
-use crate::{bytes, field, method, Engine, STANDARD};
+use crate::{bytes, field, method, wire::shared::v1::ErrorDetail, Engine, Message, STANDARD};
 use anyhow::{ensure, Result};
+use base64::engine::general_purpose::STANDARD_NO_PAD;
 use futures_util::StreamExt;
 use reqwest::{redirect::Policy, Body, Client, Url};
 use serde_json::{json, Value};
@@ -75,20 +76,62 @@ pub async fn rpc(data: &Value) -> Result<Value> {
         payload.extend_from_slice(&chunk);
     }
     if !status.is_success() {
-        let detail: Value = serde_json::from_slice(&payload).unwrap_or_default();
-        let fallback = match status.as_u16() {
-            401 => "unauthenticated",
-            403 => "permission_denied",
-            429 => "resource_exhausted",
-            400 => "invalid_argument",
-            404 => "not_found",
-            _ => "unavailable",
-        };
-        return Ok(json!({"error": detail["code"].as_str().unwrap_or(fallback),
-            "reason":detail["message"].as_str().filter(|s| s.len() < 96 && s.bytes().all(|c| c.is_ascii_uppercase() || c == b'_'))}));
+        return Ok(connect_error(status.as_u16(), &payload));
     }
     method(path, &payload, true)?;
     Ok(json!({"body":STANDARD.encode(payload), "disabled": disabled}))
+}
+
+fn error_name(name: &str) -> bool {
+    !name.is_empty() && name.len() < 96 && name.bytes().all(|c| c.is_ascii_uppercase() || c == b'_')
+}
+
+fn decode_detail(entry: &Value) -> Option<ErrorDetail> {
+    let kind = entry.get("type")?.as_str()?;
+    if kind != "shared.v1.ErrorDetail" && kind != "type.googleapis.com/shared.v1.ErrorDetail" {
+        return None;
+    }
+    let value = entry.get("value")?.as_str()?;
+    if value.len() > 64 * 1024 {
+        return None;
+    }
+    let bytes = STANDARD
+        .decode(value)
+        .or_else(|_| STANDARD_NO_PAD.decode(value))
+        .ok()?;
+    let detail = ErrorDetail::decode(bytes.as_slice()).ok()?;
+    (detail.error_code > 0).then_some(detail)
+}
+
+pub(crate) fn attach_detail(result: &mut Value, detail: ErrorDetail) {
+    result["businessCode"] = json!(detail.error_code);
+    result["metadata"] = json!(detail.metadata);
+    if error_name(&detail.error_name) {
+        result["reason"] = json!(detail.error_name);
+    }
+}
+
+// Keep the Connect status for retry policy. Only the typed detail carries business data.
+fn connect_error(status: u16, payload: &[u8]) -> Value {
+    let body: Value = serde_json::from_slice(payload).unwrap_or_default();
+    let fallback = match status {
+        401 => "unauthenticated",
+        403 => "permission_denied",
+        429 => "resource_exhausted",
+        400 => "invalid_argument",
+        404 => "not_found",
+        _ => "unavailable",
+    };
+    let mut result = json!({"error":body["code"].as_str().unwrap_or(fallback)});
+    if let Some(detail) = body["details"]
+        .as_array()
+        .and_then(|items| items.iter().find_map(decode_detail))
+    {
+        attach_detail(&mut result, detail);
+    } else if let Some(reason) = body["message"].as_str().filter(|s| error_name(s)) {
+        result["reason"] = json!(reason);
+    }
+    result
 }
 
 // Storage URLs carry their own signature. Never forward session headers or follow redirects.
@@ -140,6 +183,43 @@ pub async fn transfer(data: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decodes_typed_connect_error_even_with_unknown_or_malformed_details() {
+        let detail = ErrorDetail {
+            error_code: 1105,
+            error_name: "VERIFY_CODE_INVALID".into(),
+            metadata: [("attempts_remaining".into(), "2".into())]
+                .into_iter()
+                .collect(),
+        };
+        let bytes = detail.encode_to_vec();
+        for value in [STANDARD.encode(&bytes), STANDARD_NO_PAD.encode(&bytes)] {
+            let payload = json!({
+                "code": "invalid_argument",
+                "message": "DO_NOT_TRUST_ME",
+                "details": [
+                    {"type":"other.Type","value":"AA"},
+                    {"type":"shared.v1.ErrorDetail","value":"!!!"},
+                    {"type":"shared.v1.ErrorDetail","value":value}
+                ]
+            });
+            let result = connect_error(400, payload.to_string().as_bytes());
+            assert_eq!(result["error"], "invalid_argument");
+            assert_eq!(result["businessCode"], 1105);
+            assert_eq!(result["reason"], "VERIFY_CODE_INVALID");
+            assert_eq!(result["metadata"]["attempts_remaining"], "2");
+        }
+    }
+
+    #[test]
+    fn fallback_never_exposes_arbitrary_server_text() {
+        let fallback = connect_error(429, br#"{"message":"private server text"}"#);
+        assert_eq!(fallback["error"], "resource_exhausted");
+        assert!(fallback.get("reason").is_none());
+        let legacy = connect_error(400, br#"{"message":"INVALID_PHONE"}"#);
+        assert_eq!(legacy["reason"], "INVALID_PHONE");
+    }
+
     #[test]
     fn checks_route_and_storage_origin() {
         assert!(method("/api.v1.AuthService/GetClientConfig", &[], false).is_ok());

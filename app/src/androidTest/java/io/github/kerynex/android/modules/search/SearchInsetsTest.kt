@@ -3,6 +3,7 @@ package io.github.kerynex.android.modules.search
 import android.view.View
 import android.widget.EditText
 import androidx.core.view.WindowInsetsCompat
+import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.awaitView
 import io.github.kerynex.android.base.Routes
@@ -11,7 +12,6 @@ import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.onHost
 import io.github.kerynex.android.onMain
 import io.github.kerynex.android.stack
-import io.github.kerynex.android.text
 import io.github.kerynex.android.tree
 import io.github.kerynex.android.widgets.ListRow
 import io.github.kerynex.android.widgets.RecyclerListView
@@ -24,7 +24,7 @@ import org.junit.Test
 
 class SearchInsetsTest {
   @Test
-  fun contactSearchKeepsTheEmptyListAndTabsInPlace() = onHost {
+  fun contactSearchHasNoTabsAndKeepsTheFieldAndEmptyListInPlace() = onHost {
     onActivity { it.navigate(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }
     awaitView("empty contacts search") {
       stack.currentActivity is SearchActivity && front.tree()
@@ -36,11 +36,12 @@ class SearchInsetsTest {
       val field = host.front.tree()
         .filterIsInstance<EditText>()
         .single()
-      val tab = checkNotNull(host.front.text(host.getString(R.string.search_tab_users)))
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
       val list = host.front.tree()
         .filterIsInstance<RecyclerListView>()
-        .first { host.getString(R.string.search_hint) == it.contentDescription }
-      val bounds = listOf(field, tab, list)
+        .single()
+      val bounds = listOf(field, list)
       fun positions() = bounds.map { view ->
         val position = IntArray(2)
         view.getLocationInWindow(position)
@@ -54,11 +55,41 @@ class SearchInsetsTest {
       }
       // Clear during the debounce interval so no network lookup runs.
       field.setText("query")
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
       assertEquals(host.getString(R.string.loading), list.contentDescription)
       assertFalse(list.isClickable)
       field.text.clear()
       assertEquals(host.getString(R.string.search_hint), list.contentDescription)
       assertEquals(initial, positions())
+    }
+  }
+
+  @Test
+  fun chatsSearchUsesOneListAndHidesRecentRowsWhileTyping() = onHost {
+    onActivity { it.navigate(Routes.searchRoute(Routes.SEARCH_TAB_MESSAGES)) }
+    awaitView("message search") {
+      stack.currentActivity is SearchActivity && front.tree()
+        .any { it is RecyclerListView && it.isShown && it.isLaidOut }
+    }
+    onActivity { host ->
+      val field = host.front.tree()
+        .filterIsInstance<EditText>()
+        .single()
+      val list = host.front.tree()
+        .filterIsInstance<RecyclerListView>()
+        .single()
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
+      field.setText("query")
+      assertEquals(0, checkNotNull(list.adapter).itemCount)
+      assertEquals(host.getString(R.string.loading), list.contentDescription)
+      assertFalse(host.front.tree()
+        .any { it is ViewPager2 })
+      field.text.clear()
+      if (0 == checkNotNull(list.adapter).itemCount) {
+        assertEquals(host.getString(R.string.search_hint_messages), list.contentDescription)
+      }
     }
   }
 

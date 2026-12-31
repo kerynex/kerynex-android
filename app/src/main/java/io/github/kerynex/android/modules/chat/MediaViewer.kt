@@ -1,6 +1,6 @@
 package io.github.kerynex.android.modules.chat
 
-import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.*
@@ -19,13 +19,18 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.BaseActivity
 import io.github.kerynex.android.core.MediaCache
 import io.github.kerynex.android.ktv.dpi
+import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 
-internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
+internal class MediaViewer(viewport: View?, private val open: (BaseActivity) -> Unit) {
+  constructor(open: (BaseActivity) -> Unit) : this(null, open)
+
+  private val viewport = viewport?.let { WeakReference(it) }
+
   fun play(url: String, video: Boolean) {
     if (video) {
       show(null, true) { url }
@@ -39,15 +44,36 @@ internal class MediaViewer(private val open: (BaseActivity) -> Unit) {
   }
 
   fun show(source: View?, video: Boolean, resolve: suspend () -> String) {
-    val reference = WeakReference(source)
-    val id = source?.tag
     val page = PreviewPage(if (video) PreviewKind.VIDEO else PreviewKind.IMAGE, resolve)
-    if (null != source) {
-      page.origin = { reference.get()
-        ?.takeIf { it.tag == id && it.isAttachedToWindow } }
+    val content = viewport
+    // Decide before the keyboard closes. A clipped opening must also return normally.
+    if (null != source && source.canShare(content)) {
+      val reference = WeakReference(source)
+      val id = source.tag
+      page.origin = {
+        reference.get()
+          ?.takeIf { it.tag == id && it.canShare(content) }
+      }
     }
     open(page)
   }
+}
+
+private fun View.canShare(viewport: WeakReference<View>?): Boolean {
+  if (null == viewport) {
+    return isAttachedToWindow
+  }
+  val list = viewport.get() ?: return false
+  if (!isShown || !list.isShown || 0f >= alpha || 0f >= list.alpha) {
+    return false
+  }
+  if (this is MessageThumbnail && null == drawable) {
+    return false
+  }
+  val media = Rect()
+  val content = Rect()
+  return getGlobalVisibleRect(media) && width == media.width() && height == media.height() &&
+    list.getGlobalVisibleRect(content) && content.contains(media)
 }
 
 private enum class PreviewKind { IMAGE, VIDEO, AUDIO }
@@ -57,12 +83,13 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
   private var player: ExoPlayer? = null
   private var ticker: Job? = null
   private var gesture: ZoomGesture? = null
-  private val glyph = PlayPauseDrawable()
+  private lateinit var glyph: PlayPauseDrawable
   private var resume = false
 
   override fun onCreateView(): View = with(host) {
+    glyph = PlayPauseDrawable(colors.white)
     val root = FrameLayout(host)
-    root.setBackgroundColor(Color.BLACK)
+    root.setBackgroundColor(colors.black)
     val area = FrameLayout(host)
     root.addView(area, -1, -1)
     val photo = ImageView(host)
@@ -95,7 +122,7 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
     area.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
     val controls = row()
       .apply {
-        this.setBackgroundColor(0x90000000.toInt())
+        this.setBackgroundColor(colors.chatMediaControlsScrim)
         this.pad(12, 10)
         this.isVisible = hasPlayer
         if (PreviewKind.VIDEO == kind) {
@@ -170,7 +197,7 @@ private class PreviewPage(private val kind: PreviewKind, private val resolve: su
             this.scaleType = ImageView.ScaleType.FIT_CENTER
           }, 48.dpi, 48.dpi)
         val bar = controls.grow(SeekBar(host))
-        val time = controls.put(label(size = 14, color = Color.WHITE))
+        val time = controls.put(label(size = 14, color = colors.white))
         bar.max = 1000
         bar.contentDescription = getString(R.string.preview_position)
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {

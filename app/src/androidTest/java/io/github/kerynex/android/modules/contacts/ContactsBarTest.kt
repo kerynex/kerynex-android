@@ -5,9 +5,11 @@ import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import io.github.kerynex.android.R
+import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.onMain
 import io.github.kerynex.android.text
 import io.github.kerynex.android.tree
+import io.github.kerynex.android.widgets.ACTION_BAR_ELEVATION
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,7 +20,7 @@ class ContactsBarTest {
     val tab = TextView(context)
     val dot = ContactsDot(tab)
     dot.update(100)
-    val header = ContactsBar(context, {}, { opened = true }, {})
+    val header = ContactsBar(context, { opened = true }, {})
     header.requests(dot.count)
     assertNotNull(header.root.text(context.getString(R.string.unread_overflow)))
     val inbox = header.root.tree()
@@ -44,17 +46,20 @@ class ContactsBarTest {
   }
 
   @Test
-  fun addGlyphFollowsPagerOffsetAndSelectedAction() = onMain { context ->
-    val header = ContactsBar(context, {}, {}, {})
-    val action = header.root.tree()
+  fun elevatedHeaderShowsOneTitleAndAlwaysOffersAddFriend() = onMain { context ->
+    var added = false
+    val header = ContactsBar(context, {}) { added = true }
+    assertEquals(ACTION_BAR_ELEVATION.dpf, header.root.elevation, 0f)
+    val title = header.root.tree()
+      .filterIsInstance<TextView>()
+      .single { View.VISIBLE == it.visibility }
+    assertEquals(context.getString(R.string.tab_contacts), title.text.toString())
+    val buttons = header.root.tree()
       .filterIsInstance<ImageButton>()
-      .first { it.drawable is ContactsAddDrawable }
-    assertEquals(context.getString(R.string.contacts_add_friend), action.contentDescription)
-    for (position in listOf(0f, .25f, .8f, .5f, 1f)) {
-      header.slide(position)
-      assertEquals(position, (action.drawable as ContactsAddDrawable).progress, 0f)
-    }
-    header.selectTab(1)
-    assertEquals(context.getString(R.string.group_chats_create), action.contentDescription)
+      .toList()
+    assertEquals(2, buttons.size)
+    val action = buttons.single { context.getString(R.string.contacts_add_friend) == it.contentDescription }
+    assertTrue(action.performClick())
+    assertTrue(added)
   }
 }

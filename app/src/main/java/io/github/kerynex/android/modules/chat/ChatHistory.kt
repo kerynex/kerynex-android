@@ -1,6 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -10,7 +11,10 @@ import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.local.*
 import io.github.kerynex.android.modules.theme.*
+import io.github.kerynex.android.util.ViewUtils.cancelHighlightBlink
+import io.github.kerynex.android.util.ViewUtils.highlightBlink
 import io.github.kerynex.android.widgets.*
+import java.lang.ref.WeakReference
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +34,8 @@ internal class ChatHistory(
   private val latest: View,
   private val loading: View,
   private val bubbles: MessageBubbles,
-  scope: CoroutineScope
+  scope: CoroutineScope,
+  private val afterTransition: (() -> Unit) -> Unit
 ) : RecyclerView.OnScrollListener() {
   private val layout = object : LinearLayoutManager(list.context, LinearLayoutManager.VERTICAL, true) {
     // Anchor to the final bottom edge. A status row moves the top and changes the height
@@ -38,10 +43,12 @@ internal class ChatHistory(
     override fun isAutoMeasureEnabled() = false
   }
   private val arrivals = ChatItemAnimator()
-  private val adapter = ChatRowsAdapter(scope)
+  private val adapter = ChatRowsAdapter(scope, presenter::toggleSelection)
   private var ids = emptyList<Long?>()
   private var previous: ChatUiState? = null
   private var pending: ReadingPosition? = null
+  private var selectedDuringRestore: Long? = null
+  private var highlightedRow: WeakReference<View>? = null
   private var ready = false
   private var restoring = false
   private var shown = false
@@ -95,19 +102,87 @@ internal class ChatHistory(
 
   suspend fun start(explicit: Long) {
     val restored = presenter.restore()
+    if (closed || presenter.groupExited.value) {
+      return
+    }
     if (ready) {
       // The user already sent a message while the saved position was being read.
       presenter.remember(null)
       return
     }
+    ready = true
+    selectedDuringRestore?.let { id ->
+      selectedDuringRestore = null
+      revealSelected(id)
+      return
+    }
     restoring = 0L == explicit && null != restored
     pending = if (0 < explicit) ReadingPosition(explicit, 0) else restored
-    ready = true
     pending?.let {
       locating = true
       presenter.revealMessage(it.message, restoring = restoring)
     }
     render(presenter.uiState.value)
+  }
+
+  fun revealSelected(id: Long) {
+    if (closed || presenter.groupExited.value || 0L >= id) {
+      return
+    }
+    if (!ready) {
+      // A restored search page may return before the underlying chat has read its anchor.
+      selectedDuringRestore = id
+      return
+    }
+    if (submitted || layingOut) {
+      // A stale layout must neither save its anchor nor consume this selection.
+      ++generation
+      submitted = false
+      layingOut = false
+      previous = null
+    }
+    stopHighlight()
+    pendingSave = false
+    restoring = false
+    pending = null
+    followSend = false
+    locating = true
+    list.stopScroll()
+    presenter.revealMessage(id)
+    val state = presenter.uiState.value
+    if (locating && !state.isLocatingMessage) {
+      // A synchronous cache hit can resolve to the same ID as the interrupted restore.
+      render(state)
+    }
+  }
+
+  private fun stopHighlight() {
+    highlightedRow?.get()
+      ?.cancelHighlightBlink()
+    highlightedRow = null
+  }
+
+  private fun highlightMessage(target: Long) {
+    stopHighlight()
+    // Locate immediately, then recheck the binding once the departing search page no longer covers it.
+    afterTransition {
+      val index = ids.indexOf(target)
+      if (closed || 0 > index || presenter.groupExited.value) {
+        return@afterTransition
+      }
+      val row = layout.findViewByPosition(index) ?: return@afterTransition
+      if (!row.isShown || index != list.getChildAdapterPosition(row)) {
+        return@afterTransition
+      }
+      val accent = row.context.colors.chatHighlight
+      highlightedRow = WeakReference(row)
+      row.highlightBlink(
+        colorBeg = ColorUtils.setAlphaComponent(accent, 0),
+        colorEnd = accent,
+        duration = 960L,
+        times = 2
+      )
+    }
   }
 
   private fun anchor(): ReadingPosition? {
@@ -127,7 +202,7 @@ internal class ChatHistory(
   }
 
   fun save() {
-    if (closed) {
+    if (closed || presenter.groupExited.value) {
       return
     }
     if (submitted && !locating && !layingOut && null == pending && ids.isNotEmpty()) {
@@ -141,7 +216,12 @@ internal class ChatHistory(
     }
   }
 
+  fun showSelection(state: ChatSelection) {
+    adapter.showSelection(state)
+  }
+
   fun sent() {
+    selectedDuringRestore = null
     ready = true
     restoring = false
     locating = false
@@ -177,6 +257,9 @@ internal class ChatHistory(
     val target = state.scrollToMessageId
     val previousState = previous
     if (null != target && 0 > ChatMessageIndex.remoteIndexOf(state.messages, target)) {
+      // Targets are published with their row. A later snapshot without it means it was removed.
+      pending = null
+      presenter.consumeScrollTarget(target)
       return
     }
     if (locating) {
@@ -256,14 +339,19 @@ internal class ChatHistory(
         keep = null
       }
       layingOut = rows.isNotEmpty()
-      fun finishLayout() {
+      fun finishLayout(retry: Boolean = true) {
         if (closed || generation != ticket) {
           return
         }
         val row = target?.let { layout.findViewByPosition(ids.indexOf(it)) }
-        if (null != target && (null == row || 0 >= list.height || 0 >= row.height)) {
-          // A committed diff can precede the first usable viewport. Keep the target until it is laid out.
+        if (null != target && 0 >= list.height) {
+          // A covered page has no usable viewport until it is shown again.
           list.doOnNextLayout { finishLayout() }
+          return
+        }
+        if (null != target && retry && (null == row || 0 >= row.height)) {
+          // A removal or interrupted scroll may leave no holder and no further layout pass.
+          list.postOnAnimation { finishLayout(false) }
           return
         }
         pending = null
@@ -275,13 +363,9 @@ internal class ChatHistory(
           loading.isVisible = false
           reveal.play()
         }
-        if (null != target && null != row) {
-          if (highlight) {
-            row.alpha = 0.55f
-            row.animate()
-              .alpha(1f)
-              .setDuration(350)
-              .start()
+        if (null != target) {
+          if (highlight && null != row && 0 < row.height && !presenter.groupExited.value && target == presenter.uiState.value.scrollToMessageId) {
+            highlightMessage(target)
           }
           presenter.consumeScrollTarget(target)
         }
@@ -320,6 +404,7 @@ internal class ChatHistory(
       presenter.remember(keep)
     }
     closed = true
+    stopHighlight()
     reveal.cancel()
     list.removeOnScrollListener(this)
     list.itemAnimator = null

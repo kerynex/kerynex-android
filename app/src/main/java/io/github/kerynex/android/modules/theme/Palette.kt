@@ -2,36 +2,78 @@ package io.github.kerynex.android.modules.theme
 
 import android.content.Context
 import android.content.res.Configuration
+import io.github.kerynex.android.R
 
-internal class Palette(dark: Boolean) {
-  val primary = if (dark) 0xFFB99BFF.toInt() else 0xFF7638E6.toInt()
-  val onPrimary = if (dark) 0xFF21084A.toInt() else 0xFFFFFFFF.toInt()
-  val primaryContainer = if (dark) 0xFF30204F.toInt() else 0xFFF0E9FF.toInt()
-  val onPrimaryContainer = if (dark) 0xFFECE2FF.toInt() else 0xFF351272.toInt()
-  val secondary = if (dark) 0xFFA3A3A3.toInt() else 0xFF64748B.toInt()
-  val onSecondary = if (dark) 0xFF0A0A0A.toInt() else 0xFFFFFFFF.toInt()
-  val secondaryContainer = if (dark) 0xFF262626.toInt() else 0xFFF1F5F9.toInt()
-  val onSecondaryContainer = if (dark) 0xFFE5E5E5.toInt() else 0xFF334155.toInt()
-  val tertiary = if (dark) 0xFF67E0E6.toInt() else 0xFF06B6D4.toInt()
-  val onTertiary = if (dark) 0xFF062F36.toInt() else 0xFFFFFFFF.toInt()
-  val tertiaryContainer = if (dark) 0xFF12373D.toInt() else 0xFFE0F7FA.toInt()
-  val onTertiaryContainer = if (dark) 0xFFCCFBF1.toInt() else 0xFF164E63.toInt()
-  val background = if (dark) 0xFF0A0A0A.toInt() else 0xFFFFFFFF.toInt()
-  val onBackground = if (dark) 0xFFFAFAFA.toInt() else 0xFF0A0A0A.toInt()
-  val surface = if (dark) 0xFF141414.toInt() else 0xFFFFFFFF.toInt()
-  val onSurface = if (dark) 0xFFFAFAFA.toInt() else 0xFF0A0A0A.toInt()
-  val surfaceVariant = if (dark) 0xFF262626.toInt() else 0xFFF5F5F5.toInt()
-  val onSurfaceVariant = if (dark) 0xFFA3A3A3.toInt() else 0xFF737373.toInt()
-  val outline = if (dark) 0xFF262626.toInt() else 0xFFE5E5E5.toInt()
-  val outlineVariant = if (dark) 0xFF3A3A3A.toInt() else 0xFFF1F5F9.toInt()
-  val error = if (dark) 0xFFF87171.toInt() else 0xFFEF4444.toInt()
-  val onError = if (dark) 0xFF450A0A.toInt() else 0xFFFFFFFF.toInt()
-  val errorContainer = if (dark) 0xFF3F1212.toInt() else 0xFFFEE2E2.toInt()
-  val onErrorContainer = if (dark) 0xFFFECACA.toInt() else 0xFF991B1B.toInt()
+internal class Palette private constructor(context: Context) {
+  val primary = context.getColor(R.color.kx_primary)
+  val onPrimary = context.getColor(R.color.kx_on_primary)
+  val primaryContainer = context.getColor(R.color.kx_primary_container)
+  val onPrimaryContainer = context.getColor(R.color.kx_on_primary_container)
+  val secondary = context.getColor(R.color.kx_secondary)
+  val onSecondary = context.getColor(R.color.kx_on_secondary)
+  val secondaryContainer = context.getColor(R.color.kx_secondary_container)
+  val onSecondaryContainer = context.getColor(R.color.kx_on_secondary_container)
+  val tertiary = context.getColor(R.color.kx_tertiary)
+  val onTertiary = context.getColor(R.color.kx_on_tertiary)
+  val tertiaryContainer = context.getColor(R.color.kx_tertiary_container)
+  val onTertiaryContainer = context.getColor(R.color.kx_on_tertiary_container)
+  val background = context.getColor(R.color.kx_background)
+  val onBackground = context.getColor(R.color.kx_on_background)
+  val surface = context.getColor(R.color.kx_surface)
+  val elevatedSurface = context.getColor(R.color.kx_elevated_surface)
+  val searchSurface = context.getColor(R.color.kx_search_surface)
+  val searchReveal = context.getColor(R.color.kx_search_reveal)
+  val barShadow = context.getColor(R.color.kx_bar_shadow)
+  val onSurface = context.getColor(R.color.kx_on_surface)
+  val surfaceVariant = context.getColor(R.color.kx_surface_variant)
+  val onSurfaceVariant = context.getColor(R.color.kx_on_surface_variant)
+  val outline = context.getColor(R.color.kx_outline)
+  val outlineVariant = context.getColor(R.color.kx_outline_variant)
+  val error = context.getColor(R.color.kx_error)
+  val onError = context.getColor(R.color.kx_on_error)
+  val errorContainer = context.getColor(R.color.kx_error_container)
+  val onErrorContainer = context.getColor(R.color.kx_on_error_container)
+  val ripple = context.getColor(R.color.kx_ripple)
+  val primaryDisabled = context.getColor(R.color.kx_primary_disabled)
+  val onPrimaryDisabled = context.getColor(R.color.kx_on_primary_disabled)
+
+  val white = context.getColor(R.color.kx_white)
+  val black = context.getColor(R.color.kx_black)
+  val transparent = context.getColor(R.color.kx_transparent)
+  val avatarCameraTile = context.getColor(R.color.kx_avatar_camera_tile)
+  val avatarShutter = context.getColor(R.color.kx_avatar_shutter)
+  val avatarAlbumScrim = context.getColor(R.color.kx_avatar_album_scrim)
+  val cropScrim = context.getColor(R.color.kx_crop_scrim)
+  val cropHintText = context.getColor(R.color.kx_crop_hint_text)
+  val cropHintBackground = context.getColor(R.color.kx_crop_hint_background)
+  val scannerScrim = context.getColor(R.color.kx_scanner_scrim)
+  val scannerHintBackground = context.getColor(R.color.kx_scanner_hint_background)
+
+  val chatMediaControlsScrim = context.getColor(R.color.kx_chat_media_controls_scrim)
+  val chatRecordingTrack = context.getColor(R.color.kx_chat_recording_track)
+  val chatRecordingBackdrop = context.getColor(R.color.kx_chat_recording_backdrop)
+  val chatSelectedRow = context.getColor(R.color.kx_chat_selected_row)
+  val chatHighlight = context.getColor(R.color.kx_chat_highlight)
+
+  companion object {
+    // Cache only resolved color values. The activity and its resources can change independently.
+    @Volatile private var day: Palette? = null
+    @Volatile private var night: Palette? = null
+
+    fun from(context: Context): Palette {
+      return if (context.isNightMode) {
+        night ?: Palette(context)
+          .also { night = it }
+      } else {
+        day ?: Palette(context)
+          .also { day = it }
+      }
+    }
+  }
 }
 
-private val day = Palette(false)
-private val night = Palette(true)
+internal val Context.isNightMode: Boolean
+  get() = Configuration.UI_MODE_NIGHT_YES == (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
 
 internal val Context.colors: Palette
-  get() = if (Configuration.UI_MODE_NIGHT_YES == (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)) night else day
+  get() = Palette.from(this)

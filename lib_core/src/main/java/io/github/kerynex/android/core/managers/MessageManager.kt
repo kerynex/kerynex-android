@@ -1,5 +1,8 @@
 package io.github.kerynex.android.core.managers
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.client.MessageApi
 import io.github.kerynex.android.core.TextEntityData
 import io.github.kerynex.android.core.withDetectedLinks
@@ -13,6 +16,8 @@ import io.github.kerynex.android.local.LocalDataStore
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
+
+const val MAX_DELETE_MESSAGES = 200
 
 @Singleton
 class MessageManager @Inject constructor(
@@ -53,30 +58,30 @@ class MessageManager @Inject constructor(
   ): MessagePageData {
     val convId = conversationId.toLongOrNull()
       ?: return MessagePageData(emptyList(), emptyList(), hasMore = false)
+    val version = localDataStore.historyVersion(convId)
     val page = messageApi.getMessagePage(convId, limit, beforeId, afterId)
-    localDataStore.upsertUsers(page.relatedUsers)
-    localDataStore.upsertMessages(page.messages)
-    return page
+    currentCoroutineContext()
+      .ensureActive()
+    return if (localDataStore.acceptHistory(convId, version, page.messages, page.relatedUsers)) {
+      page
+    } else {
+      MessagePageData(emptyList(), emptyList(), hasMore = false)
+    }
   }
 
   suspend fun fetchMessage(conversation: Long, message: Long): MessageData {
+    val version = localDataStore.historyVersion(conversation)
     val item = messageApi.getMessage(conversation, message)
+    currentCoroutineContext()
+      .ensureActive()
     require(item.conversationId == conversation.toString() && message == item.messageId)
-    localDataStore.upsertMessage(item)
+    check(localDataStore.acceptHistory(conversation, version, listOf(item)))
     return item
   }
 
   suspend fun recoverIncompleteStreams(conversationId: Long): Int {
-    var recovered = 0
-    localDataStore.listIncompleteStreamMessages(conversationId)
-      .forEach { cached ->
-        runCatching { messageApi.getMessage(conversationId, cached.messageId) }
-          .onSuccess { current ->
-            localDataStore.upsertMessage(current)
-            recovered += 1
-          }
-      }
-    return recovered
+    val session = io.github.kerynex.android.core.NotificationSession.current(secureStorage) ?: return 0
+    return io.github.kerynex.android.client.recoverStreams(messageApi, localDataStore, secureStorage, session, conversationId)
   }
 
   fun getLocalMessages(conversationId: String): List<LocalMessageData> {
@@ -187,7 +192,7 @@ class MessageManager @Inject constructor(
 
   suspend fun sendQueuedMessage(message: LocalMessageData): Long {
     return try {
-      val id = sendLocalMessageToServer(message)
+      val id = messageApi.sendMessage(message)
       localDataStore.markLocalMessageSent(message.clientMessageId, id)
       id
     } catch (x: Throwable) {
@@ -232,7 +237,7 @@ class MessageManager @Inject constructor(
   }
 
   suspend fun sendReplyMessage(conversationId: Long, text: String, replyToMessageId: Long): Long =
-    messageApi.sendReplyMessage(conversationId, text, replyToMessageId)
+    sendQueuedMessage(enqueueTextMessage(conversationId, text, replyToMessageId))
 
   suspend fun sendImageMessage(conversationId: Long, fileId: String, width: Int, height: Int): Long {
     return sendQueuedMessage(enqueueImageMessage(conversationId, fileId, width, height))
@@ -274,14 +279,34 @@ class MessageManager @Inject constructor(
     localDataStore.recallMessage(conversationId, messageId)
   }
 
-  suspend fun deleteMessages(conversationId: Long, messageIds: List<Long>) {
-    messageApi.deleteMessages(conversationId, messageIds)
-    localDataStore.deleteMessages(conversationId, messageIds)
+  suspend fun deleteMessages(
+    conversationId: Long,
+    messageIds: List<Long>,
+    session: NotificationSession? = null
+  ) {
+    if (messageIds.isEmpty()) {
+      return
+    }
+    val owner = session ?: checkNotNull(NotificationSession.current(secureStorage))
+    val unique = messageIds.distinct()
+    messageApi.deleteMessages(conversationId, unique, owner)
+    currentCoroutineContext()
+      .ensureActive()
+    synchronized(secureStorage) {
+      check(owner.matches(secureStorage))
+      localDataStore.deleteMessages(conversationId, unique)
+    }
   }
 
-  suspend fun deleteHistory(conversationId: Long, upToMessageId: Long) {
-    messageApi.deleteHistory(conversationId, upToMessageId)
-    localDataStore.deleteHistory(conversationId, upToMessageId)
+  suspend fun deleteHistory(conversationId: Long, upToMessageId: Long, session: NotificationSession) {
+    require(0L < upToMessageId)
+    messageApi.deleteHistory(conversationId, upToMessageId, session)
+    currentCoroutineContext()
+      .ensureActive()
+    synchronized(secureStorage) {
+      check(session.matches(secureStorage))
+      localDataStore.deleteHistory(conversationId, upToMessageId)
+    }
   }
 
   suspend fun submitCardAction(
@@ -290,56 +315,4 @@ class MessageManager @Inject constructor(
     actionData: String,
     verb: String? = null
   ): String = messageApi.submitCardAction(conversationId, messageId, actionData, verb)
-
-  private suspend fun sendLocalMessageToServer(message: LocalMessageData): Long {
-    val conversationId = message.conversationId.toLong()
-    return when (val content = message.content) {
-      is MessageContent.Text -> messageApi.sendMessage(
-        conversationId = conversationId,
-        text = content.text,
-        clientMessageId = message.clientMessageId,
-        replyToMessageId = message.replyToMessageId,
-        entities = content.entities
-      )
-      is MessageContent.Image -> messageApi.sendImageMessage(
-        conversationId = conversationId,
-        image = content,
-        clientMessageId = message.clientMessageId
-      )
-      is MessageContent.File -> messageApi.sendFileMessage(
-        conversationId = conversationId,
-        file = content,
-        clientMessageId = message.clientMessageId
-      )
-      is MessageContent.Audio -> messageApi.sendAudioMessage(
-        conversationId = conversationId,
-        fileId = content.fileId,
-        durationMs = content.durationMs,
-        sizeBytes = content.sizeBytes,
-        clientMessageId = message.clientMessageId
-      )
-      is MessageContent.Video -> messageApi.sendVideoMessage(
-        conversationId = conversationId,
-        fileId = content.fileId,
-        width = content.width,
-        height = content.height,
-        durationMs = content.durationMs,
-        thumbnailFileId = content.thumbnailFileId,
-        sizeBytes = content.sizeBytes,
-        clientMessageId = message.clientMessageId
-      )
-      is MessageContent.Markdown -> messageApi.sendMarkdownMessage(
-        conversationId = conversationId,
-        rawMarkdown = content.text,
-        clientMessageId = message.clientMessageId
-      )
-      is MessageContent.Card -> messageApi.sendCardMessage(
-        conversationId = conversationId,
-        cardJson = content.json,
-        fallbackText = content.fallbackText,
-        clientMessageId = message.clientMessageId
-      )
-      else -> throw IllegalArgumentException("Unsupported local message content: ${content.javaClass.simpleName}")
-    }
-  }
 }

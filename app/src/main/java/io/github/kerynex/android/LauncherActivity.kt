@@ -5,8 +5,11 @@ import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.addCallback
@@ -28,6 +31,7 @@ import io.github.kerynex.android.core.*
 import io.github.kerynex.android.core.managers.AgentManager
 import io.github.kerynex.android.core.managers.UserManager
 import io.github.kerynex.android.ktv.widget.ActivityLayout
+import io.github.kerynex.android.modules.agents.AgentAdminActivity
 import io.github.kerynex.android.modules.chat.ChatActivity
 import io.github.kerynex.android.modules.friends.FriendRequestsActivity
 import io.github.kerynex.android.modules.groups.*
@@ -46,6 +50,8 @@ import javax.inject.Inject
 import javax.inject.Provider
 import kotlinx.coroutines.*
 
+private const val SEARCH_QUERIES = "search_queries"
+
 @AndroidEntryPoint
 class LauncherActivity : AppCompatActivity() {
   @Inject lateinit var providers: Providers
@@ -60,6 +66,8 @@ class LauncherActivity : AppCompatActivity() {
 
   private lateinit var pages: ActivityLayout
   private lateinit var fullscreen: FullscreenWindow
+  private lateinit var reveal: ThemeReveal
+  private var mountedNight = false
   private var started = false
   private var foreground: NotificationHelper? = null
   private var connected: SyncManager? = null
@@ -182,10 +190,10 @@ class LauncherActivity : AppCompatActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
     pages = ActivityLayout(this)
     fullscreen = FullscreenWindow(window, pages)
-    pages.setBackgroundColor(colors.background)
+    reveal = ThemeReveal(pages)
+    updateWindowTheme()
     // Keep the launch window until the account check selects a real page.
     pages.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
       override fun onPreDraw(): Boolean {
@@ -222,6 +230,7 @@ class LauncherActivity : AppCompatActivity() {
       false
     }
     onBackPressedDispatcher.addCallback(this) {
+      reveal.cancel()
       val active = pages.currentActivity as? BaseActivity
       if ((active?.interceptBack() ?: false) || pages.onBackPressed()) {
         return@addCallback
@@ -238,7 +247,11 @@ class LauncherActivity : AppCompatActivity() {
     }
     pending = NotificationDestination.from(intent)
     lifecycleScope.launch {
-      val signedIn = withContext(Dispatchers.IO) { storage.hasTokens() && 0 < storage.getUserId() }
+      val account = async(Dispatchers.IO) { storage.hasTokens() && 0 < storage.getUserId() }
+      (application as KerynexApp).themeReady.await()
+      // Before onStart AppCompat can update resources without a configuration callback.
+      refreshNightMode()
+      val signedIn = account.await()
       val previous = savedInstanceState?.takeIf { signedIn && storage.notificationSession() == it.getString("session") }
       if (!signedIn && !preferences.currentSettings().introCompleted) {
         pages.bind(IntroActivity(savedInstanceState?.getInt("intro_page") ?: 0), emptyList())
@@ -246,9 +259,17 @@ class LauncherActivity : AppCompatActivity() {
           pages.start()
         }
       } else {
-        authenticate(signedIn, previous?.getStringArrayList("stack")
+        val restored = previous?.getStringArrayList("stack")
           ?.drop(1)
-          .orEmpty())
+          .orEmpty()
+        authenticate(signedIn, restored)
+        val queries = previous?.getBundle(SEARCH_QUERIES)
+        if (null != queries && restored == pages.routes.drop(1)) {
+          forEachSearch { page ->
+            queries.getString(page.route)
+              ?.let { page.query = it }
+          }
+        }
       }
       pages.doOnPreDraw {
         pages.post {
@@ -311,6 +332,7 @@ class LauncherActivity : AppCompatActivity() {
   }
 
   internal fun authenticate(signedIn: Boolean, restored: List<String> = emptyList()) {
+    reveal.cancel()
     currentFocus?.hideIme()
     session = if (signedIn) storage.notificationSession() else null
     if (!signedIn) {
@@ -322,6 +344,7 @@ class LauncherActivity : AppCompatActivity() {
     val stack = if (null != target) listOf(target) else restored
     // Old saved stacks can include the former Settings and Group chats landing pages.
     val section = when (stack.firstOrNull()) {
+      Routes.AGENT_SEARCH   -> Routes.AGENT_SEARCH
       Routes.GROUP_CHATS    -> Routes.GROUP_CHATS
       Routes.SETTINGS,
       Routes.ACCOUNT_SECURITY,
@@ -332,10 +355,19 @@ class LauncherActivity : AppCompatActivity() {
       Routes.LANGUAGE_SETTINGS,
       Routes.CACHE,
       Routes.ABOUT          -> Routes.SETTINGS
-      else                  -> null
+      else                  -> stack.firstOrNull()
+        ?.substringBefore('/')
+        ?.takeIf { Routes.AGENT_ADMIN == it }
     }
     val root = if (signedIn) HomeActivity(section) else LoginActivity()
-    pages.replaceRoot(root, stack.mapNotNull(::page), started)
+    // Restore the caller before binding its search callbacks. Never keep the previous host alive.
+    val restoredPages = buildList<BaseActivity> {
+      for (route in stack) {
+        val caller = lastOrNull() ?: root
+        page(route, caller)?.let { add(it) }
+      }
+    }
+    pages.replaceRoot(root, restoredPages, started)
     if (signedIn) {
       val owner = session
       lifecycleScope.launch {
@@ -359,17 +391,25 @@ class LauncherActivity : AppCompatActivity() {
     (pages.currentActivity as? BaseActivity)?.navigateTo(route)
   }
 
-  internal fun page(route: String): BaseActivity? = when (route.substringBefore('?')
+  internal fun page(route: String, caller: BaseActivity? = pages.currentActivity as? BaseActivity): BaseActivity? = when (route.substringBefore('?')
     .substringBefore('/')) {
     "chat"                 -> ChatActivity(route.substringAfter('/')
       .substringBefore('?'), route.substringAfter("messageId=", "")
         .toLongOrNull() ?: 0)
+    Routes.AGENT_SEARCH    -> (caller as? HomeActivity)?.agentSearch()
+    Routes.CHAT_SEARCH     -> (caller as? ChatActivity)
+      ?.takeIf { it.route == Routes.chatRoute(route.substringAfter('/')) }
+      ?.searchPage()
     "group_detail"         -> route.substringAfter('/')
       .toIntOrNull()
       ?.let(::GroupDetailActivity)
     "search"               -> SearchActivity(route.endsWith("=users"))
     Routes.FRIEND_REQUESTS -> FriendRequestsActivity()
     Routes.CREATE_GROUP    -> CreateGroupActivity()
+    Routes.AGENT_ADMIN     -> route.substringAfter('/')
+      .toIntOrNull()
+      ?.takeIf { 0 <= it }
+      ?.let(::AgentAdminActivity)
     Routes.USER_PROFILE    -> route.substringAfter('/')
       .toIntOrNull()
       ?.takeIf { 0 < it }
@@ -388,6 +428,57 @@ class LauncherActivity : AppCompatActivity() {
     else                   -> null
   }
 
+  internal fun toggleTheme(source: View) {
+    if (!started || isFinishing || isDestroyed || reveal.isRunning || !source.isAttachedToWindow ||
+      pages.currentActivity !is HomeActivity) {
+      return
+    }
+    val dark = !isNightMode
+    reveal.start(source) {
+      val write = (application as KerynexApp).changeNightMode(dark)
+      refreshNightMode()
+      lifecycleScope.launch {
+        try {
+          write.await()
+        } catch (x: Throwable) {
+          ensureActive()
+          if (x !is java.io.IOException) {
+            throw x
+          }
+          notice(getString(R.string.theme_save_failed))
+        }
+      }
+    }
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (MotionEvent.ACTION_DOWN == event.actionMasked && ::reveal.isInitialized && reveal.isRunning) {
+      // Finish the reveal before forwarding a new gesture to the underlying controls.
+      reveal.cancel()
+    }
+    return super.dispatchTouchEvent(event)
+  }
+
+  private fun updateWindowTheme() {
+    mountedNight = isNightMode
+    enableEdgeToEdge()
+    window.setBackgroundDrawable(ColorDrawable(colors.background))
+    pages.setBackgroundColor(colors.background)
+  }
+
+  private fun refreshNightMode() {
+    if (mountedNight == isNightMode) {
+      return
+    }
+    updateWindowTheme()
+    when (val current = pages.currentActivity) {
+      null            -> Unit
+      is HomeActivity -> pages.replaceRoot(current.themedCopy(), emptyList(), started)
+      // A system change while following the OS can occur on any page, including a camera preview.
+      else            -> recreate()
+    }
+  }
+
   internal fun previewLanguage(target: android.content.Context, tag: String) {
     (pages.lastMatching { it is HomeActivity } as? HomeActivity)
       ?.prepareLanguage(target, tag)
@@ -401,6 +492,10 @@ class LauncherActivity : AppCompatActivity() {
   override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
     super.onConfigurationChanged(newConfig)
     if (::pages.isInitialized) {
+      if (mountedNight != isNightMode) {
+        refreshNightMode()
+        return
+      }
       if (started) {
         fullscreen.resume()
       }
@@ -413,9 +508,22 @@ class LauncherActivity : AppCompatActivity() {
     }
   }
 
+  // An agent search can be covered by a chat and a second, conversation-specific search.
+  private fun forEachSearch(action: (SearchActivity) -> Unit) {
+    for (route in pages.routes) {
+      val page = pages.lastMatching { it is SearchActivity && route == it.route }
+      if (page is SearchActivity) {
+        action(page)
+      }
+    }
+  }
+
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
     (pages.currentActivity as? IntroActivity)?.let { outState.putInt("intro_page", it.selectedPage) }
+    val queries = Bundle()
+    forEachSearch { queries.putString(it.route, it.query) }
+    outState.putBundle(SEARCH_QUERIES, queries)
     outState.putString("session", session)
     outState.putStringArrayList("stack", ArrayList(pages.routes))
   }
@@ -515,6 +623,7 @@ class LauncherActivity : AppCompatActivity() {
   }
 
   override fun onStop() {
+    reveal.cancel()
     started = false
     pages.stop()
     fullscreen.restore()
@@ -522,6 +631,7 @@ class LauncherActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    reveal.cancel()
     if (connected?.onForceLogout === logout) {
       connected?.onForceLogout = null
     }

@@ -1,6 +1,12 @@
 package io.github.kerynex.android.modules.groups
 
 import io.github.kerynex.android.core.MediaPurpose
+import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.managers.ConversationManager
+import io.github.kerynex.android.widgets.businessErrorResource
+import io.github.kerynex.android.R
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ContactData
@@ -13,6 +19,7 @@ import io.github.kerynex.android.core.managers.GroupManager
 import io.github.kerynex.android.core.managers.MediaManager
 import io.github.kerynex.android.core.managers.UserManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,11 +41,14 @@ data class GroupDetailUiState(
   val isExiting: Boolean = false,
   val removingMemberIds: Set<Int> = emptySet(),
   val error: String? = null,
+  val muted: Boolean? = null,
+  val updatingMute: Boolean = false,
   val leftGroup: Boolean = false
 )
 
 class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
   private val groupManager: GroupManager,
+  private val conversations: ConversationManager,
   private val contactManager: ContactManager,
   private val mediaManager: MediaManager,
   private val userManager: UserManager,
@@ -51,6 +61,10 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     fun create(groupId: Int): GroupDetailPresenter
   }
 
+  private val session = scope.async(Dispatchers.IO) { NotificationSession.current(secureStorage) }
+  private val notices = Channel<Int>(Channel.CONFLATED)
+  internal val muteNotices = notices.receiveAsFlow()
+
   val groupExited = appEventBus.watchGroupExit(scope, groupId.toLong())
   private val _uiState = MutableStateFlow(
     GroupDetailUiState(currentUserId = secureStorage.getUserId())
@@ -59,6 +73,43 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
 
   init {
     loadGroupDetail()
+  }
+
+  internal fun updateMute(requested: Boolean?) {
+    val state = _uiState.value
+    if (state.leftGroup || state.updatingMute) {
+      return
+    }
+    _uiState.update { it.copy(updatingMute = true) }
+    scope.launch(Dispatchers.IO) {
+      val login = session.await() ?: return@launch
+      try {
+        if (!login.matches(secureStorage)) {
+          return@launch
+        }
+        val id = groupId.toLong()
+        val muted = if (null == requested) {
+          conversations.getMutePreference(id, login) ?: false
+        } else {
+          if (requested) {
+            conversations.muteConversation(id, login)
+          } else {
+            conversations.unmuteConversation(id, login)
+          }
+          requested
+        }
+        ensureActive()
+        if (login.matches(secureStorage)) {
+          _uiState.update { it.copy(muted = muted, updatingMute = false) }
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        if (login.matches(secureStorage)) {
+          _uiState.update { it.copy(updatingMute = false) }
+          notices.trySend(x.businessErrorResource() ?: R.string.request_error)
+        }
+      }
+    }
   }
 
   fun loadGroupDetail() {
@@ -81,11 +132,14 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
         ensureActive()
         // A concurrent member or group edit takes precedence over this older snapshot.
         _uiState.update { current ->
-          if (current !== pending) {
+          if (current.copy(muted = pending.muted, updatingMute = pending.updatingMute) != pending) {
             current.copy(isLoading = false)
           } else {
             current.copy(group = group, members = members, memberProfiles = memberProfiles, contacts = contacts, isLoading = false)
           }
+        }
+        if (null == _uiState.value.muted) {
+          updateMute(null)
         }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {

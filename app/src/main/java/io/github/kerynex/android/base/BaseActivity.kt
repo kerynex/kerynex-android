@@ -108,11 +108,11 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     button
   }
 
-  protected fun choose(title: Int, choices: List<Pair<String, () -> Unit>>) {
+  protected fun choose(title: Int, choices: List<Pair<String, () -> Unit>>, renderEmoji: Boolean = false) {
     val menu = host.items()
     menu.showRows(choices.mapIndexed { index, (title, action) ->
       ListRow(index.toString(), title) {
-        host.entry(title) {
+        host.entry(title, renderEmoji = renderEmoji) {
           dialog?.dismiss()
           action()
         }

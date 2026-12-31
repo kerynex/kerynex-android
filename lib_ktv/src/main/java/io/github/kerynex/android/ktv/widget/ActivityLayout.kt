@@ -347,8 +347,14 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
         }
         observer.removeOnPreDrawListener(this)
         if (page.drawsOwnTransition) {
-          motion.duration = if (opening) 260L else (240L * initial).toLong()
-          motion.interpolator = PathInterpolator(.24f, 0f, .18f, 1f)
+          val linear = page.linearTransitionMillis(opening)
+          val duration = linear ?: if (opening) 260L else 240L
+          motion.duration = if (opening) duration else (duration * initial).toLong()
+          motion.interpolator = if (null == linear) {
+            PathInterpolator(.24f, 0f, .18f, 1f)
+          } else {
+            LinearInterpolator()
+          }
           motion.start()
           return true
         }

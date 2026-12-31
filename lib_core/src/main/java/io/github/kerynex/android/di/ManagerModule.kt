@@ -91,9 +91,11 @@ object ManagerModule {
   @Singleton
   fun provideAgentManager(
     agentApi: AgentApi,
-    localDataStore: LocalDataStore
+    localDataStore: LocalDataStore,
+    storage: SecureStorage,
+    events: io.github.kerynex.android.core.AppEventBus
   ): AgentManager =
-    AgentManager(agentApi, localDataStore)
+    AgentManager(agentApi, localDataStore, storage, events)
 
   @Provides
   @Singleton

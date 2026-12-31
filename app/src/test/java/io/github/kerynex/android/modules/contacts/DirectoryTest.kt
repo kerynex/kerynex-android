@@ -2,20 +2,17 @@ package io.github.kerynex.android.modules.contacts
 
 import io.github.kerynex.android.core.GroupData
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DirectoryTest {
   @Test
-  fun swipesStayInsideTheDirectoryUntilTheOuterEdge() {
-    val first = { direction: Int -> 1 == direction }
-    val second = { direction: Int -> -1 == direction }
-    assertEquals(DirectoryDrag.WAIT, directoryDrag(4f, 8f, 8, first))
-    assertEquals(DirectoryDrag.INNER, directoryDrag(12f, 26f, 8, first))
-    assertEquals(DirectoryDrag.INNER, directoryDrag(-32f, 4f, 8, first))
-    assertEquals(DirectoryDrag.OUTER, directoryDrag(32f, 4f, 8, first))
-    assertEquals(DirectoryDrag.INNER, directoryDrag(32f, 4f, 8, second))
-    assertEquals(DirectoryDrag.OUTER, directoryDrag(-32f, 4f, 8, second))
+  fun directoryStartsWithOnlyContactsExpanded() {
+    val initial = DirectoryExpansion()
+    assertFalse(initial.groups)
+    assertTrue(initial.contacts)
   }
 
   @Test

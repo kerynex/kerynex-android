@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -11,35 +12,106 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.view.inspector.WindowInspectorCompat
 import io.github.kerynex.android.*
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Routes
 import io.github.kerynex.android.core.*
 import io.github.kerynex.android.local.*
+import io.github.kerynex.android.modules.search.SearchActivity
 import io.github.kerynex.android.widgets.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatInteractionTest {
-  @Test
-  fun localSearchHidesComposerAndRestoresItsDraft() = onHost {
-    openChat()
-    fun LauncherActivity.editor(hint: Int) = front.tree()
-      .filterIsInstance<EditText>()
-      .firstOrNull { it.isShown && getString(hint) == it.hint?.toString() }
+  private val conversation = "920001000009"
+  private val LauncherActivity.history: RecyclerView
+    get() = front.tree()
+      .filterIsInstance<RecyclerView>()
+      .first { (it.layoutManager as? LinearLayoutManager)?.reverseLayout ?: false }
+
+  private fun LauncherActivity.editor(hint: Int) = front.tree()
+    .filterIsInstance<EditText>()
+    .firstOrNull { it.isShown && getString(hint) == it.hint?.toString() }
+
+  private fun LauncherActivity.searchKeyboardVisible() = ViewCompat.getRootWindowInsets(front)
+    ?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
+
+  private fun ActivityScenario<LauncherActivity>.hideSearchKeyboard() {
     onActivity { host ->
-      checkNotNull(host.editor(R.string.chat_placeholder))
-        .setText("Draft")
-      host.button(R.string.chat_search)
-        .performClick()
+      androidx.core.view.WindowCompat.getInsetsController(host.window, host.front)
+        .hide(WindowInsetsCompat.Type.ime())
     }
-    awaitView("revealed search field") {
-      editor(R.string.chat_search)
-        ?.hasFocus() ?: false
+    awaitView("chat search keyboard hidden") { !searchKeyboardVisible() }
+  }
+
+  private fun ActivityScenario<LauncherActivity>.openChat(message: Long = 0, conversationId: String = conversation) {
+    onActivity { it.navigate(Routes.chatRoute(conversationId, message)) }
+    awaitView("chat") { stack.currentActivity is ChatActivity && front.isLaidOut && 1f == front.alpha }
+  }
+
+  // PopupMenu is in a separate window, outside the virtual activity's view tree.
+  private fun LauncherActivity.chatMenu() = WindowInspectorCompat.getGlobalWindowViews()
+    .asSequence()
+    .flatMap { it.tree() }
+    .filterIsInstance<ListView>()
+    .firstOrNull {
+      it.isShown && 0 == it.firstVisiblePosition && 2 <= it.childCount &&
+        null != it.text(getString(R.string.chat_search)) && null != it.text(getString(R.string.history_clear))
+    }
+
+  private fun ActivityScenario<LauncherActivity>.openChatSearch(): ChatActivity {
+    lateinit var chat: ChatActivity
+    var depth = 0
+    onActivity { host ->
+      chat = host.stack.currentActivity as ChatActivity
+      depth = host.stack.routes.size
+      assertFalse(host.front.tree()
+        .any { it.isShown && host.getString(R.string.chat_search) == it.contentDescription })
+      assertTrue(host.button(R.string.chat_more_actions)
+        .performClick())
+    }
+    awaitView("search and clear history in the chat menu") { null != chatMenu() }
+    onActivity { host ->
+      val menu = checkNotNull(host.chatMenu())
+      val first = menu.getChildAt(0)
+      assertNotNull(first.text(host.getString(R.string.chat_search)))
+      assertNotNull(menu.getChildAt(1)
+        .text(host.getString(R.string.history_clear)))
+      assertTrue(menu.performItemClick(first, 0, menu.getItemIdAtPosition(0)))
+    }
+    awaitView("independent search page with a focused query") {
+      val query = editor(R.string.chat_search)
+      stack.currentActivity is SearchActivity && depth + 1 == stack.routes.size &&
+        front.isLaidOut && 1f == front.alpha && null != query && query.hasFocus()
     }
     onActivity { host ->
+      val query = checkNotNull(host.editor(R.string.chat_search))
       assertNull(host.editor(R.string.chat_placeholder))
+      assertTrue(query.text.isEmpty())
+    }
+    return chat
+  }
+
+  private fun ActivityScenario<LauncherActivity>.awaitOriginalChat(chat: ChatActivity) {
+    awaitView("original chat page after search") {
+      stack.currentActivity === chat && front.isLaidOut && 1f == front.alpha &&
+        null == editor(R.string.chat_search) && null != editor(R.string.chat_placeholder)
+    }
+  }
+
+  @Test
+  fun localSearchClearsOrClosesAndBothBackActionsRestoreTheSameDraft() = onHost {
+    openChat()
+    lateinit var draft: EditText
+    onActivity { host ->
+      draft = checkNotNull(host.editor(R.string.chat_placeholder))
+      draft.setText("Draft")
+      draft.setSelection(2)
+    }
+    val chat = openChatSearch()
+    onActivity { host ->
       val query = checkNotNull(host.editor(R.string.chat_search))
       val close = host.button(R.string.chat_close_search)
       val results = host.front.tree()
@@ -50,104 +122,143 @@ class ChatInteractionTest {
       assertFalse(results.isClickable)
       assertSame(close, host.button(R.string.chat_clear_search))
       assertTrue(close.performClick())
+      assertTrue(host.stack.currentActivity is SearchActivity)
       assertNotEquals(host.getString(R.string.loading), results.contentDescription)
       assertTrue(query.text.isEmpty())
       assertTrue(query.hasFocus())
       assertSame(close, host.button(R.string.chat_close_search))
       assertTrue(close.performClick())
     }
-    awaitView("composer recovered") {
-      null == editor(R.string.chat_search) && "Draft" == editor(R.string.chat_placeholder)?.text
-        ?.toString()
+    fun checkDraft() {
+      awaitOriginalChat(chat)
+      onActivity { host ->
+        assertSame(draft, host.editor(R.string.chat_placeholder))
+        assertEquals("Draft", draft.text.toString())
+        assertEquals(2, draft.selectionStart)
+      }
     }
+    checkDraft()
+    openChatSearch()
     onActivity { host ->
-      host.editor(R.string.chat_placeholder)?.text
-        ?.clear()
-      host.button(R.string.chat_search)
-        .performClick()
-      host.onBackPressedDispatcher.onBackPressed()
+      checkNotNull(host.editor(R.string.chat_search))
+        .setText("Dismiss by back")
     }
-    awaitView("back during reveal") {
-      stack.currentActivity is ChatActivity && null != editor(R.string.chat_placeholder) && null == editor(R.string.chat_search)
+    hideSearchKeyboard()
+    onActivity { host -> host.onBackPressedDispatcher.onBackPressed() }
+    checkDraft()
+    openChatSearch()
+    onActivity { host ->
+      assertTrue(host.button(R.string.back)
+        .performClick())
     }
-  }
-
-  private val conversation = "920001000009"
-  private val LauncherActivity.history: RecyclerView
-    get() = front.tree()
-      .filterIsInstance<RecyclerView>()
-      .first { (it.layoutManager as? LinearLayoutManager)?.reverseLayout ?: false }
-
-  private fun ActivityScenario<LauncherActivity>.openChat(message: Long = 0) {
-    onActivity { it.navigate(Routes.chatRoute(conversation, message)) }
-    awaitView("chat") { stack.currentActivity is ChatActivity && front.isLaidOut && front.alpha == 1f }
+    checkDraft()
+    onActivity { draft.text.clear() }
   }
 
   @Test
   fun localSearchKeyboardKeepsTheEmptyResultsAndHistoryAnchored() = onHost {
     openChat()
-    fun LauncherActivity.results() = front.tree()
+    fun LauncherActivity.results(title: Int) = front.tree()
       .filterIsInstance<RecyclerListView>()
       .firstOrNull {
         it.isShown && (it.contentDescription
           ?.toString()
-          ?.contains(getString(R.string.chat_search_prompt)) ?: false)
+          ?.contains(getString(title)) ?: false)
       }
     fun View.bottomInWindow(): Int {
       val position = IntArray(2)
       getLocationInWindow(position)
       return position[1] + height
     }
-    fun LauncherActivity.ime() = ViewCompat.getRootWindowInsets(front)
-      ?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
-    onActivity { host ->
-      host.button(R.string.chat_search)
-        .performClick()
-    }
-    awaitView("chat search keyboard") {
-      ime() && null != results() && front.tree()
-        .filterIsInstance<EditText>()
-        .any { it.isShown && it.hasFocus() }
-    }
-    var height = 0
     var timeline = 0
+    onActivity { host -> timeline = host.history.bottomInWindow() }
+    val chat = openChatSearch()
+    awaitView("chat search keyboard") { searchKeyboardVisible() && null != results(R.string.chat_search_prompt) }
+    var height = 0
+    var bottom = 0
     onActivity { host ->
-      val results = checkNotNull(host.results())
+      val results = checkNotNull(host.results(R.string.chat_search_prompt))
       assertEquals(0, results.paddingBottom)
-      assertEquals(host.front.bottomInWindow(), results.bottomInWindow())
       height = results.height
-      timeline = host.history.bottomInWindow()
-      val query = host.front.tree()
-        .filterIsInstance<EditText>()
-        .single { it.isShown }
-      query.setText("Search")
+      bottom = results.bottomInWindow()
+      assertEquals(host.front.bottomInWindow(), bottom)
+      checkNotNull(host.editor(R.string.chat_search))
+        .setText("no-match-920001000009")
+    }
+    awaitView("no results with keyboard shown") { searchKeyboardVisible() && null != results(R.string.chat_search_empty) }
+    fun checkBounds(title: Int) {
+      onActivity { host ->
+        val results = checkNotNull(host.results(title))
+        assertEquals(0, results.paddingBottom)
+        assertEquals(height, results.height)
+        assertEquals(bottom, results.bottomInWindow())
+      }
+    }
+    checkBounds(R.string.chat_search_empty)
+    onActivity { host ->
       host.button(R.string.chat_clear_search)
         .performClick()
-      assertTrue(query.hasFocus())
     }
-    awaitView("empty query keeps keyboard") { ime() && null != results() }
+    awaitView("empty query keeps keyboard") { searchKeyboardVisible() && null != results(R.string.chat_search_prompt) }
+    checkBounds(R.string.chat_search_prompt)
+    hideSearchKeyboard()
+    checkBounds(R.string.chat_search_prompt)
     onActivity { host ->
-      androidx.core.view.WindowCompat.getInsetsController(host.window, host.front)
-        .hide(WindowInsetsCompat.Type.ime())
-    }
-    awaitView("chat search keyboard hidden") { !ime() }
-    onActivity { host ->
-      assertEquals(height, checkNotNull(host.results()).height)
-      assertEquals(timeline, host.history.bottomInWindow())
       host.button(R.string.chat_close_search)
         .performClick()
     }
-    awaitView("composer after search") {
-      front.tree()
-        .filterIsInstance<EditText>()
-        .any { it.isShown && it.hint == getString(R.string.chat_placeholder) }
-    }
+    awaitOriginalChat(chat)
     onActivity { host ->
       assertEquals(timeline, host.history.bottomInWindow())
       host.button(R.string.chat_emoji)
         .performClick()
     }
     awaitView("emoji tray resumes after search") { null != front.text("😀") }
+  }
+
+  @Test
+  fun choosingALocalSearchResultReturnsToTheOriginalChatAtThatMessage() = onHost {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val storage = SecureStorage(context)
+    check(!storage.hasTokens())
+    val chatId = "920001000115"
+    val target = "Saved KerynexMarker result"
+    val messages = (1L..90L).map { id ->
+      val text = if (12L == id) target else "Search history $id"
+      MessageData(chatId, id, 7, MessageContent.Text(text), null, null, 1700000000000L + id * 1000, false, false)
+    }
+    val positions = ReadingPositions(context, storage)
+    val key = runBlocking { positions.key(chatId) }
+    val db = LocalDataStore(context)
+    try {
+      positions.save(key, null)
+      db.upsertMessages(messages)
+      openChat(conversationId = chatId)
+      awaitView("latest history before search") { 1f == history.alpha && null != history.text("Search history 90") }
+      onActivity { host -> assertNull(host.history.text(target)) }
+      val chat = openChatSearch()
+      onActivity { host ->
+        assertEquals(Routes.chatSearchRoute(chatId), host.stack.routes.last())
+        checkNotNull(host.editor(R.string.chat_search))
+          .setText("KerynexMarker")
+      }
+      awaitView("matching local message") { null != front.text(target) }
+      onActivity { host ->
+        val label = checkNotNull(host.front.text(target))
+        val result = generateSequence<View>(label) { it.parent as? View }
+          .first { it.isClickable }
+        assertTrue(result.performClick())
+      }
+      awaitOriginalChat(chat)
+      awaitView("selected result visible in the timeline") {
+        val hit = history.text(target)
+        null != hit && hit.isShown && history.canScrollVertically(1)
+      }
+    } finally {
+      db.deleteMessages(chatId.toLong(), messages.map { it.messageId })
+      positions.save(key, null)
+      db.close()
+    }
   }
 
   @Test

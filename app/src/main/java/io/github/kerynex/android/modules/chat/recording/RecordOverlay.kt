@@ -3,7 +3,6 @@ package io.github.kerynex.android.modules.chat.recording
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -213,7 +212,7 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
   private fun drawBar(canvas: Canvas, w: Float, tick: Long, pulse: Float, exit: Float) {
     val cover = ((1f - exit) / 0.18f).coerceAtMost(1f)
     val alpha = (1f - exit * 8f).coerceAtLeast(0f)
-    canvas.drawRoundRect(12f, -24f, w - 12f, 26f, 12f, 12f, fill(Color.BLACK, 0.07f * cover))
+    canvas.drawRoundRect(12f, -24f, w - 12f, 26f, 12f, 12f, fill(colors.black, 0.07f * cover))
     canvas.drawRoundRect(12f, -24f, w - 12f, 24f, 12f, 12f, fill(colors.surfaceVariant, cover))
     canvas.drawRoundRect(12f, -24f, w - 12f, 24f, 12f, 12f, stroke(colors.outlineVariant, 1f, cover))
     if (0f >= alpha) {
@@ -267,7 +266,7 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
     val half = 34f - 12f * lift
     val ink = ColorUtils.blendARGB(colors.onSurfaceVariant, colors.primary, lift)
     canvas.withTranslation(x, -100f - 40f * lift + 16f * (1f - enter)) {
-      drawRoundRect(-22f, -half, 22f, half + 4f, 22f, 22f, fill(Color.BLACK, 0.055f * opacity))
+      drawRoundRect(-22f, -half, 22f, half + 4f, 22f, 22f, fill(colors.black, 0.055f * opacity))
       drawRoundRect(-20f, -half, 20f, half, 20f, 20f, fill(colors.surface, opacity))
       val line = stroke(ink, 2f, opacity * (1f - lift))
       val top = 14f - 2f * pulse

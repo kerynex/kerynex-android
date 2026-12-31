@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import androidx.core.view.ViewCompat
 import io.github.kerynex.android.BuildConfig
@@ -17,7 +18,9 @@ import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.profile.ProfileUiState
 import io.github.kerynex.android.modules.settings.languageName
+import io.github.kerynex.android.modules.theme.DayNightDrawable
 import io.github.kerynex.android.modules.theme.colors
+import io.github.kerynex.android.modules.theme.isNightMode
 import io.github.kerynex.android.widgets.*
 
 internal class MePage(
@@ -25,17 +28,33 @@ internal class MePage(
   private val logout: ProgressButton,
   private val navigate: (String) -> Unit,
   retry: () -> Unit,
+  toggleTheme: (View) -> Unit,
   edit: (View) -> Unit
 ) {
   private val palette = context.colors
-  private val title = context.top(context.caption(R.string.tab_me))
+  private val themeButton = ImageButton(context)
+    .apply {
+      val dark = context.isNightMode
+      val description = if (dark) R.string.theme_switch_day else R.string.theme_switch_night
+      this.id = R.id.theme_toggle
+      this.minimumWidth = 48.dpi
+      this.minimumHeight = 48.dpi
+      this.scaleType = ImageView.ScaleType.CENTER
+      this.pad(0, 0)
+      this.contentDescription = context.getString(description)
+      this.setTag(R.id.localized_description, description)
+      this.setImageDrawable(DayNightDrawable(dark)
+        .apply { this.setTint(palette.onSurface) })
+      this.press(radius = 24) { toggleTheme(this) }
+    }
+  private val title = context.top(context.caption(R.string.tab_me), null, themeButton)
   private val profile = ProfileHeader(context, edit)
   private val header = FrameLayout(context)
   private val warning = context.entry(
     context.caption(R.string.request_error),
     suffix = context.action(context.caption(R.string.retry), click = retry)
   )
-  private val list = context.items()
+  val list = context.items()
   private val language = detail()
   private val cache = detail()
   private val version = detail()

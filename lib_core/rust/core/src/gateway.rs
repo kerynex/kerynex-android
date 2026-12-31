@@ -129,7 +129,11 @@ async fn connected(
                 match ServerFrame::decode(bytes.as_ref())?.payload {
                     Some(Payload::AuthResponse(login)) => {
                         if !login.success {
-                            out.send(json!({"event":"refresh"})).await?;
+                            let mut event = json!({"event":"authFailed"});
+                            if let Some(detail) = login.error {
+                                crate::network::attach_detail(&mut event, detail);
+                            }
+                            out.send(event).await?;
                             return Ok(());
                         }
                         *delay = 1;
@@ -145,12 +149,15 @@ async fn connected(
                         // Preserve the original wire fields, including those unknown to prost.
                         out.send(json!({"event":"update", "payload":STANDARD.encode(bytes)})).await?;
                     }
-                    Some(Payload::Error(error)) if error.fatal => {
-                        if error.error.is_some_and(|e| e.error_name == "CONNECTION_REPLACED") {
-                            out.send(json!({"event":"revoked"})).await?;
+                    Some(Payload::Error(error)) => {
+                        let mut event = json!({"event":"failure", "fatal":error.fatal});
+                        if let Some(detail) = error.error {
+                            crate::network::attach_detail(&mut event, detail);
+                        }
+                        out.send(event).await?;
+                        if error.fatal {
                             return Ok(());
                         }
-                        anyhow::bail!("closed")
                     }
                     _ => {}
                 }

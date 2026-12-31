@@ -5,6 +5,7 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.isVisible
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Routes
+import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.main.contactProfileRow
@@ -69,32 +70,43 @@ class ContactProfileTest {
   fun actionsFollowFriendshipAndBlockState() = onMain { context ->
     var conversation = 0L
     var removals = 0
+    var aliases = 0
     val blockChanges = mutableListOf<Boolean>()
     val muteChanges = mutableListOf<Boolean>()
     val controls = UserProfileActions(context,
       message = { conversation = it },
       mute = { muteChanges.add(it) },
       block = { blockChanges.add(it) },
-      remove = { ++removals })
+      remove = { ++removals },
+      editAlias = { ++aliases })
     fun button(title: Int) = checkNotNull(controls.root.text(context.getString(title)))
     val send = controls.send
     assertNull(controls.root.text(context.getString(R.string.profile_message)))
+    val editAlias = button(R.string.profile_edit_alias)
     val quiet = button(R.string.profile_mute) as SwitchCompat
     val block = button(R.string.profile_block)
     val delete = button(R.string.profile_delete_friend)
     controls.render(UserProfileState())
+    assertFalse(editAlias.isVisible)
     assertFalse(send.isVisible || quiet.isVisible || block.isVisible || delete.isVisible)
 
-    val peer = UserProfileState(conversationId = 42L, isContact = true, blocked = false, muted = false)
+    val person = ContactData(42, "alex", "Alex", "", null, accountType = AccountType.ACCOUNT_TYPE_USER)
+    val peer = UserProfileState(user = person, conversationId = 42L, isContact = true, blocked = false, muted = false)
+    controls.render(peer.copy(user = person.copy(accountType = AccountType.ACCOUNT_TYPE_AGENT)))
+    assertTrue(editAlias.isVisible)
     controls.render(peer.copy(blocked = null, muted = null))
     assertFalse(send.isVisible || quiet.isVisible || block.isVisible)
     assertTrue(delete.isVisible)
     controls.render(peer)
     assertTrue(send.isVisible && quiet.isVisible && block.isVisible && delete.isVisible)
+    assertTrue(editAlias.isVisible)
+    editAlias.performClick()
+    assertEquals(1, aliases)
     send.performClick()
     assertEquals(42L, conversation)
     quiet.performClick()
     controls.render(peer.copy(busy = true))
+    assertFalse(editAlias.isEnabled)
     assertFalse(send.isEnabled || quiet.isEnabled || block.isEnabled || delete.isEnabled)
     assertTrue(quiet.isChecked)
     controls.render(peer.copy(actionFailed = true))
@@ -110,6 +122,7 @@ class ContactProfileTest {
     delete.performClick()
     assertEquals(1, removals)
     controls.render(peer.copy(isContact = false))
+    assertFalse(editAlias.isVisible)
     assertTrue(block.isVisible)
     assertFalse(send.isVisible || quiet.isVisible || delete.isVisible)
   }

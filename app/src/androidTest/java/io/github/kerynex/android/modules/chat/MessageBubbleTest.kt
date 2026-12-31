@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
+import androidx.recyclerview.widget.RecyclerView
+import android.widget.CheckBox
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.text.Spanned
@@ -28,6 +30,48 @@ class MessageBubbleTest {
   ): Pair<Int, Int> {
     measure(widthSpec, heightSpec)
     return measuredWidth to measuredHeight
+  }
+
+  @Test
+  fun selectionChangesKeepMediaAttachedAndConsumeTheWholeRow() = onMain { context ->
+    val job = kotlinx.coroutines.SupervisorJob()
+    val scope = kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Main.immediate)
+    val item = ChatMessageItem.Remote(MessageData("1", 42L, 7, MessageContent.Image("photo", 40, 40), null, null, 1L, false, false))
+    var selected = ChatSelection()
+    val adapter = ChatRowsAdapter(scope) { id ->
+      selected = selected.toggle(id)
+      id in selected.ids
+    }
+    try {
+      val key = MessageRowKey(item, emptyList(), false, null, null)
+      val row = ListRow(item.stableId, key) {
+        View(context)
+          .apply { this.minimumHeight = 72.dpi }
+      }
+      adapter.submitList(listOf(row), false) {}
+      val holder = adapter.onCreateViewHolder(context.items(), 0)
+      adapter.onBindViewHolder(holder, 0)
+      val content = holder.slot.getChildAt(0)
+      adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+        override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+          adapter.onBindViewHolder(holder, positionStart, mutableListOf(checkNotNull(payload)))
+        }
+      })
+      selected = selected.toggle(42L)
+      adapter.showSelection(selected)
+      holder.slot.measure(exactly(320.dpi), atMost(480.dpi))
+      val check = holder.slot.getChildAt(1) as CheckBox
+      assertSame(content, holder.slot.getChildAt(0))
+      assertEquals(holder.slot.measuredHeight, check.measuredHeight)
+      assertTrue(check.isChecked)
+      assertTrue(check.performClick())
+      assertFalse(selected.active)
+      adapter.showSelection(selected)
+      assertEquals(1, holder.slot.childCount)
+      assertSame(content, holder.slot.getChildAt(0))
+    } finally {
+      job.cancel()
+    }
   }
 
   @Test

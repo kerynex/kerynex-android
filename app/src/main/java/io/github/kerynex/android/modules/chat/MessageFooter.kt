@@ -18,6 +18,7 @@ internal data class SenderAnchor(val message: String, val user: Int)
 internal data class SenderStamp(val anchor: SenderAnchor, val name: String, val avatarURL: String?)
 
 internal data class MessageRowKey(
+  val item: ChatMessageItem,
   val bubble: List<Any?>,
   val own: Boolean,
   val sender: SenderStamp?,
@@ -39,7 +40,7 @@ internal class MessageFooter(
   }
 
   fun update(next: MessageRowKey): Boolean {
-    if (key.own != next.own || key.bubble != next.bubble || key == next) {
+    if (key.item != next.item || key.own != next.own || key.bubble != next.bubble || key == next) {
       return false
     }
     key = next
@@ -60,7 +61,7 @@ internal class MessageFooter(
       null == time   -> sender.name
       else           -> context.getString(R.string.details_pair, sender.name, time)
     }
-    val caption = context.label(text, 12, context.colors.onSurfaceVariant)
+    val caption = context.label(text, 12, context.colors.onSurfaceVariant, renderEmoji = null != sender)
       .apply {
         this.maxLines = 2
         this.ellipsize = TextUtils.TruncateAt.END

@@ -190,7 +190,8 @@ data class ContactData(
   val nickname: String,
   val avatarURL: String,
   val alias: String?,
-  val signature: String = ""
+  val signature: String = "",
+  val accountType: AccountType = AccountType.ACCOUNT_TYPE_UNSPECIFIED
 )
 
 data class ContactRelationship(
@@ -247,7 +248,8 @@ data class DeviceData(
   val sessionId: String,
   val loginAt: Long,
   val lastActiveAt: Long,
-  val isCurrent: Boolean
+  val isCurrent: Boolean,
+  val loginIP: String = ""
 )
 
 // Media

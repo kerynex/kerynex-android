@@ -90,7 +90,7 @@ internal fun Context.richText(content: MessageContent.Text, mention: (Int) -> Un
         }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
       }
     }
-  return label(styled, 16)
+  return label(styled, 16, renderEmoji = true)
     .apply {
       if (used.isNotEmpty()) {
         this.movementMethod = LinkMovementMethod.getInstance()
@@ -113,6 +113,10 @@ internal class MessageBubbles(
 ) {
   private val markdown by lazy {
     Markwon.builder(host)
+      .textSetter { view, parsed, _, complete ->
+        view.emoji(parsed)
+        complete.run()
+      }
       .usePlugin(StrikethroughPlugin.create())
       .usePlugin(TablePlugin.create(host))
       .usePlugin(ImagesPlugin.create()
@@ -155,7 +159,7 @@ internal class MessageBubbles(
     }
     val pending = item is ChatMessageItem.Remote && item.data.messageId == state.pendingMessageActionId
     val eventNames = if (item.content is MessageContent.GroupEvent) state.senderNames else null
-    return MessageRowKey(listOf(item, media, source, pending, eventNames), own, sender, item.createdAt.takeIf { row.showTime && 0L < it })
+    return MessageRowKey(item, listOf(media, source, pending, eventNames), own, sender, item.createdAt.takeIf { row.showTime && 0L < it })
   }
 
   fun create(row: ChatTimelineItem.Message, state: ChatUiState, appearance: MessageRowKey = key(row, state)): View = with(host) {
@@ -163,7 +167,7 @@ internal class MessageBubbles(
     val remote = item as? ChatMessageItem.Remote
     val event = item.content as? MessageContent.GroupEvent
     if (null != event) {
-      return@with label(groupEventText(event, state.senderNames), 14, colors.onSurfaceVariant)
+      return@with label(groupEventText(event, state.senderNames), 14, colors.onSurfaceVariant, renderEmoji = true)
         .center()
         .apply { this.pad(18, 10) }
     }
@@ -173,7 +177,7 @@ internal class MessageBubbles(
     item.replyToMessageId?.let { id ->
       val preview = item.replyPreview
       val reference = preview?.let { getString(R.string.details_pair, it.senderNickname, io.github.kerynex.android.modules.conversations.localizedMessage(host, it.text)) } ?: getString(R.string.chat_reply_reference, id)
-      bubble.put(label(reference, 14, colors.secondary)
+      bubble.put(label(reference, 14, colors.secondary, renderEmoji = true)
         .single()
         .apply {
           this.setOnClickListener { presenter.revealMessage(id) }
@@ -218,7 +222,7 @@ internal class MessageBubbles(
           val emoji = reaction.emoji
           val active = emoji in remote.data.reactions?.selectedEmojisList.orEmpty()
           ListRow(emoji, reaction to active) {
-            label(getString(R.string.reaction_count, emoji, reaction.count), 14, colors.primary)
+            label(getString(R.string.reaction_count, emoji, reaction.count), 14, colors.primary, renderEmoji = true)
               .apply {
                 this.press(if (active) colors.tertiaryContainer else colors.surfaceVariant) { reactions.toggle(remote.data, emoji) }
                 this.pad(8, 6)
@@ -291,7 +295,7 @@ internal class MessageBubbles(
   }
 
   private fun formatted(text: String): TextView {
-    val view = host.label(text)
+    val view = host.label(text, renderEmoji = true)
     val job = scope.launch {
       val result = withContext(Dispatchers.Default) { markdown.toMarkdown(text) }
       markdown.setParsedMarkdown(view, result)
@@ -325,7 +329,8 @@ internal class MessageBubbles(
       is MessageContent.Stream   -> column()
         .apply {
           if (body.accumulatedText.isNotEmpty()) {
-            this.put(if (streamContentUsesMarkdown(body.contentType)) formatted(body.accumulatedText) else label(body.accumulatedText))
+            val text = body.accumulatedText
+            this.put(if (streamContentUsesMarkdown(body.contentType)) formatted(text) else label(text, renderEmoji = true))
           }
           if (MessageStreamPhase.ERROR == body.phase) {
             this.put(label(body.errorMessage?.ifBlank { null } ?: getString(R.string.message_stream_interrupted), 14, colors.error))

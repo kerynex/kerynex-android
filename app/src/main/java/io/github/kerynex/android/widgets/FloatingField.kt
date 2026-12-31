@@ -27,7 +27,7 @@ internal class FloatingField(context: Context, attrs: AttributeSet?, style: Int)
 
   init {
     background = null
-    setHintTextColor(Color.TRANSPARENT)
+    setHintTextColor(context.colors.transparent)
     setTextColor(context.colors.onSurface)
     onFocusChangeListener = OnFocusChangeListener { _, _ -> refresh() }
     doAfterTextChanged { refresh() }

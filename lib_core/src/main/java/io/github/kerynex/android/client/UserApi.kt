@@ -129,7 +129,8 @@ class UserApi @Inject constructor(
         sessionId = device.sessionId,
         loginAt = device.loginAt,
         lastActiveAt = device.lastActiveAt,
-        isCurrent = device.isCurrent
+        isCurrent = device.isCurrent,
+        loginIP = device.loginIp
       )
     }
   }

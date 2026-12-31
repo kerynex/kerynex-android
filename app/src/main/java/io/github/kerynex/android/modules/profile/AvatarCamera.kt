@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.Gravity
@@ -29,6 +28,7 @@ import io.github.kerynex.android.LauncherActivity
 import io.github.kerynex.android.R
 import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.ktv.dpi
+import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
 import java.io.File
 import java.util.UUID
@@ -69,8 +69,8 @@ internal class AvatarCamera(
     this.contentDescription = context.getString(R.string.media_camera)
     this.setTag(R.id.localized_description, R.string.media_camera)
     this.scaleType = ImageView.ScaleType.CENTER
-    this.setImageDrawable(host.symbol(Glyph.CAMERA, Color.WHITE))
-    this.press(0xFF242532.toInt(), 0) { expand() }
+    this.setImageDrawable(host.symbol(Glyph.CAMERA, host.colors.white))
+    this.press(host.colors.avatarCameraTile, 0) { expand() }
   }
   private val feed = PreviewView(host).apply {
     this.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -78,10 +78,10 @@ internal class AvatarCamera(
     this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
   }
   private val corner = ImageView(host).apply {
-    this.setImageDrawable(host.symbol(Glyph.CAMERA, Color.WHITE))
+    this.setImageDrawable(host.symbol(Glyph.CAMERA, host.colors.white))
   }
   private val flip = host.iconButton(Glyph.SWITCH_CAMERA, R.string.rec_switch, ::switchCamera).apply {
-    this.setColorFilter(Color.WHITE)
+    this.setColorFilter(host.colors.white)
   }
   private fun switchCamera() {
     if (!taking && !motion.active) {
@@ -94,7 +94,8 @@ internal class AvatarCamera(
     this.setTag(R.id.localized_description, R.string.avatar_capture)
     this.press(radius = 38) { takePhoto() }
     this.foreground = background
-    this.background = host.box(0x22000000, 38).apply { this.setStroke(4.dpi, Color.WHITE) }
+    this.background = host.box(host.colors.avatarShutter, 38)
+      .apply { this.setStroke(4.dpi, host.colors.white) }
   }
   private val controls = FrameLayout(host).apply {
     this.isVisible = false
@@ -104,19 +105,17 @@ internal class AvatarCamera(
       this.marginEnd = 46.dpi
       this.bottomMargin = 56.dpi
     })
-    this.addView(host.label(host.caption(R.string.avatar_shutter_hint), 14, Color.WHITE).apply {
-      this.setShadowLayer(4.dpf, 0f, 0f, Color.BLACK)
-    }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, center).apply { this.bottomMargin = 10.dpi })
-    this.addView(host.iconButton(Glyph.BACK, R.string.back) { collapse() }.apply {
-      this.setColorFilter(Color.WHITE)
-    }, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.TOP or Gravity.START).apply {
-      this.topMargin = 8.dpi
-      this.marginStart = 8.dpi
-    })
+    this.addView(host.label(host.caption(R.string.avatar_shutter_hint), 14, host.colors.white)
+      .apply { this.setShadowLayer(4.dpf, 0f, 0f, host.colors.black) }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, center)
+      .apply { this.bottomMargin = 10.dpi })
+    val params = FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.TOP or Gravity.START)
+      .apply { this.topMargin = 8.dpi }
+    this.addView(host.backButton(params) { collapse() }
+      .apply { this.setColorFilter(host.colors.white) })
   }
   val root: FrameLayout = CameraLayer(host).apply {
     this.visibility = View.INVISIBLE
-    this.setBackgroundColor(Color.BLACK)
+    this.setBackgroundColor(host.colors.black)
     this.addView(feed, MATCH_PARENT, MATCH_PARENT)
     this.addView(corner, 26.dpi, 26.dpi)
     this.addView(controls, MATCH_PARENT, MATCH_PARENT)

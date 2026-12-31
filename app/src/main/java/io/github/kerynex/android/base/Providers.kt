@@ -1,5 +1,6 @@
 package io.github.kerynex.android.base
 
+import io.github.kerynex.android.modules.agents.AgentAdminPresenter
 import io.github.kerynex.android.modules.agents.AgentsPresenter
 import io.github.kerynex.android.modules.chat.ChatPresenter
 import io.github.kerynex.android.modules.chat.ReactionsPresenter
@@ -23,6 +24,7 @@ import javax.inject.Inject
 import javax.inject.Provider
 
 class Providers @Inject constructor(
+  val agentAdmin: AgentAdminPresenter.Factory,
   val agents: Provider<AgentsPresenter>,
   val chat: ChatPresenter.Factory,
   val reactions: Provider<ReactionsPresenter>,

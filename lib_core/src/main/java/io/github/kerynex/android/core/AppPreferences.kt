@@ -25,7 +25,8 @@ data class AppSettings(
   val notificationPreview: Boolean = true,
   val notificationFriends: Boolean = true,
   val notificationReactions: Boolean = false,
-  val introCompleted: Boolean = false
+  val introCompleted: Boolean = false,
+  val nightMode: Boolean? = null
 )
 
 @Singleton
@@ -35,6 +36,7 @@ class AppPreferences @Inject constructor(
   private companion object {
     val LastCacheSize = longPreferencesKey("last_cache_size")
     val LocaleTag = stringPreferencesKey("app_locale")
+    val NightMode = booleanPreferencesKey("night_mode")
     val IntroCompleted = booleanPreferencesKey("intro_completed")
     val NotificationAlerts = booleanPreferencesKey("notification_alerts")
     val NotificationSound = booleanPreferencesKey("notification_sound")
@@ -68,7 +70,8 @@ class AppPreferences @Inject constructor(
         notificationPreview = preferences[NotificationPreview] ?: true,
         notificationFriends = preferences[NotificationFriends] ?: true,
         notificationReactions = preferences[NotificationReactions] ?: false,
-        introCompleted = preferences[IntroCompleted] ?: false
+        introCompleted = preferences[IntroCompleted] ?: false,
+        nightMode = preferences[NightMode]
       )
     }
     .distinctUntilChanged()
@@ -86,6 +89,16 @@ class AppPreferences @Inject constructor(
   }
 
   suspend fun currentSettings(): AppSettings = settings.first()
+
+  suspend fun setNightMode(dark: Boolean?) {
+    context.appPreferencesDataStore.edit { values ->
+      if (null == dark) {
+        values.remove(NightMode)
+      } else {
+        values[NightMode] = dark
+      }
+    }
+  }
 
   suspend fun completeIntro() {
     context.appPreferencesDataStore.edit { it[IntroCompleted] = true }

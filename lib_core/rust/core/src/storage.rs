@@ -50,6 +50,17 @@ fn open(path: &str) -> Result<Connection> {
         tx.commit()?;
     }
     db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    // Reconnects must not scan the entire message history on every network change.
+    db.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_unfinished_streams ON messages(conversation_id,message_id)
+         WHERE content_kind='stream' AND COALESCE(stream_phase,0)<3",
+    )?;
+    // Resolve the viewer's alias at read time. Private and group peer IDs can overlap.
+    db.execute_batch(
+        "CREATE TEMP VIEW conversation_profiles AS
+         SELECT c.*, COALESCE(NULLIF(TRIM(p.alias),''),c.display_name) AS title
+         FROM conversations c LEFT JOIN contacts p ON c.conversation_type=1 AND p.user_id=c.peer_id",
+    )?;
     Ok(db)
 }
 
@@ -100,7 +111,7 @@ fn projections(name: &str) -> Result<&'static str> {
     Ok(match name {
         "pending" => "SELECT client_message_id FROM local_messages WHERE send_state != 2 ORDER BY created_at",
         "timeline" => "SELECT m.*,r.payload AS reaction_data FROM messages m LEFT JOIN reaction_snapshots r USING(conversation_id,message_id) WHERE m.conversation_id=? AND message_id>=? ORDER BY message_id DESC LIMIT ?",
-        "threads" => "SELECT c.*,d.text AS draft_text FROM conversations c LEFT JOIN drafts d USING(conversation_id) WHERE c.deleted=0",
+        "threads" => "SELECT c.*,d.text AS draft_text FROM conversation_profiles c LEFT JOIN drafts d USING(conversation_id) WHERE c.deleted=0",
         "previews" => "SELECT l.* FROM local_messages l JOIN conversations c USING(conversation_id) WHERE c.deleted=0 AND (l.server_message_id IS NULL OR l.server_message_id>c.last_message_id) AND l.created_at>=c.last_message_time ORDER BY l.created_at DESC, l.client_message_id DESC",
         _ => anyhow::bail!("unknown_projection"),
     })

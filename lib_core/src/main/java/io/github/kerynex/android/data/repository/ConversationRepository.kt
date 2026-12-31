@@ -1,6 +1,7 @@
 package io.github.kerynex.android.data.repository
 
 import io.github.kerynex.android.core.ConversationData
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.managers.ConversationManager
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
@@ -35,7 +36,7 @@ class ConversationRepository @Inject constructor(
     conversationManager.unmuteConversation(conversationId)
   }
 
-  suspend fun delete(conversationId: Long, clearMessages: Boolean) {
-    conversationManager.deleteConversation(conversationId, clearMessages)
+  suspend fun delete(conversationId: Long, clearMessages: Boolean, session: NotificationSession) {
+    conversationManager.deleteConversation(conversationId, clearMessages, session)
   }
 }

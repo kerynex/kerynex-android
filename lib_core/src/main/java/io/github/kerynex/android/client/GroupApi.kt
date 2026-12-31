@@ -182,12 +182,12 @@ class GroupApi @Inject constructor(
       .requireMessage()
 }
 
-private fun GroupInfo.toData(): GroupData =
+internal fun GroupInfo.toData(): GroupData =
   GroupData(
     groupId = groupId,
     name = name,
     avatarURL = avatarUrl,
     description = description,
     ownerId = ownerId,
-    status = status.number
+    status = statusValue
   )

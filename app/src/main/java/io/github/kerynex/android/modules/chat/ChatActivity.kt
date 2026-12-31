@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import io.github.kerynex.android.modules.chat.recording.RecordingDraft
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.ktv.dpf
 import android.Manifest
@@ -14,9 +16,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import io.github.kerynex.android.modules.profile.UserProfileActivity
+import io.github.kerynex.android.modules.search.SearchActivity
+import io.github.kerynex.android.modules.search.SearchContent
 import android.widget.*
+import androidx.appcompat.widget.AppCompatEditText
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.FileProvider
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -41,7 +46,6 @@ internal class ChatActivity(
   private val presenter by lazy { own(providers.chat.create(conversationID)) }
   private val reactions by lazy { own(providers.reactions.get()) }
   private val recorder by lazy { VoiceRecorder(host.applicationContext) }
-  private val media by lazy { MediaViewer { presentActivity(it) } }
   private lateinit var history: ChatHistory
   private lateinit var keyboard: ChatKeyboard
   private lateinit var input: EditText
@@ -49,6 +53,8 @@ internal class ChatActivity(
   private lateinit var record: View
   private lateinit var attachments: View
   private lateinit var tools: View
+  private lateinit var more: View
+  private var moreMenu: PopupMenu? = null
   private lateinit var banner: TextView
   private lateinit var chatTitle: TextView
   private lateinit var suggestions: RecyclerView
@@ -61,13 +67,10 @@ internal class ChatActivity(
       composer?.prepareVoicePlayback() ?: false
     }
   }
-  private lateinit var conversation: View
-  private lateinit var searchBar: ChatSearchBar
   private lateinit var face: FrameLayout
   private var faceName: String? = null
   private var faceURL: String? = null
   private var profile: ContactData? = null
-  private lateinit var results: RecyclerListView
   private var entities = emptyList<TextEntityData>()
   private var before = ""
   private var draftReady = false
@@ -89,10 +92,8 @@ internal class ChatActivity(
   override fun onCreateView(): View = with(host) {
     val page = column()
       .apply { this.setBackgroundColor(colors.surfaceVariant) }
-    val searchIcon = iconButton(Glyph.SEARCH, R.string.chat_search) { search(true) }
-    val heading = navigationRow()
+    val heading = navigationRow(elevated = false)
       .apply {
-        this.setBackgroundColor(colors.surface)
         this.putBack(action = ::back)
         if (!group) {
           this@ChatActivity.face = this.put(FrameLayout(host), 40.dpi, 40.dpi)
@@ -117,23 +118,25 @@ internal class ChatActivity(
               }
             }
           })
-        this.put(searchIcon)
         this@ChatActivity.tools = this.put(iconButton(Glyph.DISCOVER, R.string.chat_agent_tools) { showTools() })
+        this@ChatActivity.more = this.put(iconButton(Glyph.MORE, R.string.chat_more_actions, ::showMore))
       }
-    searchBar = ChatSearchBar(heading, searchIcon, presenter) { search(false) }
-    page.put(searchBar.root)
-    val content = page.grow(FrameLayout(host))
-    val root = column()
-    conversation = root
-    content.addView(root, MATCH_PARENT, MATCH_PARENT)
-    val status = root.put(label(caption(R.string.chat_load_failed), 14, colors.primary)
+    val selectionBar = ChatSelectionBar(host, presenter::dismissSelection, ::confirmSelection)
+    // Both modes share one outline. A shadow drawn inside this frame would be clipped.
+    page.put(FrameLayout(host)
+      .actionBarSurface()
+      .apply {
+        this.addView(heading, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(selectionBar.root, MATCH_PARENT, MATCH_PARENT)
+      })
+    val status = page.put(label(caption(R.string.chat_load_failed), 14, colors.primary)
       .center()
       .apply {
         this.isVisible = false
         this.pad(10, 6)
         this.setOnClickListener { presenter.retryLoad() }
       })
-    val body = root.grow(FrameLayout(host))
+    val body = page.grow(FrameLayout(host))
     val list = items()
     body.addView(list, MATCH_PARENT, MATCH_PARENT)
     val latest = iconButton(Glyph.DOWN, R.string.chat_scroll_to_latest) {}
@@ -151,21 +154,21 @@ internal class ChatActivity(
     val loading = loadingIndicator()
       .apply { this.isVisible = false }
     body.addView(loading, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+    val media = MediaViewer(list) { presentActivity(it) }
     val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile)
-    history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime)
+    history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime) { blink ->
+      if (isCurrentPage() && !deferUntilTransitionEnds(blink)) {
+        blink()
+      }
+    }
     list.post {
       if (list.isAttachedToWindow && !deferUntilTransitionEnds(history::showLoading)) {
         history.showLoading()
       }
     }
-    results = items()
-      .apply {
-        this.setBackgroundColor(colors.surface)
-        this.isVisible = false
-      }
-    content.addView(results, MATCH_PARENT, MATCH_PARENT)
-    suggestions = root.put(items(), height = 140.dpi)
-    banner = root.put(label("", 14, colors.primary)
+    val controls = page.put(column())
+    suggestions = controls.put(items(), height = 140.dpi)
+    banner = controls.put(label("", 14, colors.primary)
       .single()
       .apply {
         this.isVisible = false
@@ -175,7 +178,7 @@ internal class ChatActivity(
     val emoji: ImageButton
     if (group) {
       emoji = iconButton(Glyph.EMOJI, R.string.chat_emoji) {}
-      root.put(row()
+      controls.put(row()
         .apply {
           this.pad(4, 6)
           this@ChatActivity.attachments = this.put(iconButton(Glyph.ADD, R.string.chat_add_attachment) { attachMedia() })
@@ -197,21 +200,23 @@ internal class ChatActivity(
         })
     } else {
       val privateBar = ChatComposer(
-        host, presenter, media, voicePlayback::stop,
+        host, media, voicePlayback::stop,
         { permission, reply -> host.prompt(this@ChatActivity, permission, reply) },
         {
           keyboard.close()
           attachMedia()
         },
         ::submit,
-        { history.sent() }
+        ::submitRecording
       )
       composer = privateBar
       input = privateBar.input
       emoji = privateBar.emoji
-      root.put(privateBar.root)
+      controls.put(privateBar.root)
     }
-    keyboard = ChatKeyboard(input, root.put(FrameLayout(host), height = 0), emoji) { emojiText ->
+    (input as AppCompatEditText)
+      .attachEmoji()
+    keyboard = ChatKeyboard(input, page.put(FrameLayout(host), height = 0), emoji) { emojiText ->
       val updated = insertTextAtSelection(value(), emojiText)
       replace(updated, adjustTextEntities(before, updated.text, entities))
     }
@@ -234,10 +239,30 @@ internal class ChatActivity(
         list.emptyState(R.drawable.ic_ms_chat_bubble, R.string.chat_empty, R.string.chat_empty_desc)
       }
     }
-    watch(presenter.render.history, history::render)
+    watch(presenter.render.history) { state ->
+      history.render(state)
+      val target = (reply ?: editing)?.data?.messageId
+      if (null != target && state.messages.none { it.selectableId == target }) {
+        resetMode()
+      }
+    }
+    watch(presenter.selection) { state ->
+      if (state.active != selectionBar.root.isVisible) {
+        if (state.active) {
+          keyboard.stop()
+          voicePlayback.stop()
+        } else {
+          keyboard.start()
+        }
+        controls.isVisible = !state.active
+        heading.visibility = if (state.active) View.INVISIBLE else View.VISIBLE
+      }
+      selectionBar.render(state)
+      history.showSelection(state)
+    }
+    watch(presenter.selectionNotices) { notice(it) }
     watch(presenter.render.suggestions, ::suggest)
     watch(presenter.mentionedUsers, ::showMentionedUser)
-    watch(presenter.searchState, ::renderResults)
     watch(reactions.detailsState, ::renderReactions)
     watch(reactions.failures) { notice(getString(R.string.reactions_failed)) }
     val mediaEnabled = client.get().features
@@ -283,6 +308,65 @@ internal class ChatActivity(
     presentActivity(page, face)
   }
 
+  private fun showMore() {
+    if (null != moreMenu || !isCurrentPage()) {
+      return
+    }
+    val popup = PopupMenu(host, more)
+    moreMenu = popup
+    popup.setForceShowIcon(true)
+    popup.menu.add(R.string.chat_search)
+      .setIcon(host.symbol(Glyph.SEARCH))
+      .setOnMenuItemClickListener {
+        if (isCurrentPage() && !(composer?.recording ?: false) && !(group && recorder.isRecording)) {
+          presentActivity(searchPage())
+        }
+        true
+      }
+    popup.menu.add(R.string.history_clear)
+      .setIcon(host.symbol(Glyph.DELETE))
+      .setOnMenuItemClickListener {
+        confirmClearHistory()
+        true
+      }
+    popup.setOnDismissListener { moreMenu = null }
+    popup.show()
+  }
+
+  private fun confirmClearHistory() {
+    lifetime.launch {
+      val boundary = try {
+        presenter.historyBoundary()
+      } catch (x: Throwable) {
+        ensureActive()
+        if (isCurrentPage()) {
+          host.notice(host.getString(R.string.request_error))
+        }
+        return@launch
+      }
+      if (!isCurrentPage()) {
+        return@launch
+      }
+      if (0L >= boundary) {
+        host.notice(host.getString(R.string.history_nothing))
+        return@launch
+      }
+      confirm(R.string.history_clear, host.getString(R.string.history_clear_note)) {
+        if (isCurrentPage()) {
+          lifetime.launch {
+            val result = presenter.clearHistory(boundary)
+            if (isCurrentPage() && null != result) {
+              if (R.string.history_cleared == result) {
+                resetMode()
+              }
+              host.notice(host.getString(result))
+            }
+          }
+        }
+      }
+    }
+  }
+
   private fun showProfile() {
     val userId = presenter.uiState.value.conversationPeerId
     if (0 >= userId || (composer?.recording ?: false)) {
@@ -307,7 +391,7 @@ internal class ChatActivity(
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
       }
     }
-    chatTitle.text = title
+    chatTitle.emoji(title)
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
       val url = user?.avatarURL ?: state.avatarURL ?: initialAvatarURL
@@ -338,8 +422,8 @@ internal class ChatActivity(
   private fun refreshComposer() {
     if (group) {
       send.isVisible = input.text.isNotBlank()
-      attachments.isVisible = allowMedia
-      record.isVisible = allowMedia && !send.isVisible
+      attachments.isVisible = allowMedia && null == editing
+      record.isVisible = attachments.isVisible && !send.isVisible
     } else {
       composer?.refresh(allowMedia, null != editing)
     }
@@ -449,6 +533,16 @@ internal class ChatActivity(
     refreshInput()
   }
 
+  private fun confirmSelection() {
+    val ids = presenter.selection.value.ids
+    if (ids.isEmpty()) {
+      return
+    }
+    confirm(R.string.chat_delete_selection_title, host.getString(R.string.chat_delete_selection_message, ids.size)) {
+      presenter.deleteSelected(ids)
+    }
+  }
+
   private fun actions(item: ChatMessageItem.Remote) = with(host) {
     val state = presenter.uiState.value
     val policy = ChatMessageActionPolicy.forMessage(item, state.currentUserId, state.pendingMessageActionId)
@@ -468,8 +562,8 @@ internal class ChatActivity(
       add(R.string.chat_action_reply) {
         resetMode()
         reply = item
-        banner.text = getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, item.senderId),
-          io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText()))
+        val preview = io.github.kerynex.android.modules.conversations.localizedMessage(host, item.content.previewText())
+        banner.emoji(getString(R.string.chat_reply_summary, getString(R.string.chat_replying_to, item.senderId), preview))
         banner.isVisible = true
         input.requestFocus()
       }
@@ -488,7 +582,8 @@ internal class ChatActivity(
     val config = reactions.state.value.config
     if (config.enabled && !item.recalled) {
       add(R.string.reactions_title) {
-        choose(R.string.reactions_title, config.emojisList.map { emoji -> emoji to { reactions.toggle(message, emoji) } })
+        val choices = config.emojisList.map { emoji -> emoji to { reactions.toggle(message, emoji) } }
+        choose(R.string.reactions_title, choices, renderEmoji = true)
       }
     }
     if (policy.canRecall) {
@@ -497,6 +592,9 @@ internal class ChatActivity(
       }
     }
     if (policy.canDelete) {
+      if (null == state.pendingMessageActionId && !presenter.selection.value.deleting && !(composer?.recording ?: false)) {
+        add(R.string.chat_action_select) { presenter.toggleSelection(key) }
+      }
       add(R.string.chat_action_delete) {
         confirm(R.string.chat_delete_confirm_title, getString(R.string.chat_delete_confirm_message)) { presenter.deleteMessage(key) }
       }
@@ -513,7 +611,8 @@ internal class ChatActivity(
         reactionList = it
         details = show(
           AlertDialog.Builder(host)
-            .setTitle(detail.second)
+            .setCustomTitle(label(detail.second, 24, renderEmoji = true)
+              .apply { this.pad(24, 16) })
             .setView(it)
             .setPositiveButton(android.R.string.ok, null)
         )
@@ -532,7 +631,7 @@ internal class ChatActivity(
     list.showLoading(state.loading && state.users.isEmpty())
     list.showRows(buildList {
       state.users.forEach { user ->
-        add(ListRow(user.userId.toString(), user) { entry(user.nickname, user.username) })
+        add(ListRow(user.userId.toString(), user) { entry(user.nickname, user.username, renderEmoji = true) })
       }
       if (state.hasMore && isNotEmpty()) {
         add(ListRow("more", state.loading to state.loadFailed) {
@@ -547,53 +646,51 @@ internal class ChatActivity(
     })
   }
 
-  private fun search(enabled: Boolean) {
-    if (enabled == searchBar.opened || (composer?.recording ?: false)) {
-      return
+  internal fun searchPage() = SearchActivity(
+    route = Routes.chatSearchRoute(conversationID),
+    hint = R.string.chat_search,
+    clearDescription = R.string.chat_clear_search,
+    withBack = true
+  ) { scope ->
+    // Restored chat pages are attached before the search view binds its callbacks.
+    val chat = this@ChatActivity
+    val controller = ChatSearchController(scope, search = chat.presenter::searchMessages)
+    val results = ChatSearchResults(chat.host, controller) { message ->
+      finishSearch { chat.revealSearchResult(message) }
     }
-    if (enabled) {
-      keyboard.stop()
+    observe(controller.state, results::render)
+    observe(chat.presenter.groupExited) { exited ->
+      if (exited) {
+        results.root.post { finishSearch() }
+      }
     }
-    searchBar.show(enabled)
-    // Keep the timeline and its composer measured together while the search pane owns the IME.
-    conversation.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
-    results.isVisible = enabled
-    if (enabled) {
-      ViewCompat.requestApplyInsets(results)
-    } else {
-      results.setKeyboardInset(0)
-      keyboard.start()
+    SearchContent(results.root, controller::setQuery, results.root::setKeyboardInset, controller::close)
+  }
+
+  private fun revealSearchResult(message: Long) {
+    if (isCurrentPage() && lifetime.isActive && !presenter.groupExited.value && 0L < message) {
+      history.revealSelected(message)
     }
   }
 
-  private fun renderResults(state: ChatSearchState) = with(host) {
-    if (state.results.isEmpty() && !state.isLoading) {
-      when {
-        state.failed      -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_retry, action = presenter::retrySearch)
-        state.hasSearched -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_empty)
-        else              -> results.emptyState(R.drawable.ic_ms_search_off, R.string.chat_search_prompt, R.string.chat_search_local_hint)
-      }
+  private suspend fun submitRecording(recording: RecordingDraft): Boolean {
+    history.sent()
+    val target = reply
+    val sent = presenter.sendRecording(recording, host.storage, target?.data?.messageId)
+    // Keep the reply attached to a failed recording draft. A later reply must survive this upload.
+    currentCoroutineContext()
+      .ensureActive()
+    if (sent && null != target && target === reply) {
+      resetMode()
     }
-    results.showLoading(state.results.isEmpty() && state.isLoading)
-    results.showRows(buildList {
-      state.results.forEach { message ->
-        add(ListRow(message.messageId.toString(), message) {
-          entry(searchResultSnippet(message.textSnippet, state.query)) {
-            search(false)
-            presenter.revealMessage(message.messageId)
-          }
-        })
-      }
-      if (isNotEmpty() && (state.hasMore || state.failed || state.isLoading)) {
-        add(ListRow("status", state.isLoading to state.failed) {
-          when {
-            state.isLoading -> loadingIndicator()
-            state.failed    -> action(caption(R.string.chat_search_retry), click = presenter::retrySearch)
-            else            -> action(caption(R.string.chat_search_more), click = presenter::loadMoreSearchResults)
-          }
-        })
-      }
-    })
+    return sent
+  }
+
+  private fun beginAttachment(): Long? {
+    history.sent()
+    val messageId = reply?.data?.messageId ?: return null
+    resetMode()
+    return messageId
   }
 
   private fun voice() = with(host) {
@@ -612,8 +709,7 @@ internal class ChatActivity(
             .setPositiveButton(R.string.voice_send) { _, _ ->
               runCatching { recorder.stop() }
                 .onSuccess {
-                  history.sent()
-                  presenter.sendVoiceRecording(it)
+                  presenter.sendVoiceRecording(it, beginAttachment())
                 }
                 .onFailure { notice(host.getString(R.string.request_error)) }
             }
@@ -635,8 +731,7 @@ internal class ChatActivity(
           .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
         launch(this@ChatActivity, intent) { response ->
           response?.data?.let {
-            history.sent()
-            presenter.sendVisualMedia(it)
+            presenter.sendVisualMedia(it, beginAttachment())
           }
         }
       },
@@ -645,8 +740,7 @@ internal class ChatActivity(
           .setType("*/*")
           .addCategory(Intent.CATEGORY_OPENABLE)) {
           it?.data?.let { uri ->
-            history.sent()
-            presenter.sendFile(uri)
+            presenter.sendFile(uri, beginAttachment())
           }
         }
       },
@@ -661,8 +755,7 @@ internal class ChatActivity(
               .putExtra(MediaStore.EXTRA_OUTPUT, uri)
               .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)) {
               if (null != it) {
-                history.sent()
-                presenter.sendVisualMedia(uri)
+                presenter.sendVisualMedia(uri, beginAttachment())
               } else {
                 file.delete()
               }
@@ -693,22 +786,16 @@ internal class ChatActivity(
     }
   }
 
-  // Before Android 11, IME insets rely on adjustResize. Each pane handles its own keyboard.
+  // Pre-Android 11 needs resize for IME insets, but ChatKeyboard already reserves the tray height.
   override val resizeForKeyboard get() = Build.VERSION_CODES.R > Build.VERSION.SDK_INT
-
-  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int {
-    if (searchBar.opened) {
-      results.setKeyboardInset(keyboardHeight(keyboard, bars))
-    }
-    return bars
-  }
+  override fun insets(value: WindowInsetsCompat, bars: Int, keyboard: Int): Int = bars
 
   override fun interceptBack(): Boolean {
-    if (composer?.consumeBack() ?: false) {
+    if (presenter.selection.value.active) {
+      presenter.dismissSelection()
       return true
     }
-    if (searchBar.opened) {
-      search(false)
+    if (composer?.consumeBack() ?: false) {
       return true
     }
     return keyboard.close()
@@ -717,9 +804,7 @@ internal class ChatActivity(
   override fun onStart() {
     presenter.visible()
     composer?.start()
-    if (searchBar.opened) {
-      ViewCompat.requestApplyInsets(results)
-    } else {
+    if (!presenter.selection.value.active) {
       keyboard.start()
     }
     super.onStart()
@@ -734,11 +819,11 @@ internal class ChatActivity(
     if (draftReady && changed) {
       presenter.saveDraft(savedInput?.first?.text ?: input.text.toString(), savedInput?.second ?: entities)
     }
+    moreMenu?.dismiss()
     voiceDialog?.dismiss()
     voiceDialog = null
     composer?.stop()
     keyboard.stop()
-    searchBar.stop()
     if (group && recorder.isRecording) {
       recorder.cancel()
     }

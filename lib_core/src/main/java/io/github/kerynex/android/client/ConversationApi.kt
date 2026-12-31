@@ -91,11 +91,12 @@ class ConversationApi @Inject constructor(
     updateConversationAction(conversationId, ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE, session = session)
   }
 
-  suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean) {
+  suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean, session: NotificationSession? = null) {
     updateConversationAction(
       conversationId = conversationId,
       action = ConversationActionType.CONVERSATION_ACTION_TYPE_DELETE,
-      clearMessages = clearMessages
+      clearMessages = clearMessages,
+      session = session
     )
   }
 

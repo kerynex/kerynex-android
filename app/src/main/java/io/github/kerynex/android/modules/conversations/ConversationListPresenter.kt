@@ -1,6 +1,14 @@
 package io.github.kerynex.android.modules.conversations
 
 import android.util.Log
+import io.github.kerynex.android.R
+import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.SecureStorage
+import io.github.kerynex.android.widgets.businessErrorResource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.receiveAsFlow
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.ConnectionStatus
@@ -37,8 +45,38 @@ data class ConversationListUiState(
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ConversationListPresenter @Inject constructor(
   private val conversationRepository: ConversationRepository,
+  private val storage: SecureStorage,
   private val appEventBus: AppEventBus
 ) : Presenter() {
+
+  private val session = scope.async(Dispatchers.IO) { NotificationSession.current(storage) }
+  private val removing = mutableSetOf<Long>()
+  private val failures = Channel<Int>(Channel.CONFLATED)
+  internal val deleteFailures = failures.receiveAsFlow()
+
+  internal fun deleteConversation(id: String, clearMessages: Boolean) {
+    val conversation = id.toLongOrNull() ?: return
+    if (!removing.add(conversation)) {
+      return
+    }
+    scope.launch {
+      try {
+        withContext(Dispatchers.IO) {
+          val owner = session.await() ?: return@withContext
+          if (owner.matches(storage)) {
+            conversationRepository.delete(conversation, clearMessages, owner)
+          }
+        }
+      } catch (x: Throwable) {
+        ensureActive()
+        if (!x.requiresRelogin()) {
+          failures.trySend(x.businessErrorResource() ?: R.string.request_error)
+        }
+      } finally {
+        removing.remove(conversation)
+      }
+    }
+  }
 
   private val _uiState = MutableStateFlow(ConversationListUiState())
   val uiState: StateFlow<ConversationListUiState> = _uiState.asStateFlow()

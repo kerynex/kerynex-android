@@ -8,3 +8,5 @@ protocol/schema/** text eol=lf
 *.xml text eol=lf
 *.lock text eol=lf
 gradlew text eol=lf
+app/src/main/assets/emoji/*.tsv text eol=lf
+*.pack binary
