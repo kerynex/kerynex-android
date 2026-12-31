@@ -6,7 +6,6 @@ import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.modules.theme.*
 import io.github.kerynex.android.widgets.*
-import kotlinx.coroutines.*
 
 internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
   override fun onCreateView(): View = with(host) {
@@ -30,9 +29,6 @@ internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
           presenter.setupPassword(password.text.toString(), confirmation.text.toString())
         })
         this.put(status)
-        this.put(action(caption(R.string.account_logout_all)) {
-          confirm(R.string.account_logout_all, getString(R.string.settings_logout_message)) { presenter.logout(true) }
-        }, gap = 22)
       }
     watch(presenter.uiState) { state ->
       change.loading = state.isSaving
@@ -42,13 +38,10 @@ internal class AccountSecurityActivity : BaseActivity(Routes.ACCOUNT_SECURITY) {
       for (index in 0 until form.childCount) {
         form.getChildAt(index).isEnabled = !state.isSaving
       }
-      if (state.loggedOut) {
-        form.post { if (lifetime.isActive) { authenticate(false) } }
-      }
     }
     column()
       .apply {
-        this.put(top(caption(R.string.account_security_title), ::back))
+        this.put(top(caption(R.string.settings_account), ::back))
         this.grow(scrollForm(form))
       }
   }

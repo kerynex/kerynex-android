@@ -35,9 +35,10 @@
             android:name="firebase_messaging_installation_id_enabled"
             android:value="true" />
 
+        <!-- The first app language change can also report a screen layout change. -->
         <activity
             android:name=".LauncherActivity"
-            android:configChanges="locale|layoutDirection"
+            android:configChanges="locale|layoutDirection|screenLayout"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"
             android:exported="true"

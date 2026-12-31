@@ -13,12 +13,14 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 enum class SearchTab { MESSAGES, USERS }
@@ -33,7 +35,6 @@ data class SearchUiState(
   val messageResults: List<MessageSearchResultData> = emptyList(),
   val isLoading: Boolean = false,
   val error: String? = null,
-  val friendRequestSent: Boolean = false,
   val hasMoreMessages: Boolean = true
 )
 
@@ -44,6 +45,8 @@ class SearchPresenter @Inject constructor(
 
   private val _uiState = MutableStateFlow(SearchUiState())
   val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+  private val sent = Channel<Unit>(Channel.BUFFERED)
+  internal val friendRequestSent = sent.receiveAsFlow()
 
   private var searchJob: Job? = null
 
@@ -85,6 +88,13 @@ class SearchPresenter @Inject constructor(
   }
 
   fun updateQuery(query: String) = search(query, _uiState.value.activeTab, true)
+
+  fun retrySearch() {
+    val state = uiState.value
+    if (null != state.error && !state.isLoading && state.query.isNotBlank()) {
+      search(state.query, state.activeTab, false)
+    }
+  }
 
   fun switchTab(tab: SearchTab) {
     val state = _uiState.value
@@ -158,15 +168,11 @@ class SearchPresenter @Inject constructor(
     scope.launch {
       try {
         withContext(Dispatchers.IO) { contactManager.sendFriendRequest(userId, "") }
-        _uiState.value = _uiState.value.copy(friendRequestSent = true)
+        sent.send(Unit)
       } catch (x: Throwable) {
         ensureActive()
         _uiState.value = _uiState.value.copy(error = x.message)
       }
     }
-  }
-
-  fun consumeFriendRequestSent() {
-    _uiState.value = _uiState.value.copy(friendRequestSent = false)
   }
 }

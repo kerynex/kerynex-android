@@ -58,6 +58,8 @@ internal class SearchResults(
     tabs.isVisible = !browsing
     pager.isVisible = !browsing
     if (browsing) {
+      users.showLoading(false)
+      messages.showLoading(false)
       recent.showRows(buildList {
         if (state.recent.isNotEmpty()) {
           add(ListRow("recent", Unit) { recentHeading() })
@@ -70,22 +72,29 @@ internal class SearchResults(
     messageTab.setTextColor(if (people) colors.secondary else colors.primary)
     userTab.setTextColor(if (people) colors.primary else colors.secondary)
     val list = if (people) users else messages
+    val other = if (people) messages else users
+    other.showLoading(false)
     if (lastQuery != state.query) {
       lastQuery = state.query
-      (if (people) messages else users).showRows(emptyList())
+      other.showRows(emptyList())
       list.scrollToPosition(0)
     }
     val rows = if (people) userRows(state) else messageRows(state)
-    if (rows.isEmpty()) {
+    if (rows.isEmpty() && !state.isLoading) {
+      val failed = null != state.error && state.query.isNotBlank()
       val hint = when {
-        state.isLoading       -> R.string.loading
-        null != state.error   -> R.string.search_failed
+        failed                -> R.string.search_failed
         state.query.isBlank() -> if (people) R.string.search_hint else R.string.search_hint_messages
         people                -> R.string.search_no_results
         else                  -> R.string.search_no_messages
       }
-      list.emptyState(R.drawable.ic_ms_search_off, hint)
+      if (failed) {
+        list.emptyState(R.drawable.ic_ms_search_off, hint, R.string.retry, action = presenter::retrySearch)
+      } else {
+        list.emptyState(R.drawable.ic_ms_search_off, hint)
+      }
     }
+    list.showLoading(rows.isEmpty() && state.isLoading)
     list.showRows(rows)
   }
 
@@ -141,19 +150,21 @@ internal class SearchResults(
       })
     }
     if (state.messageResults.isNotEmpty() && state.hasMoreMessages) {
-      add(ListRow("more", state.isLoading) {
-        val title = if (state.isLoading) R.string.loading else R.string.chat_search_more
-        context.action(context.caption(title), click = presenter::loadMoreMessages)
+      add(ListRow("more", state.isLoading to state.error) {
+        if (state.isLoading) {
+          context.loadingIndicator()
+        } else {
+          val title = if (null != state.error) R.string.conversations_load_more_retry else R.string.chat_search_more
+          context.action(context.caption(title), click = presenter::loadMoreMessages)
+        }
       })
     }
   }
 
   fun setKeyboardInset(bottom: Int) {
-    for (list in listOf(recent, messages, users)) {
-      if (bottom != list.paddingBottom) {
-        list.setPadding(0, 0, 0, bottom)
-      }
-    }
+    recent.setKeyboardInset(bottom)
+    messages.setKeyboardInset(bottom)
+    users.setKeyboardInset(bottom)
   }
 
   fun close() {

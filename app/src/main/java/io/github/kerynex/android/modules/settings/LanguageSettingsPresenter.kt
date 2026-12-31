@@ -1,24 +1,23 @@
 package io.github.kerynex.android.modules.settings
 
+import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.util.LocaleManager
 import javax.inject.Inject
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+
+internal val languageOptions = listOf(
+  LocaleManager.SYSTEM to R.string.language_system,
+  "en" to R.string.language_en,
+  "zh-CN" to R.string.language_zh
+)
+
+internal fun languageName(tag: String) = languageOptions.firstOrNull { it.first == tag }?.second ?: R.string.language_system
 
 class LanguageSettingsPresenter @Inject constructor(
   private val localeManager: LocaleManager
 ) : Presenter() {
+  val selectedLocale = localeManager.selectedLocale
 
-  val selectedLocale: StateFlow<String> = localeManager.selectedLocale.stateIn(
-    scope = scope,
-    started = SharingStarted.WhileSubscribed(5_000),
-    initialValue = LocaleManager.SYSTEM
-  )
-
-  fun setLocale(tag: String) {
-    scope.launch { localeManager.setLocale(tag) }
-  }
+  // This request belongs to the application, since the picker has already left the stack.
+  internal fun applyAfterReturn(tag: String) = localeManager.select(tag)
 }

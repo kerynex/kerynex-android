@@ -12,6 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,9 +53,21 @@ class LocaleManager @Inject constructor(
     }
   }
 
+  internal fun select(tag: String) = scope.async {
+    try {
+      setLocale(tag)
+      true
+    } catch (x: Throwable) {
+      ensureActive()
+      false
+    }
+  }
+
   suspend fun setLocale(localeTag: String) = withContext(Dispatchers.Main.immediate) {
     changes.withLock {
-      if (Build.VERSION.SDK_INT < 33) appPreferences.setLocale(localeTag)
+      if (Build.VERSION.SDK_INT < 33) {
+        appPreferences.setLocale(localeTag)
+      }
       applyLocale(localeTag)
     }
   }

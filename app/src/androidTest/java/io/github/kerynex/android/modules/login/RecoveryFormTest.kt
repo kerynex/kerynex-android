@@ -1,13 +1,17 @@
 package io.github.kerynex.android.modules.login
 
+import android.animation.ValueAnimator
 import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.test.core.app.ActivityScenario
 import io.github.kerynex.android.*
+import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.widgets.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,7 +23,10 @@ class RecoveryFormTest {
         host.authenticate(false)
       }
     }
-    awaitView("login ready") { null == front.text(getString(R.string.login_loading_config)) }
+    awaitView("login ready") {
+      front.isLaidOut && front.tree()
+        .none { getString(R.string.login_loading_config) == it.contentDescription }
+    }
     block()
   }
 
@@ -36,8 +43,16 @@ class RecoveryFormTest {
         assertSame(row, code.parent)
         assertEquals(LinearLayout.HORIZONTAL, row.orientation)
         assertTrue(row.indexOfChild(forgot) < row.indexOfChild(code))
-        assertEquals(1, forgot.maxLines)
-        assertEquals(1, code.maxLines)
+        assertEquals(Gravity.START, forgot.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertEquals(Gravity.END, code.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        for (link in listOf(forgot, code)) {
+          assertEquals(1, link.maxLines)
+          assertEquals(WRAP_CONTENT, link.layoutParams.width)
+          assertEquals(16.dpi, link.paddingStart)
+          assertEquals(16.dpi, link.paddingEnd)
+          assertEquals(8.dpi, link.paddingTop)
+          assertEquals(8.dpi, link.paddingBottom)
+        }
       }
       page.render(form.copy(useEmail = true, resetting = true), canVerify = true)
       assertNotNull(host.front.text(host.getString(R.string.login_recover)))
@@ -46,6 +61,44 @@ class RecoveryFormTest {
       page.render(form, canVerify = false)
       assertNull(host.front.text(host.getString(R.string.login_forgot)))
       assertNull(host.front.text(host.getString(R.string.login_use_code)))
+    }
+  }
+
+  @Test
+  fun recoverySlidesThroughTheStepsAndReversesInsideOneCard() = onLogin {
+    onActivity { host ->
+      val page = host.stack.currentActivity as LoginActivity
+      val form = LoginUiState(configLoading = false, configLoaded = true, emailEnabled = true, useEmail = true)
+      page.render(form, canVerify = true)
+      val card = host.front.tree()
+        .filterIsInstance<LoginOptions>()
+        .first()
+      val direction = if (View.LAYOUT_DIRECTION_LTR == card.layoutDirection) 1f else -1f
+      fun step(state: LoginUiState, forward: Boolean) {
+        page.render(state, canVerify = true)
+        assertEquals(1, card.childCount)
+        val panel = card.getChildAt(0)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+          val offset = 22.dpi * direction * if (forward) 1f else -1f
+          assertEquals(offset, panel.translationX, 1f)
+        }
+        card.finishMotion()
+        assertEquals(0f, panel.translationX, 0f)
+        assertEquals(1f, panel.alpha, 0f)
+        if (state.resetting) {
+          val back = checkNotNull(host.front.text(host.getString(R.string.back)))
+          assertTrue(back.parent is LoginLinks)
+          assertEquals(Gravity.END, back.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+          assertEquals(WRAP_CONTENT, back.layoutParams.width)
+        }
+      }
+      val recovery = form.copy(resetting = true)
+      step(recovery, true)
+      step(recovery.copy(step = LoginStep.INPUT_CODE), true)
+      step(recovery.copy(step = LoginStep.NEW_PASSWORD), true)
+      step(form, false)
+      assertNotNull(host.front.text(host.getString(R.string.login_forgot)))
+      assertNull(host.front.text(host.getString(R.string.back)))
     }
   }
 

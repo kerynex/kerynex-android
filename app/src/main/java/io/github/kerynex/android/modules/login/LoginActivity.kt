@@ -28,8 +28,17 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
   private var login: LoginPresenter? = null
   private val presenter get() = checkNotNull(login)
   private val taps = ArrayDeque<Long>()
-  private lateinit var panel: LinearLayout
+  private lateinit var card: LoginOptions
+  private var options: LoginOptions? = null
+  private var pageStarted = false
+  private var authenticating = false
+  private val authenticateOnce = Runnable {
+    if (pageStarted && isCurrentPage() && lifetime.isActive && !host.isFinishing && !host.isDestroyed) {
+      host.authenticate(true)
+    }
+  }
   private var last: LoginUiState? = null
+  private var currentState = LoginUiState()
   private var verification = false
   private var passwordMode = true
   private var email = ""
@@ -63,13 +72,12 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
             }
             this.pad(10, 10)
           }, 82.dpi, 82.dpi)
-        val width = minOf(430.dpi, resources.displayMetrics.widthPixels - 44.dpi)
-        this@LoginActivity.panel = this.put(column()
+        this@LoginActivity.card = this.put(LoginOptions(host)
           .apply {
             this.background = box(colors.surface, 26, colors.outlineVariant)
             this.elevation = 4.dpf
             this.pad(20, 20)
-          }, width, gap = 26)
+          }, gap = 26)
         this.put(action(caption(R.string.service_notice)) {
           this@LoginActivity.show(
             AlertDialog.Builder(host)
@@ -80,8 +88,7 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           )
         })
       }
-    panel.put(label(caption(R.string.login_loading_config))
-      .center())
+    render(currentState)
     lifetime.launch {
       val instance = withContext(Dispatchers.IO) { providers.login.get() }
       login = own(instance)
@@ -96,20 +103,45 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
         watch(presenter.uiState) { render(it) }
       }
     }
-    scroll(content)
+    val viewport = LoginViewport(host)
+    viewport.addView(content, MATCH_PARENT, WRAP_CONTENT)
+    scroll(viewport)
       .apply {
         this.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(colors.primaryContainer, colors.background, colors.tertiaryContainer))
       }
   }
 
+  override fun onStart() {
+    pageStarted = true
+    super.onStart()
+  }
+
+  override fun onStop() {
+    pageStarted = false
+    card.removeCallbacks(authenticateOnce)
+    authenticating = false
+    options?.finishMotion()
+    card.finishMotion()
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    config?.setOnDismissListener(null)
+    config = null
+    update = {}
+    super.onDestroy()
+  }
+
   internal fun render(state: LoginUiState, canVerify: Boolean = verification): Unit = with(host) {
     if (state.isLoggedIn) {
-      panel.post {
-        if (lifetime.isActive && isCurrentPage()) {
-          authenticate(true)
-        }
+      if (pageStarted && !authenticating) {
+        authenticating = card.post(authenticateOnce)
       }
       return@with
+    }
+    if (authenticating) {
+      card.removeCallbacks(authenticateOnce)
+      authenticating = false
     }
     if (state.showServerConfig && null == config) {
       val address = field(R.string.login_server_address_hint, InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_CLASS_TEXT)
@@ -137,39 +169,66 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
                 .trim())
             }
           dialog.setOnDismissListener {
-            config = null
-            presenter.hideServerConfig()
+            if (dialog === config && lifetime.isActive) {
+              config = null
+              presenter.hideServerConfig()
+            }
           }
         }
     } else if (!state.showServerConfig) {
       config?.dismiss()
     }
-    state.serverConfigError?.let { notice(getString(it)) }
-    val shape = state.copy(codeFailures = 0, isLoading = false, error = null, countdown = 0, showServerConfig = false, serverConfigError = null)
-    if (last != shape || verification != canVerify) {
-      verification = canVerify
+    if (currentState.serverConfigError != state.serverConfigError) {
+      state.serverConfigError?.let { notice(getString(it)) }
+    }
+    currentState = state
+    val previous = last
+    val shape = if (state.configLoading) {
+      LoginUiState()
+    } else {
+      state.copy(codeFailures = 0, isLoading = false, error = null, countdown = 0, showServerConfig = false, serverConfigError = null)
+    }
+    val methodsChanged = verification != canVerify && shape.configLoaded && LoginStep.INPUT_IDENTITY == shape.step
+    verification = canVerify
+    if (previous != shape || methodsChanged) {
       last = shape
-      panel.removeAllViews()
+      options?.finishMotion()
+      options = null
       update = {}
+      val panel = column()
       when {
-        state.configLoading                        -> panel.put(label(caption(R.string.login_loading_config))
-          .center())
-        !state.configLoaded                        -> problem(R.string.login_config_failed)
-        !state.phoneEnabled && !state.emailEnabled -> problem(R.string.login_no_method)
-        else                                       -> form(state)
+        state.configLoading                        -> panel.put(FrameLayout(host)
+          .apply {
+            this.minimumHeight = 220.dpi
+            this.addView(loadingIndicator(R.string.login_loading_config), FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+          })
+        !state.configLoaded                        -> problem(panel, R.string.login_config_failed)
+        !state.phoneEnabled && !state.emailEnabled -> problem(panel, R.string.login_no_method)
+        else                                       -> form(panel, state)
       }
+      val forward = null == previous || shape.stage() > previous.stage() ||
+        (shape.stage() == previous.stage() && shape.useEmail)
+      val slide = null != previous && previous.configLoaded && shape.configLoaded &&
+        (shape.stage() != previous.stage() || shape.useEmail != previous.useEmail)
+      card.replace(panel, forward, slide)
     }
     update(state)
   }
 
-  private fun problem(message: Int) = with(host) {
-    panel.put(label(getString(message))
+  private fun LoginUiState.stage() = when (step) {
+    LoginStep.INPUT_IDENTITY -> if (resetting) 1 else 0
+    LoginStep.INPUT_CODE     -> 2
+    LoginStep.NEW_PASSWORD   -> 3
+  }
+
+  private fun problem(panel: LinearLayout, message: Int) = with(host) {
+    panel.put(label(caption(message))
       .center())
     panel.put(action(caption(R.string.retry), true, presenter::retryClientConfig), gap = 12)
     panel.put(action(caption(R.string.login_server_address), click = presenter::showServerConfig))
   }
 
-  private fun form(state: LoginUiState): Unit = with(host) {
+  private fun form(panel: LinearLayout, state: LoginUiState): Unit = with(host) {
     val identity = LoginStep.INPUT_IDENTITY == state.step
     val code = LoginStep.INPUT_CODE == state.step
     val recovering = identity && state.resetting && state.useEmail && verification
@@ -214,10 +273,11 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           phone = it.toString()
         }
       }
-      update(presenter.uiState.value)
+      update(currentState)
     }
     var failures = state.codeFailures
-    val options = panel.put(LoginOptions(host))
+    val methods = panel.put(LoginOptions(host))
+    options = methods
     fun showOptions(usePassword: Boolean) {
       val section = column()
       val password = field(if (identity) R.string.login_password_placeholder else R.string.login_reset_again,
@@ -240,39 +300,45 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           else        -> presenter.requestCode(address())
         }
       }, gap = 14)
-      val resend = section.put(action("", click = presenter::resendCode))
-      resend.isVisible = code
-      var forgot: TextView? = null
-      if (identity && !recovering) {
-        if (verification) {
-          val methods = section.put(row(), gap = 4)
-          if (usePassword && state.emailEnabled) {
-            forgot = methods.grow(loginLink(R.string.login_forgot, Gravity.START) {
-              if (state.useEmail && valid()) {
-                presenter.requestReset(address())
-              } else {
-                presenter.beginReset()
-              }
-            })
-            methods.put(Space(host), width = 8.dpi)
+      val signingIn = identity && !recovering
+      val canRecover = signingIn && verification && usePassword && state.emailEnabled
+      val start = when {
+        code       -> loginLink(R.string.login_resend_now, Gravity.START, presenter::resendCode)
+        canRecover -> loginLink(R.string.login_forgot, Gravity.START) {
+          if (state.useEmail && valid()) {
+            presenter.requestReset(address())
+          } else {
+            presenter.beginReset()
           }
+        }
+        else       -> null
+      }
+      val end = when {
+        !signingIn   -> loginLink(R.string.back, Gravity.END) { interceptBack() }
+        verification -> {
           val method = if (usePassword) R.string.login_use_code else R.string.login_use_password
-          methods.grow(loginLink(method, Gravity.END) {
-            if (presenter.uiState.value.isLoading) {
-              return@loginLink
+          loginLink(method, Gravity.END) {
+            if (!currentState.isLoading) {
+              passwordMode = !usePassword
+              if (password.hasFocus()) {
+                input.requestFocus()
+              }
+              showOptions(passwordMode)
             }
-            passwordMode = !usePassword
-            if (password.hasFocus()) {
-              input.requestFocus()
-            }
-            showOptions(passwordMode)
-          })
+          }
         }
-        if (state.phoneEnabled && state.emailEnabled) {
-          section.put(action(caption(if (state.useEmail) R.string.login_use_phone else R.string.login_use_email), click = presenter::toggleLoginMethod))
-        }
+        else         -> null
+      }
+      if (null != end) {
+        section.put(LoginLinks(host), gap = 4)
+          .bind(start, end)
+      }
+      val alternate = if (signingIn && state.phoneEnabled && state.emailEnabled) {
+        val method = if (state.useEmail) R.string.login_use_phone else R.string.login_use_email
+        section.put(loginLink(method, Gravity.CENTER, presenter::toggleLoginMethod), width = WRAP_CONTENT)
+          .also { (it.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL }
       } else {
-        section.put(action(caption(R.string.back)) { interceptBack() })
+        null
       }
       update = { current ->
         if (input is LoginCodeInput) {
@@ -299,11 +365,14 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
           usePassword       -> R.string.login_with_password
           else              -> R.string.login_send_code
         })
-        forgot?.isEnabled = !current.isLoading
-        resend.isEnabled = !current.isLoading && 0 == current.countdown
-        resend.text = if (0 < current.countdown) getString(R.string.login_resend_seconds, current.countdown) else getString(R.string.login_resend_now)
+        start?.isEnabled = !current.isLoading && (!code || 0 == current.countdown)
+        if (code) {
+          start?.text = if (0 < current.countdown) getString(R.string.login_resend_seconds, current.countdown) else getString(R.string.login_resend_now)
+        }
+        end?.isEnabled = !current.isLoading
+        alternate?.isEnabled = !current.isLoading
       }
-      password.doAfterTextChanged { update(presenter.uiState.value) }
+      password.doAfterTextChanged { update(currentState) }
       input.setOnEditorActionListener(null)
       input.imeOptions = EditorInfo.IME_ACTION_NEXT
       val done = if (needsSecret) password else input
@@ -311,8 +380,8 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
       done.setOnEditorActionListener { _, action, _ ->
         EditorInfo.IME_ACTION_DONE == action && submit.isEnabled && submit.performClick()
       }
-      update(presenter.uiState.value)
-      options.replace(section, usePassword)
+      update(currentState)
+      methods.replace(section, usePassword)
     }
     showOptions(!recovering && (passwordMode || !verification))
   }
@@ -321,9 +390,10 @@ internal class LoginActivity : BaseActivity(Routes.LOGIN) {
     action(caption(title), click = click)
       .apply {
         this.gravity = edge or Gravity.CENTER_VERTICAL
-        this.minHeight = 48.dpi
+        this.minHeight = 0
         this.maxLines = 1
-        this.pad(0, 0)
+        this.textSize = 14f
+        this.pad(16, 8)
         this.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 2, TypedValue.COMPLEX_UNIT_SP)
       }
   }

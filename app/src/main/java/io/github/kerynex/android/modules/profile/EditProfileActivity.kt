@@ -82,9 +82,13 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
         this.addView(edit, FrameLayout.LayoutParams(AvatarPanel.TARGET.dpi, AvatarPanel.TARGET.dpi, Gravity.END or Gravity.BOTTOM))
       }
     val save = progressButton(R.string.save) {
-      presenter.setNickname(name.text.toString())
-      presenter.setSignature(signature.text.toString())
-      presenter.save()
+      if (presenter.uiState.value.loadFailed) {
+        presenter.retry()
+      } else {
+        presenter.setNickname(name.text.toString())
+        presenter.setSignature(signature.text.toString())
+        presenter.save()
+      }
     }
     var initialized = false
     var url: String? = null
@@ -103,16 +107,27 @@ internal class EditProfileActivity : BaseActivity(Routes.EDIT_PROFILE) {
       }
       name.isEnabled = initialized && !state.isSaving
       signature.isEnabled = name.isEnabled
-      save.loading = state.isSaving
-      save.isEnabled = initialized
+      save.run {
+        setText(if (state.loadFailed) R.string.retry else R.string.save)
+        loading = state.isSaving || !state.loaded && !state.loadFailed
+        isEnabled = initialized || state.loadFailed
+      }
       edit.isEnabled = name.isEnabled
       face.isEnabled = name.isEnabled
-      username.isVisible = username.text.isNotBlank()
-      if (null != state.error) {
-        notice(getString(if (state.loaded) R.string.profile_save_failed else R.string.profile_load_failed))
+      username.isVisible = state.loadFailed || state.loaded && username.text.isNotBlank()
+      if (state.loadFailed) {
+        username.setText(R.string.profile_load_failed)
       }
-      if (state.saved) {
-        save.post { if (lifetime.isActive) { back() } }
+    }
+    watch(presenter.saveResults) { success ->
+      if (success) {
+        save.post {
+          if (lifetime.isActive && isCurrentPage() && save.isAttachedToWindow) {
+            back()
+          }
+        }
+      } else {
+        notice(getString(R.string.profile_save_failed))
       }
     }
     content = column()

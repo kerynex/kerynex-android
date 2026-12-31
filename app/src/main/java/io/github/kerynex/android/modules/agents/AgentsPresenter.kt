@@ -6,13 +6,18 @@ import io.github.kerynex.android.core.AppEventBus
 import io.github.kerynex.android.core.managers.AgentManager
 import io.github.kerynex.android.core.managers.ContactManager
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class AgentsUiState(
   val featuredAgents: List<AgentInfoData> = emptyList(),
@@ -20,8 +25,15 @@ data class AgentsUiState(
   val searchResults: List<AgentInfoData> = emptyList(),
   val searchQuery: String = "",
   val isLoading: Boolean = false,
-  val error: String? = null
-)
+  val failed: Boolean = false
+) {
+  val hasContent: Boolean
+    get() = if (searchQuery.isBlank()) {
+      myAgents.isNotEmpty() || featuredAgents.isNotEmpty()
+    } else {
+      searchResults.isNotEmpty()
+    }
+}
 
 class AgentsPresenter @Inject constructor(
   private val agentManager: AgentManager,
@@ -29,55 +41,84 @@ class AgentsPresenter @Inject constructor(
   private val appEventBus: AppEventBus
 ) : Presenter() {
 
-  private val _uiState = MutableStateFlow(AgentsUiState())
-  val uiState: StateFlow<AgentsUiState> = _uiState.asStateFlow()
+  private var catalog = AgentsUiState(isLoading = true)
+  private val current = MutableStateFlow(catalog)
+  val uiState: StateFlow<AgentsUiState> = current.asStateFlow()
+  private var refreshJob: Job? = null
+  private var searchJob: Job? = null
 
   init {
     loadAgents()
-    observeAgentUpdates()
-  }
-
-  private fun loadAgents() {
-    scope.launch(Dispatchers.IO) {
-      _uiState.value = _uiState.value.copy(isLoading = true)
-      try {
-        val featured = agentManager.listFeaturedAgents()
-        val mine = agentManager.listMyAgents()
-        _uiState.value = AgentsUiState(featuredAgents = featured, myAgents = mine)
-      } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.value = AgentsUiState(error = x.message)
-      }
-    }
-  }
-
-  private fun observeAgentUpdates() {
     appEventBus.agentsUpdated()
       .onEach { loadAgents() }
       .launchIn(scope)
   }
 
-  fun search(query: String) {
-    _uiState.value = _uiState.value.copy(searchQuery = query)
+  // A background catalog refresh may finish after the user starts searching.
+  private fun publishCatalog(state: AgentsUiState) {
+    catalog = state
+    val visible = current.value
+    current.value = if (visible.searchQuery.isBlank()) {
+      state
+    } else {
+      visible.copy(myAgents = state.myAgents)
+    }
+  }
+
+  private fun loadAgents() {
+    refreshJob?.cancel()
+    publishCatalog(catalog.copy(isLoading = true, failed = false))
+    refreshJob = scope.launch {
+      var failed = false
+      try {
+        val featured = withContext(Dispatchers.IO) { agentManager.listFeaturedAgents() }
+        publishCatalog(catalog.copy(featuredAgents = featured))
+      } catch (x: Throwable) {
+        ensureActive()
+        failed = true
+      }
+      try {
+        val mine = withContext(Dispatchers.IO) { agentManager.listMyAgents() }
+        publishCatalog(catalog.copy(myAgents = mine, isLoading = false, failed = failed))
+      } catch (x: Throwable) {
+        ensureActive()
+        publishCatalog(catalog.copy(isLoading = false, failed = true))
+      }
+    }
+  }
+
+  fun retry() {
+    val query = current.value.searchQuery
     if (query.isBlank()) {
-      _uiState.value = _uiState.value.copy(searchResults = emptyList())
+      loadAgents()
+    } else {
+      search(query, immediate = true)
+    }
+  }
+
+  fun search(query: String, immediate: Boolean = false) {
+    searchJob?.cancel()
+    if (query.isBlank()) {
+      current.value = catalog
       return
     }
-    scope.launch(Dispatchers.IO) {
+    current.value = AgentsUiState(myAgents = catalog.myAgents, searchQuery = query, isLoading = true)
+    searchJob = scope.launch {
       try {
-        val results = contactManager.searchUsers(query)
-        val agentResults = results.map { contact ->
-          val info = agentManager.getAgentInfo(contact.userId)
-          info
+        if (!immediate) {
+          delay(250.milliseconds)
         }
-          .filterNotNull()
-        _uiState.value = _uiState.value.copy(searchResults = agentResults)
+        val agents = withContext(Dispatchers.IO) {
+          contactManager.searchUsers(query)
+            .mapNotNull {
+              ensureActive()
+              agentManager.getAgentInfo(it.userId)
+            }
+        }
+        current.value = current.value.copy(searchResults = agents, isLoading = false)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
+        ensureActive()
+        current.value = current.value.copy(isLoading = false, failed = true)
       }
     }
   }

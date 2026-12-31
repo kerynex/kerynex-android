@@ -163,6 +163,55 @@ class MessageBubbleTest {
   }
 
   @Test
+  fun changingTheGroupFooterKeepsTheBubbleAndOpensTheExactSender() = onHost {
+    onActivity { host ->
+      val presenter = host.providers.chat.create("73")
+      val reactions = host.providers.reactions.get()
+      val job = kotlinx.coroutines.SupervisorJob()
+      val scope = kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Main.immediate)
+      try {
+        var selected: SenderAnchor? = null
+        val renderer = MessageBubbles(
+          host, scope, presenter, reactions, MediaViewer {}, VoicePlayback(scope, presenter::localMedia) { true },
+          {}, {}, { _, _ -> }, { sender, _ -> selected = sender.anchor }
+        )
+        val data = MessageData("73", 12, 7, MessageContent.Text("Test"), null, null, 1700000000000L, false, false)
+        val row = ChatTimelineItem.Message(ChatMessageItem.Remote(data), showSenderIdentity = true)
+        val group = ChatUiState(currentUserId = 1, isGroupConversation = true, senderNames = mapOf(7 to "Member"))
+        val root = renderer.create(row, group)
+        val key = SenderAnchor(row.stableId, 7)
+        val avatar = checkNotNull(root.findViewWithTag<View>(key))
+        assertTrue((avatar.parent as View).performClick())
+        assertEquals(key, selected)
+        val bubble = root.tree()
+          .filterIsInstance<MessageBubble>()
+          .single()
+        val body = bubble.tree()
+          .filterIsInstance<TextView>()
+          .single()
+        assertEquals("Test", body.text.toString())
+        val footer = root.tag as MessageFooter
+        assertTrue(footer.update(renderer.key(row.copy(showTime = false), group)))
+        assertNotNull(root.text("Member"))
+        assertTrue(footer.update(renderer.key(row.copy(showTime = false, showSenderIdentity = false), group)))
+        assertNull(root.findViewWithTag<View>(key))
+        assertNull(root.text("Member"))
+        assertSame(bubble, root.tree()
+          .filterIsInstance<MessageBubble>()
+          .single())
+        val mine = renderer.create(row.copy(showTime = false), group.copy(currentUserId = 7))
+        assertNull(mine.findViewWithTag<View>(key))
+        assertTrue(mine.tree()
+          .any { it.contentDescription == host.getString(R.string.chat_send_state_sent) })
+      } finally {
+        job.cancel()
+        reactions.close()
+        presenter.close()
+      }
+    }
+  }
+
+  @Test
   fun fileSaveAndMessageActionsUseTheBoundMessage() = onHost {
     onActivity { host ->
       val presenter = host.providers.chat.create("920001000009")

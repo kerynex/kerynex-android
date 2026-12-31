@@ -94,6 +94,28 @@ class LauncherActivity : AppCompatActivity() {
       action?.invoke(if (RESULT_OK == response.resultCode) response.data ?: Intent() else null)
     }
   }
+  // A confirmed sign-out belongs to the session even when the user leaves Devices.
+  private val signOutPresenter = lazy { providers.accountSecurity.get() }
+  internal val signOutState get() = signOutPresenter.value.uiState
+
+  internal fun signOut(allDevices: Boolean) {
+    val owner = session ?: return
+    if (signOutState.value.isSaving) {
+      return
+    }
+    lifecycleScope.launch {
+      val success = signOutPresenter.value.logout(allDevices, owner)
+      if (session != owner || isDestroyed) {
+        return@launch
+      }
+      if (success || !storage.hasTokens()) {
+        authenticate(false)
+      } else {
+        notice(getString(R.string.request_error))
+      }
+    }
+  }
+
   private val logout: () -> Unit = {
     runOnUiThread {
       if (!isDestroyed && !storage.hasTokens()) {
@@ -201,7 +223,11 @@ class LauncherActivity : AppCompatActivity() {
     }
     onBackPressedDispatcher.addCallback(this) {
       val active = pages.currentActivity as? BaseActivity
-      if (true == active?.interceptBack() || pages.onBackPressed()) {
+      if ((active?.interceptBack() ?: false) || pages.onBackPressed()) {
+        return@addCallback
+      }
+      // Keep the selected tab alive without backgrounding a deep link caller's task.
+      if (active is HomeActivity && moveTaskToBack(false)) {
         return@addCallback
       }
       if (active is LoginActivity) {
@@ -294,7 +320,22 @@ class LauncherActivity : AppCompatActivity() {
     val target = if (signedIn) pending?.routeFor(storage) else null
     pending = null
     val stack = if (null != target) listOf(target) else restored
-    pages.replaceRoot(if (signedIn) HomeActivity() else LoginActivity(), stack.mapNotNull(::page), started)
+    // Old saved stacks can include the former Settings and Group chats landing pages.
+    val section = when (stack.firstOrNull()) {
+      Routes.GROUP_CHATS    -> Routes.GROUP_CHATS
+      Routes.SETTINGS,
+      Routes.ACCOUNT_SECURITY,
+      Routes.DEVICES,
+      Routes.EDIT_PROFILE,
+      Routes.NOTIFICATION_SETTINGS,
+      Routes.BLOCKED_USERS,
+      Routes.LANGUAGE_SETTINGS,
+      Routes.CACHE,
+      Routes.ABOUT          -> Routes.SETTINGS
+      else                  -> null
+    }
+    val root = if (signedIn) HomeActivity(section) else LoginActivity()
+    pages.replaceRoot(root, stack.mapNotNull(::page), started)
     if (signedIn) {
       val owner = session
       lifecycleScope.launch {
@@ -328,7 +369,6 @@ class LauncherActivity : AppCompatActivity() {
       ?.let(::GroupDetailActivity)
     "search"               -> SearchActivity(route.endsWith("=users"))
     Routes.FRIEND_REQUESTS -> FriendRequestsActivity()
-    Routes.GROUP_CHATS     -> GroupChatsActivity()
     Routes.CREATE_GROUP    -> CreateGroupActivity()
     Routes.USER_PROFILE    -> route.substringAfter('/')
       .toIntOrNull()
@@ -343,9 +383,19 @@ class LauncherActivity : AppCompatActivity() {
       Routes.NOTIFICATION_SETTINGS -> NotificationSettingsActivity()
       Routes.BLOCKED_USERS         -> BlockedUsersActivity()
       Routes.LANGUAGE_SETTINGS     -> LanguageSettingsActivity()
-      else                         -> SettingsActivity()
+      else                         -> null
     }
     else                   -> null
+  }
+
+  internal fun previewLanguage(target: android.content.Context, tag: String) {
+    (pages.lastMatching { it is HomeActivity } as? HomeActivity)
+      ?.prepareLanguage(target, tag)
+  }
+
+  internal fun finishLanguageChange() {
+    (pages.lastMatching { it is HomeActivity } as? HomeActivity)
+      ?.finishLanguage()
   }
 
   override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -356,6 +406,7 @@ class LauncherActivity : AppCompatActivity() {
       }
       pages.afterPageMotion {
         if (!isDestroyed) {
+          finishLanguageChange()
           pages.refreshTranslations()
         }
       }
@@ -475,6 +526,9 @@ class LauncherActivity : AppCompatActivity() {
       connected?.onForceLogout = null
     }
     pages.close()
+    if (signOutPresenter.isInitialized()) {
+      signOutPresenter.value.close()
+    }
     super.onDestroy()
   }
 }

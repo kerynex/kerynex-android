@@ -24,6 +24,7 @@ import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.LocalMessageData
 import io.github.kerynex.android.core.MessageContent
 import io.github.kerynex.android.core.MessageData
+import io.github.kerynex.android.core.MessagePageData
 import io.github.kerynex.android.core.MessageSendScheduler
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.TextEntityData
@@ -42,6 +43,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,9 +85,6 @@ data class ChatUiState(
   val mentionCandidates: List<MentionCandidate> = emptyList(),
   val isLoadingMentions: Boolean = false,
   val mentionsLoadFailed: Boolean = false,
-  val mentionedUser: ContactData? = null,
-  val mentionedUserId: Int? = null,
-  val isLoadingMentionedUser: Boolean = false,
   val messages: List<ChatMessageItem> = emptyList(),
   val currentUserId: Int = 0,
   val conversationTitle: String = "",
@@ -109,6 +109,7 @@ data class ChatUiState(
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val positions: ReadingPositions,
+  storage: SecureStorage,
   private val conversationManager: ConversationManager,
   private val messageManager: MessageManager,
   private val mediaManager: MediaManager,
@@ -160,13 +161,20 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
+  // The group directory can open a chat before the conversation snapshot has arrived.
+  private val groupId = conversationId.toLongOrNull()
+    ?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }
+    ?.toInt()
   private val outbox = ChatOutbox()
-  private val _uiState = MutableStateFlow(ChatUiState())
+  private val _uiState = MutableStateFlow(ChatUiState(conversationPeerId = groupId ?: 0, isGroupConversation = null != groupId))
+  private val senders = ChatSenders(scope, context, storage, userManager, _uiState)
   val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+  internal val render = ChatRenderFlows(uiState)
+  private val mentionDialogs = Channel<ContactData>(Channel.CONFLATED)
+  internal val mentionedUsers = mentionDialogs.receiveAsFlow()
   private var historyRefreshJob: Job? = null
   private var pendingHistoryRefresh = false
   private var markReadJob: Job? = null
-  private var senderResolutionJob: Job? = null
   private var mentionedUserJob: Job? = null
   private var revealJob: Job? = null
   private val oldestVisibleMessageId = MutableStateFlow<Long?>(null)
@@ -261,26 +269,17 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
 
   fun showMentionedUser(userId: Int) {
     mentionedUserJob?.cancel()
-    _uiState.update { it.copy(mentionedUserId = userId, mentionedUser = null, isLoadingMentionedUser = true) }
     mentionedUserJob = scope.launch {
       try {
-        val user = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val user = withContext(Dispatchers.IO) {
           userManager.batchGetUserInfo(listOf(userId))
             .firstOrNull()
-        }
-        _uiState.update { it.copy(mentionedUser = user, isLoadingMentionedUser = false) }
+        } ?: return@launch
+        mentionDialogs.send(user)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.update { it.copy(isLoadingMentionedUser = false) }
+        ensureActive()
       }
     }
-  }
-
-  fun dismissMentionedUser() {
-    mentionedUserJob?.cancel()
-    _uiState.update { it.copy(mentionedUser = null, mentionedUserId = null, isLoadingMentionedUser = false) }
   }
 
   private fun observeUpdates() {
@@ -291,19 +290,19 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         val senderId = _uiState.value.currentUserId.takeIf { 0 < it }
           ?: withContext(Dispatchers.IO) { messageManager.currentUserId() }
         val remoteMessages = timeline.remote
+        val cachedSenders = senders.prepare(remoteMessages, senderId)
         expandMessageWindow(remoteMessages)
         val merged = outbox.accept(timeline)
         _uiState.update { current ->
-          current.copy(
-            messages = merged,
-            currentUserId = senderId,
-            isLoading = if (merged.isNotEmpty()) false else current.isLoading,
-            hasCompletedInitialLoad = merged.isNotEmpty() ||
-              current.hasCompletedInitialLoad
-          )
+          senders.withCached(current, cachedSenders)
+            .copy(
+              messages = merged,
+              currentUserId = senderId,
+              isLoading = if (merged.isNotEmpty()) false else current.isLoading,
+              hasCompletedInitialLoad = merged.isNotEmpty() || current.hasCompletedInitialLoad
+            )
         }
         scheduleMarkRead(remoteMessages)
-        resolveSenderNames(remoteMessages)
       }
       .launchIn(scope)
   }
@@ -319,13 +318,13 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       val hasCachedMessages = _uiState.value.messages.isNotEmpty()
       _uiState.update { current ->
         current.copy(
-          isLoading = !hasCachedMessages && !current.hasCompletedInitialLoad,
+          isLoading = !hasCachedMessages && (!current.hasCompletedInitialLoad || null != current.error),
           isRefreshing = hasCachedMessages,
           error = null
         )
       }
       try {
-        val page = messageManager.fetchMessagePage(conversationId)
+        val page = fetchPage()
         _uiState.update { current ->
           current.copy(
             currentUserId = messageManager.currentUserId(),
@@ -355,7 +354,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
             isRefreshing = false,
             hasCompletedInitialLoad = true,
             pendingMessageActionId = null,
-            error = x.message
+            error = x.message ?: context.getString(io.github.kerynex.android.R.string.chat_load_failed)
           )
         }
       } finally {
@@ -380,10 +379,6 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private fun loadConversation() {
     scope.launch(Dispatchers.IO) {
       val convId = conversationId.toLongOrNull() ?: return@launch
-      // Group conversation IDs are the group ID itself. The group directory can
-      // arrive before the conversation snapshot when a user joins a new group.
-      val groupId = convId.takeIf { it in 1L..Int.MAX_VALUE.toLong() }
-        ?.toInt()
       val owner = messageManager.currentUserId()
       val initialPeer = directPeerId(convId, owner)
       val cached = initialPeer?.let { peer ->
@@ -456,48 +451,12 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  private fun resolveSenderNames(messages: List<MessageData>) {
-    val known = _uiState.value.senderNames.keys intersect _uiState.value.senderAvatarURLs.keys
-    val missingUserIds = buildSet {
-      messages.forEach { message ->
-        if (0 < message.senderId && message.senderId !in known) {
-          add(message.senderId)
-        }
-        (message.content as? io.github.kerynex.android.core.MessageContent.GroupEvent)?.let { event ->
-          event.memberIds.filterTo(this) { 0 < it && it !in known }
-          event.inviterId?.takeIf { 0 < it && it !in known }
-            ?.let(::add)
-          event.operatorId?.takeIf { 0 < it && it !in known }
-            ?.let(::add)
-        }
-        message.replyContext?.senderId
-          ?.takeIf { 0 < it && it !in known }
-          ?.let(::add)
-      }
-    }
-    if (missingUserIds.isEmpty()) {
-      return
-    }
+  internal fun updateSender(user: ContactData) = senders.update(user)
 
-    senderResolutionJob?.cancel()
-    senderResolutionJob = scope.launch(Dispatchers.IO) {
-      runCatching { userManager.batchGetUserInfo(missingUserIds.toList()) }
-        .onSuccess { users ->
-          val resolved = users.associate { user ->
-            user.userId to (user.alias?.takeIf { it.isNotBlank() }
-              ?: user.nickname.takeIf { it.isNotBlank() }
-              ?: user.username.takeIf { it.isNotBlank() }
-              ?: "User ${user.userId}")
-          }
-          val avatars = users.associate { user -> user.userId to user.avatarURL }
-          _uiState.update { current ->
-            current.copy(
-              senderNames = current.senderNames + resolved,
-              senderAvatarURLs = current.senderAvatarURLs + avatars
-            )
-          }
-        }
-    }
+  private suspend fun fetchPage(limit: Int = 50, beforeId: Long? = null, afterId: Long? = null): MessagePageData {
+    val page = messageManager.fetchMessagePage(conversationId, limit, beforeId, afterId)
+    senders.accept(page.relatedUsers)
+    return page
   }
 
   private suspend fun markCurrentConversationRead(messages: List<MessageData>) {
@@ -689,8 +648,8 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun consumeScrollTarget(messageId: Long) {
-    if (_uiState.value.scrollToMessageId == messageId) {
-      _uiState.update { it.copy(scrollToMessageId = null) }
+    _uiState.update {
+      if (messageId == it.scrollToMessageId) it.copy(scrollToMessageId = null) else it
     }
   }
 
@@ -711,7 +670,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
           if (cached.isNotEmpty()) {
             io.github.kerynex.android.core.MessagePageData(cached.take(50), emptyList(), true)
           } else {
-            messageManager.fetchMessagePage(conversationId, beforeId = oldest.data.messageId)
+            fetchPage(beforeId = oldest.data.messageId)
           }
         }
         expandMessageWindow(page.messages)
@@ -1046,7 +1005,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       return cached.first().messageId
     }
     val older = withTimeoutOrNull(4.seconds) {
-      runCatching { messageManager.fetchMessagePage(conversationId, 32, beforeId = id) }
+      runCatching { fetchPage(32, beforeId = id) }
         .getOrNull()
     }
     val rows = listOfNotNull(target) + (older?.messages ?: cached)
@@ -1055,7 +1014,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     val anchor = target ?: rows.firstOrNull()
     val after = anchor?.messageId ?: id
     val around = withTimeoutOrNull(4.seconds) {
-      runCatching { messageManager.fetchMessagePage(conversationId, 50, afterId = after) }
+      runCatching { fetchPage(afterId = after) }
         .getOrNull()
     }
     val newer = around?.messages.orEmpty()
@@ -1076,7 +1035,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     loadingNewer = true
     scope.launch {
       try {
-        val page = withContext(Dispatchers.IO) { messageManager.fetchMessagePage(conversationId, afterId = cursor) }
+        val page = withContext(Dispatchers.IO) { fetchPage(afterId = cursor) }
         if (cursor == nextNewer) {
           nextNewer = page.messages.maxOfOrNull { it.messageId }
             ?.takeIf { page.hasMore && it > cursor }

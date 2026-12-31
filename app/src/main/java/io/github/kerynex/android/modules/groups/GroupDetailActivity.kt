@@ -4,7 +4,6 @@ import io.github.kerynex.android.ktv.dpi
 import android.app.AlertDialog
 import android.content.Intent
 import android.view.View
-import androidx.recyclerview.widget.RecyclerView
 import io.github.kerynex.android.core.MemberRole
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
@@ -14,12 +13,22 @@ import kotlinx.coroutines.*
 
 internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Routes.groupDetailRoute(groupID)) {
   private val presenter by lazy { own(providers.groupDetail.create(groupID)) }
-  private lateinit var list: RecyclerView
+  private lateinit var list: RecyclerListView
   private var mediaEnabled = false
   private var leaving = false
+  private val finishExit = Runnable {
+    leaving = false
+    if (lifetime.isActive && isCurrentPage() && list.isAttachedToWindow) {
+      back()
+    }
+  }
 
   override fun onCreateView(): View = with(host) {
     list = items()
+      .apply {
+        this.adapter = RowsAdapter()
+        this.showLoading(true)
+      }
     watch(presenter.uiState, ::render)
     watch(client.get().features) {
       mediaEnabled = it?.media ?: false
@@ -35,9 +44,14 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
 
   private fun leave() {
     if (!leaving) {
-      leaving = true
-      list.post { if (lifetime.isActive) { back() } }
+      leaving = list.post(finishExit)
     }
+  }
+
+  override fun onStop() {
+    list.removeCallbacks(finishExit)
+    leaving = false
+    super.onStop()
   }
 
   private fun render(state: GroupDetailUiState) = with(host) {
@@ -46,14 +60,14 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
       return@with
     }
     val group = state.group
-    val owner = GroupDetailActionPolicy.canEditGroupInfo(group, state.currentUserId)
-    list.showRows(buildList {
-      if (null != state.error || null == group) {
-        add(ListRow("status", state.error to state.isLoading) {
-          action(getString(if (null != state.error) R.string.request_error else R.string.loading), click = presenter::loadGroupDetail)
-        })
-      }
+    val rows = buildList {
       if (null != group) {
+        val owner = GroupDetailActionPolicy.canEditGroupInfo(group, state.currentUserId)
+        if (null != state.error) {
+          add(ListRow("status", state.error) {
+            action(caption(R.string.request_error), click = presenter::loadGroupDetail)
+          })
+        }
         add(ListRow("group", group) { entry(group.name, group.description, avatar(group.name, group.avatarURL, 60)) })
         if (owner) {
           add(ListRow("name", group.name) { entry(caption(R.string.group_name), group.name) { edit(true, group.name) } })
@@ -95,7 +109,13 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
             }
         })
       }
-    })
+    }
+    if (rows.isNotEmpty()) {
+      list.showRows(rows)
+    } else if (!state.isLoading) {
+      list.emptyState(R.drawable.ic_ms_groups, R.string.request_error, R.string.retry, action = presenter::loadGroupDetail)
+    }
+    list.showLoading(state.isLoading && rows.isEmpty())
   }
 
   private fun edit(name: Boolean, value: String) = with(host) {

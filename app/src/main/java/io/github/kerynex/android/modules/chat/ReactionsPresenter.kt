@@ -10,9 +10,13 @@ import io.github.kerynex.android.core.managers.ReactionManager
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,7 +30,7 @@ data class ReactionsUiState(
   val nextUserId: Int = 0,
   val hasMore: Boolean = false,
   val loading: Boolean = false,
-  val error: Boolean = false
+  val loadFailed: Boolean = false
 )
 
 class ReactionsPresenter @Inject constructor(
@@ -35,6 +39,14 @@ class ReactionsPresenter @Inject constructor(
 ) : Presenter() {
   private val mutableState = MutableStateFlow(ReactionsUiState())
   val state = mutableState.asStateFlow()
+  internal val detailsState = state.distinctUntilChanged { before, after ->
+    before.details == after.details && before.users == after.users && before.loading == after.loading &&
+      before.hasMore == after.hasMore && before.loadFailed == after.loadFailed
+  }
+    .filter { null != it.details }
+  private val errors = Channel<Unit>(Channel.CONFLATED)
+  internal val failures = errors.receiveAsFlow()
+
   init {
     scope.launch {
       // Reading cached messages offline is not a failed user action.
@@ -59,7 +71,9 @@ class ReactionsPresenter @Inject constructor(
   }
 
   fun picker(message: MessageData) { mutableState.value = mutableState.value.copy(picker = message) }
-  fun dismiss() { mutableState.value = mutableState.value.copy(picker = null, details = null, error = false) }
+  fun dismiss() {
+    mutableState.value = mutableState.value.copy(picker = null, details = null)
+  }
   fun toggle(message: MessageData, emoji: String) {
     if (!state.value.config.enabled) {
       return
@@ -70,10 +84,10 @@ class ReactionsPresenter @Inject constructor(
     val selected = message.reactions?.selectedEmojisList.orEmpty()
     val present = emoji !in selected
     if (present && selected.size >= state.value.config.maxPerUser) {
-      mutableState.value = state.value.copy(error = true)
+      errors.trySend(Unit)
       return
     }
-    mutableState.value = state.value.copy(picker = null, pending = state.value.pending + (message.messageId to ReactionOperation(emoji, present)), error = false)
+    mutableState.value = state.value.copy(picker = null, pending = state.value.pending + (message.messageId to ReactionOperation(emoji, present)))
     scope.launch {
       try {
         withContext(Dispatchers.IO) { manager.set(message.conversationId.toLong(), message.messageId, emoji, present) }
@@ -81,23 +95,24 @@ class ReactionsPresenter @Inject constructor(
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        mutableState.value = state.value.copy(error = true)
+        errors.send(Unit)
       } finally {
         mutableState.value = state.value.copy(pending = state.value.pending - message.messageId)
       }
     }
   }
   fun details(message: MessageData, emoji: String) {
-    mutableState.value = state.value.copy(details = message to emoji, users = emptyList(), nextUserId = 0, hasMore = true, loading = false, error = false)
+    mutableState.value = state.value.copy(details = message to emoji, users = emptyList(), nextUserId = 0,
+      hasMore = true, loading = false, loadFailed = false)
     loadMore()
   }
   fun loadMore() {
     val target = state.value.details ?: return
-    if (state.value.loading) {
+    if (state.value.loading || !state.value.hasMore) {
       return
     }
     val cursor = state.value.nextUserId
-    mutableState.value = state.value.copy(loading = true, error = false)
+    mutableState.value = state.value.copy(loading = true, loadFailed = false)
     scope.launch {
       try {
         val page = withContext(Dispatchers.IO) { manager.reactors(target.first.conversationId.toLong(), target.first.messageId, target.second, cursor) }
@@ -110,7 +125,7 @@ class ReactionsPresenter @Inject constructor(
           throw x
         }
         if (state.value.details == target) {
-          mutableState.value = state.value.copy(loading = false, error = true)
+          mutableState.value = state.value.copy(loading = false, loadFailed = true)
         }
       }
     }

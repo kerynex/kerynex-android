@@ -1,12 +1,10 @@
 package io.github.kerynex.android.modules.settings
 
 import android.animation.ValueAnimator
-import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
-import android.widget.ProgressBar
 import androidx.core.animation.doOnEnd
 import androidx.core.view.isVisible
 import io.github.kerynex.android.R
@@ -22,7 +20,7 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
 
   override fun onCreateView(): View = with(host) {
     val presenter = own(providers.devices.get())
-    val progress = spinner()
+    val progress = loadingIndicator()
     val rows = RowsAdapter()
     val list = items()
       .apply {
@@ -69,16 +67,13 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
             this.addView(progress, FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER))
             this.addView(list, MATCH_PARENT, MATCH_PARENT)
           })
+        this.put(host.column()
+          .apply {
+            this.pad(20, 12)
+            this.put(logoutButton(allDevices = true))
+          })
       }
   }
-
-  private fun spinner() = ProgressBar(host)
-    .apply {
-      this.isIndeterminate = true
-      this.indeterminateTintList = ColorStateList.valueOf(host.colors.primary)
-      this.contentDescription = context.getString(R.string.loading)
-      this.setTag(R.id.localized_description, R.string.loading)
-    }
 
   private fun deviceRow(device: DeviceData, state: DevicesUiState, presenter: DevicesPresenter): ListRow {
     val removing = state.removingSession == device.sessionId
@@ -89,7 +84,7 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
         val end = when {
           device.isCurrent -> label(caption(R.string.devices_current), 14, colors.primary)
           removing         -> FrameLayout(host)
-            .apply { this.addView(spinner(), 24.dpi, 24.dpi) }
+            .apply { this.addView(loadingIndicator(), 24.dpi, 24.dpi) }
           else             -> action(caption(R.string.devices_remove_action)) {
             if (presenter.uiState.value.canRemove(device)) {
               confirm(R.string.devices_remove_title, getString(R.string.devices_remove_message, name)) { presenter.removeDevice(device) }

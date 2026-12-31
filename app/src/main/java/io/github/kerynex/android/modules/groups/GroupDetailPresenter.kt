@@ -13,9 +13,11 @@ import io.github.kerynex.android.core.managers.GroupManager
 import io.github.kerynex.android.core.managers.MediaManager
 import io.github.kerynex.android.core.managers.UserManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class GroupDetailUiState(
@@ -60,30 +62,39 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun loadGroupDetail() {
+    val state = _uiState.value
+    if (state.isLoading || state.leftGroup) {
+      return
+    }
+    val pending = state.copy(isLoading = true, error = null)
+    _uiState.value = pending
     scope.launch(Dispatchers.IO) {
-      _uiState.value = _uiState.value.copy(isLoading = true, error = null)
       try {
-        val group = groupManager.getGroupInfo(groupId)
+        val group = checkNotNull(groupManager.getGroupInfo(groupId))
         val members = groupManager.getGroupMembers(groupId)
         val memberProfiles = resolveMemberProfiles(members)
-        val contacts = if (GroupDetailActionPolicy.canInviteMembers(group, _uiState.value.currentUserId)) {
+        val contacts = if (GroupDetailActionPolicy.canInviteMembers(group, pending.currentUserId)) {
           contactManager.getContacts()
         } else {
           emptyList()
         }
-        _uiState.value = _uiState.value.copy(
-          group = group,
-          members = members,
-          memberProfiles = memberProfiles,
-          contacts = contacts,
-          isLoading = false,
-          error = null
-        )
+        ensureActive()
+        // A concurrent member or group edit takes precedence over this older snapshot.
+        _uiState.update { current ->
+          if (current !== pending) {
+            current.copy(isLoading = false)
+          } else {
+            current.copy(group = group, members = members, memberProfiles = memberProfiles, contacts = contacts, isLoading = false)
+          }
+        }
       } catch (x: Throwable) {
         if (x is kotlinx.coroutines.CancellationException) {
           throw x
         }
-        _uiState.value = _uiState.value.copy(isLoading = false, error = x.message)
+        ensureActive()
+        _uiState.update { current ->
+          current.copy(isLoading = false, error = if (current === pending) x.message.orEmpty() else current.error)
+        }
       }
     }
   }

@@ -5,6 +5,9 @@ import io.github.kerynex.android.core.ProfileData
 import io.github.kerynex.android.core.managers.UserManager
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,20 +25,24 @@ class ProfilePresenter @Inject constructor(
   private val _uiState = MutableStateFlow(ProfileUiState(isLoading = true))
   val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
+  private var request: Job? = null
+
   init {
     loadProfile()
   }
 
   fun loadProfile() {
-    scope.launch(Dispatchers.IO) {
+    if (request?.isActive ?: false) {
+      return
+    }
+    request = scope.launch {
       _uiState.value = _uiState.value.copy(isLoading = true, error = null)
       try {
-        _uiState.value = ProfileUiState(profile = userManager.getMyProfile())
+        val profile = withContext(Dispatchers.IO) { checkNotNull(userManager.getMyProfile()) }
+        _uiState.value = ProfileUiState(profile = profile)
       } catch (x: Throwable) {
-        if (x is kotlinx.coroutines.CancellationException) {
-          throw x
-        }
-        _uiState.value = ProfileUiState(error = x.message)
+        ensureActive()
+        _uiState.value = _uiState.value.copy(isLoading = false, error = x.javaClass.simpleName)
       }
     }
   }

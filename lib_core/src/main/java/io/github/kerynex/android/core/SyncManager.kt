@@ -40,6 +40,8 @@ class SyncManager @Inject constructor(
 
   fun stopSession() = syncCoordinator.stopSession()
 
+  fun stopSession(login: NotificationSession) = syncCoordinator.stopSession(login)
+
   fun saveDraft(conversationId: String, text: String, entities: List<TextEntityData> = emptyList()) = draftRepository.save(conversationId, text, entities)
 
   fun getDraftEntities(conversationId: String): List<TextEntityData> = draftRepository.getEntities(conversationId)

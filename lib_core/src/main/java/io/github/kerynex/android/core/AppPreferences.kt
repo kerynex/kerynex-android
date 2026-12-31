@@ -3,6 +3,7 @@ package io.github.kerynex.android.core
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -11,6 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -31,6 +33,7 @@ class AppPreferences @Inject constructor(
   @ApplicationContext private val context: Context
 ) {
   private companion object {
+    val LastCacheSize = longPreferencesKey("last_cache_size")
     val LocaleTag = stringPreferencesKey("app_locale")
     val IntroCompleted = booleanPreferencesKey("intro_completed")
     val NotificationAlerts = booleanPreferencesKey("notification_alerts")
@@ -40,11 +43,23 @@ class AppPreferences @Inject constructor(
     val NotificationReactions = booleanPreferencesKey("notification_reactions")
   }
 
-  val settings: Flow<AppSettings> = context.appPreferencesDataStore.data
+  private val stored = context.appPreferencesDataStore.data
     .catch { error ->
-      if (error is IOException) emit(androidx.datastore.preferences.core.emptyPreferences())
-      else throw error
+      if (error is IOException) {
+        emit(androidx.datastore.preferences.core.emptyPreferences())
+      } else {
+        throw error
+      }
     }
+
+  val lastCacheSize: Flow<Long?> = stored.map { it[LastCacheSize] }
+    .distinctUntilChanged()
+
+  suspend fun rememberCacheSize(bytes: Long) {
+    context.appPreferencesDataStore.edit { it[LastCacheSize] = bytes }
+  }
+
+  val settings: Flow<AppSettings> = stored
     .map { preferences ->
       AppSettings(
         localeTag = preferences[LocaleTag] ?: "system",
@@ -56,6 +71,7 @@ class AppPreferences @Inject constructor(
         introCompleted = preferences[IntroCompleted] ?: false
       )
     }
+    .distinctUntilChanged()
 
   suspend fun setLocale(localeTag: String) {
     context.appPreferencesDataStore.edit { it[LocaleTag] = localeTag }
