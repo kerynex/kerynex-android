@@ -21,7 +21,8 @@ class MePageTest {
   @Test
   fun previewKeepsOneDeviceEntryAndRetainsTheProfileAndRoutes() = onMain { context ->
     var route: String? = null
-    val page = MePage(context, ProgressButton(context), { route = it }, {}, {}) {}
+    var opened = false
+    val page = MePage(context, ProgressButton(context), { route = it }, { opened = true }, {}, {}) {}
     val user = ProfileData(7, "User", "Kerynex User", "", "", null, null)
     val root = page.root
     val original = context.getString(R.string.tab_me)
@@ -44,6 +45,9 @@ class MePageTest {
         val heading = checkNotNull(root.text(target.getString(title)))
         assertEquals(context.colors.primary, heading.currentTextColor)
       }
+      val safety = checkNotNull(root.text(target.getString(R.string.safety_safety)))
+      assertTrue((safety.parent as View).performClick())
+      assertTrue(opened)
       val device = root.tree()
         .filterIsInstance<TextView>()
         .single { target.getString(R.string.devices_title) == it.text.toString() }

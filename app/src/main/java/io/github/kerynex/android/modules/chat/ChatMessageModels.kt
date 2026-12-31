@@ -43,7 +43,7 @@ sealed interface ChatMessageItem {
     override val senderId: Int = data.senderId
     override val content: MessageContent = data.content
     override val createdAt: Long = data.createdAt
-    override val edited: Boolean = data.edited
+    override val edited: Boolean = data.edited && !data.recalled
     override val recalled: Boolean = data.recalled
     override val replyToMessageId: Long? = data.replyToMessageId
     override val sendState: MessageSendState? = null

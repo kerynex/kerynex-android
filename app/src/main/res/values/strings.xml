@@ -75,7 +75,7 @@
     <string name="chat_action_recalling">Recalling…</string>
     <string name="chat_action_delete">Delete</string>
     <string name="chat_action_deleting">Deleting…</string>
-    <string name="chat_replying_to">Replying to User %1$d</string>
+    <string name="chat_replying_to">Replying to %1$s</string>
     <string name="chat_reply_reference">Reply to #%1$d</string>
     <string name="chat_reply_preview_sender">User %1$d</string>
     <string name="chat_cancel_reply">Cancel reply</string>
@@ -436,7 +436,7 @@
     <string name="qr_start">Start scanning</string>
     <string name="qr_unavailable">Camera unavailable. Check camera access and try again.</string>
     <string name="service_privacy">Use authorized accounts only. Do not harass other users or share sensitive information. The server processes account, device and sign-in data, contacts and messages. This app caches chats locally. Messages are not end-to-end encrypted. Sign out on shared devices.</string>
-    <string name="service_policy">Check the service address. Ask the operator about terms and data retention.</string>
+    <string name="service_policy">Check the service address. Ask the operator about terms and data retention. An Agent and its operator may use external AI and retain copies. On servers with Safety and support, sharing is per message. Revocation stops future access. Operators can review reported content. Deletion queues your messages and uploads for removal. Other devices, external copies and backups may retain data. For help on the default service, visit kerynex.codectn.com/docs/support. Never post private data in public issues.</string>
     <string name="login_forgot">Forgot password</string>
     <string name="login_recover">Reset password</string>
     <string name="login_reset_new">New password</string>

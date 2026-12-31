@@ -75,7 +75,7 @@
     <string name="chat_action_recalling">撤回中…</string>
     <string name="chat_action_delete">删除</string>
     <string name="chat_action_deleting">删除中…</string>
-    <string name="chat_replying_to">正在回复用户 %1$d</string>
+    <string name="chat_replying_to">正在回复 %1$s</string>
     <string name="chat_reply_reference">回复 #%1$d</string>
     <string name="chat_reply_preview_sender">用户 %1$d</string>
     <string name="chat_cancel_reply">取消回复</string>
@@ -436,7 +436,7 @@
     <string name="qr_start">开始扫码</string>
     <string name="qr_unavailable">暂时无法使用相机，请检查相机权限后重试。</string>
     <string name="service_privacy">仅使用获授权的账号。请勿骚扰他人或发送敏感资料。服务器处理账号、设备、登录信息、联系人和消息，客户端会在本机缓存聊天记录。消息未使用端到端加密，服务器可读取。使用共享设备后请退出登录。</string>
-    <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。</string>
+    <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。 Agent 运营方可能调用外部 AI 并保留副本。提供「安全与支持」的服务端按单条消息授权，撤销可停止后续访问。运营人员可核查被举报的内容。注销后将排队清理本人消息和上传文件，其他设备、外部副本与备份可能保留数据。默认服务帮助见 kerynex.codectn.com/zh-CN/docs/support。请勿在公开问题中披露隐私。</string>
     <string name="login_forgot">忘记密码</string>
     <string name="login_recover">找回密码</string>
     <string name="login_reset_new">新密码</string>

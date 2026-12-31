@@ -39,6 +39,7 @@ class Providers @Inject constructor(
   val profile: Provider<ProfilePresenter>,
   val userProfile: Provider<UserProfilePresenter>,
   val search: Provider<SearchPresenter>,
+  val safety: Provider<io.github.kerynex.android.modules.settings.SafetyPresenter>,
   val accountSecurity: Provider<AccountSecurityPresenter>,
   val blockedUsers: Provider<BlockedUsersPresenter>,
   val devices: Provider<DevicesPresenter>,

@@ -478,6 +478,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       host,
       logoutButton(allDevices = false),
       navigate = ::navigateTo,
+      openSafety = { safety.open() },
       retry = account::loadProfile,
       toggleTheme = host::toggleTheme
     ) { face ->

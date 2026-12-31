@@ -4,6 +4,7 @@ import com.api.v1.*
 
 internal class ApiClients(baseURL: String) {
   private val rpc = Rpc(baseURL)
+  val safety = rpc
   val auth = AuthServiceCalls(rpc)
   val conversations = ConversationServiceCalls(rpc)
   val messages = MessageServiceCalls(rpc)
