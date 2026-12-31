@@ -2,7 +2,6 @@ package io.github.kerynex.android.modules.chat
 
 import io.github.kerynex.android.ktv.dpi
 import android.content.Context
-import android.graphics.Color
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.LinearLayoutManager
 import io.github.kerynex.android.R
@@ -45,7 +44,7 @@ internal suspend fun Context.emojiPicker(insert: (String) -> Unit): View {
           .apply {
             this.minWidth = 48.dpi
             this.minHeight = 44.dpi
-            this.press(if (i == index) colors.primaryContainer else Color.TRANSPARENT) { select(i) }
+            this.press(if (i == index) colors.primaryContainer else colors.transparent) { select(i) }
           }
       }
     })

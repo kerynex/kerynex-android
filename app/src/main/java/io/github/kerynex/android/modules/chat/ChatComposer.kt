@@ -44,13 +44,12 @@ import kotlinx.coroutines.launch
 
 internal class ChatComposer(
   private val host: LauncherActivity,
-  private val presenter: ChatPresenter,
   private val media: MediaViewer,
   private val stopVoicePlayback: () -> Unit,
   private val permission: (String, (Boolean) -> Unit) -> Unit,
   private val attachMedia: () -> Unit,
   private val sendText: () -> Unit,
-  private val onSend: () -> Unit
+  private val submitRecording: suspend (RecordingDraft) -> Boolean
 ) {
   var closeKeyboard: () -> Unit = {}
   private val scope = MainScope()
@@ -353,12 +352,11 @@ internal class ChatComposer(
       return
     }
     releasePlayer()
-    onSend()
     uploading = true
     updateMode()
     scope.launch {
       val sent = try {
-        presenter.sendRecording(item, host.storage)
+        submitRecording(item)
       } catch (x: Throwable) {
         false
       }

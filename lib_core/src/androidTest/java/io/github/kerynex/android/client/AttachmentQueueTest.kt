@@ -22,12 +22,20 @@ class AttachmentQueueTest {
     for (content in payloads) {
       val id = System.nanoTime()
       val queued = LocalMessageData(
-        id, "10", null, 7, content, null, System.currentTimeMillis(), MessageSendState.SENDING
+        id, "10", null, 7, content, 42L, System.currentTimeMillis(), MessageSendState.SENDING
       )
       try {
         store.upsertLocalMessage(queued)
         assertEquals(queued, store.getLocalMessage(id))
-        assertEquals(queued, store.listLocalMessages(10).single { it.clientMessageId == id })
+        val pending = store.listLocalMessages(10)
+          .single { it.clientMessageId == id }
+        assertEquals(queued, pending)
+        store.markLocalMessageFailed(id)
+        val failed = checkNotNull(store.getLocalMessage(id))
+        assertEquals(queued.copy(sendState = MessageSendState.FAILED), failed)
+        store.markLocalMessageSending(id)
+        val retry = checkNotNull(store.getLocalMessage(id))
+        assertEquals(queued, retry)
       } finally {
         store.deleteLocalMessage(id)
       }

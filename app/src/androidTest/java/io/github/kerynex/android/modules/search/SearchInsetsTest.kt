@@ -3,6 +3,7 @@ package io.github.kerynex.android.modules.search
 import android.view.View
 import android.widget.EditText
 import androidx.core.view.WindowInsetsCompat
+import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.awaitView
 import io.github.kerynex.android.base.Routes
@@ -19,12 +20,13 @@ import io.github.kerynex.android.widgets.items
 import io.github.kerynex.android.widgets.showRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchInsetsTest {
   @Test
-  fun contactSearchKeepsTheEmptyListAndTabsInPlace() = onHost {
+  fun contactSearchHasNoTabsAndKeepsTheFieldAndEmptyListInPlace() = onHost {
     onActivity { it.navigate(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) }
     awaitView("empty contacts search") {
       stack.currentActivity is SearchActivity && front.tree()
@@ -36,11 +38,17 @@ class SearchInsetsTest {
       val field = host.front.tree()
         .filterIsInstance<EditText>()
         .single()
-      val tab = checkNotNull(host.front.text(host.getString(R.string.search_tab_users)))
+      fun assertPeopleOnly() {
+        assertNull(host.front.text(host.getString(R.string.search_tab_users)))
+        assertNull(host.front.text(host.getString(R.string.search_tab_messages)))
+        assertFalse(host.front.tree()
+          .any { it is ViewPager2 })
+      }
+      assertPeopleOnly()
       val list = host.front.tree()
         .filterIsInstance<RecyclerListView>()
-        .first { host.getString(R.string.search_hint) == it.contentDescription }
-      val bounds = listOf(field, tab, list)
+        .single()
+      val bounds = listOf(field, list)
       fun positions() = bounds.map { view ->
         val position = IntArray(2)
         view.getLocationInWindow(position)
@@ -54,11 +62,36 @@ class SearchInsetsTest {
       }
       // Clear during the debounce interval so no network lookup runs.
       field.setText("query")
+      assertPeopleOnly()
       assertEquals(host.getString(R.string.loading), list.contentDescription)
       assertFalse(list.isClickable)
       field.text.clear()
       assertEquals(host.getString(R.string.search_hint), list.contentDescription)
       assertEquals(initial, positions())
+    }
+  }
+
+  @Test
+  fun globalSearchRetainsBothTabsWhenTyping() = onHost {
+    onActivity { it.navigate(Routes.searchRoute(Routes.SEARCH_TAB_MESSAGES)) }
+    awaitView("global search") {
+      stack.currentActivity is SearchActivity && front.tree()
+        .any { it is EditText && it.isShown && it.isLaidOut }
+    }
+    onActivity { host ->
+      val field = host.front.tree()
+        .filterIsInstance<EditText>()
+        .single()
+      field.setText("query")
+      val pager = host.front.tree()
+        .filterIsInstance<ViewPager2>()
+        .single()
+      assertTrue(pager.isShown)
+      assertEquals(2, checkNotNull(pager.adapter).itemCount)
+      assertTrue(checkNotNull(host.front.text(host.getString(R.string.search_tab_messages))).isShown)
+      assertTrue(checkNotNull(host.front.text(host.getString(R.string.search_tab_users))).isShown)
+      field.text.clear()
+      assertFalse(pager.isShown)
     }
   }
 

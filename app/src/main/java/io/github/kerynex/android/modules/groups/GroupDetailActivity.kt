@@ -30,6 +30,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
         this.showLoading(true)
       }
     watch(presenter.uiState, ::render)
+    watch(presenter.muteNotices) { notice(getString(it)) }
     watch(client.get().features) {
       mediaEnabled = it?.media ?: false
       render(presenter.uiState.value)
@@ -69,6 +70,24 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
           })
         }
         add(ListRow("group", group) { entry(group.name, group.description, avatar(group.name, group.avatarURL, 60)) })
+        add(ListRow("mute", state.muted to state.updatingMute) {
+          val current = state.muted
+          val control = when {
+            state.updatingMute -> loadingIndicator()
+            null == current    -> action(caption(R.string.retry)) { presenter.updateMute(null) }
+            else               -> androidx.appcompat.widget.SwitchCompat(host)
+              .apply {
+                this.isChecked = current
+                this.isClickable = false
+                this.isFocusable = false
+              }
+          }
+          entry(caption(R.string.profile_mute), suffix = control) {
+            if (!state.updatingMute) {
+              presenter.updateMute(current?.not())
+            }
+          }
+        })
         if (owner) {
           add(ListRow("name", group.name) { entry(caption(R.string.group_name), group.name) { edit(true, group.name) } })
           add(ListRow("description", group.description) { entry(caption(R.string.group_description), group.description) { edit(false, group.description) } })

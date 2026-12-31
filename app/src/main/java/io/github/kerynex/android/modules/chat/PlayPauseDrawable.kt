@@ -4,9 +4,9 @@ import android.animation.ValueAnimator
 import android.graphics.*
 import android.graphics.drawable.Drawable
 
-internal class PlayPauseDrawable : Drawable() {
+internal class PlayPauseDrawable(ink: Int) : Drawable() {
   private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    .apply { this.color = Color.WHITE }
+    .apply { this.color = ink }
   private val path = Path()
   private var progress = 0f
   private var motion: ValueAnimator? = null

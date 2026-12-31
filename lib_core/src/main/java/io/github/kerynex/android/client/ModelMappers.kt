@@ -23,7 +23,9 @@ internal fun UserInfo.toRelatedContactData(alias: String? = null): ContactData =
   nickname = nickname,
   avatarURL = avatarUrl,
   alias = alias,
-  signature = signature
+  signature = signature,
+  accountType = io.github.kerynex.android.core.AccountType.forNumber(accountTypeValue)
+    ?: io.github.kerynex.android.core.AccountType.UNRECOGNIZED
 )
 
 internal fun ConversationInfo.toConversationData(

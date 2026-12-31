@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Semantic colors used by the Kotlin View palette. -->
+    <color name="kx_primary">@color/kerynex_accent</color>
+    <color name="kx_on_primary">#FF21084A</color>
+    <color name="kx_primary_container">#FF30204F</color>
+    <color name="kx_on_primary_container">#FFECE2FF</color>
+    <color name="kx_secondary">#FFA3A3A3</color>
+    <color name="kx_on_secondary">#FF0A0A0A</color>
+    <color name="kx_secondary_container">#FF262626</color>
+    <color name="kx_on_secondary_container">#FFE5E5E5</color>
+    <color name="kx_tertiary">#FF67E0E6</color>
+    <color name="kx_on_tertiary">#FF062F36</color>
+    <color name="kx_tertiary_container">#FF12373D</color>
+    <color name="kx_on_tertiary_container">#FFCCFBF1</color>
+    <color name="kx_background">#FF0A0A0A</color>
+    <color name="kx_on_background">#FFFAFAFA</color>
+    <color name="kx_surface">#FF141414</color>
+    <color name="kx_on_surface">#FFFAFAFA</color>
+    <color name="kx_surface_variant">#FF262626</color>
+    <color name="kx_on_surface_variant">#FFA3A3A3</color>
+    <color name="kx_outline">#FF262626</color>
+    <color name="kx_outline_variant">#FF3A3A3A</color>
+    <color name="kx_error">#FFF87171</color>
+    <color name="kx_on_error">#FF450A0A</color>
+    <color name="kx_error_container">#FF3F1212</color>
+    <color name="kx_on_error_container">#FFFECACA</color>
+</resources>

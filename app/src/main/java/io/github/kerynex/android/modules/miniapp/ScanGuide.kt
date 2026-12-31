@@ -19,7 +19,7 @@ internal class ScanGuide(context: Context, attrs: AttributeSet?, style: Int) : V
   private val frame = RectF()
   private val overlay = Path()
   private val mask = Paint(Paint.ANTI_ALIAS_FLAG)
-    .apply { this.color = 0x77000000 }
+    .apply { this.color = context.colors.scannerScrim }
   private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     .apply {
       this.color = context.colors.primary

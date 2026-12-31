@@ -38,7 +38,7 @@
         <!-- The first app language change can also report a screen layout change. -->
         <activity
             android:name=".LauncherActivity"
-            android:configChanges="locale|layoutDirection|screenLayout"
+            android:configChanges="locale|layoutDirection|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"
             android:exported="true"

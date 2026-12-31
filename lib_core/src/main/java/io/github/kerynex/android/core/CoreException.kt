@@ -9,5 +9,9 @@ enum class CoreCode {
 class CoreException(
   val code: CoreCode,
   reason: String?,
-  cause: Throwable? = null
-) : Exception(reason, cause)
+  cause: Throwable? = null,
+  val businessCode: Int = 0,
+  val metadata: Map<String, String> = emptyMap()
+) : Exception(reason, cause) {
+  val business: BusinessError? = BusinessError.resolve(businessCode, reason)
+}

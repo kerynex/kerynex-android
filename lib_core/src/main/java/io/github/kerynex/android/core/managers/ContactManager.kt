@@ -1,15 +1,17 @@
 package io.github.kerynex.android.core.managers
 
 import io.github.kerynex.android.client.ContactApi
+import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.NotificationSession
-import io.github.kerynex.android.core.SecureStorage
+import io.github.kerynex.android.core.PendingFriendRequest
 import io.github.kerynex.android.core.PendingRequestData
+import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.local.LocalDataStore
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 
 @Singleton
 class ContactManager @Inject constructor(
@@ -18,6 +20,8 @@ class ContactManager @Inject constructor(
   private val storage: SecureStorage
 ) {
   fun observeContacts(): Flow<List<ContactData>> = localDataStore.observeContacts()
+
+  fun observeContactIds(): Flow<Set<Int>> = localDataStore.observeContactIds()
 
   fun observeRelationship(userId: Int, conversationId: Long) = localDataStore.observeRelationship(userId, conversationId)
 
@@ -33,10 +37,12 @@ class ContactManager @Inject constructor(
   fun observePendingRequests(): Flow<List<PendingRequestData>> =
     localDataStore.observePendingRequests()
 
-  suspend fun getContacts(): List<ContactData> {
-    val session = currentSession()
-    val cached = localDataStore.listContacts()
-    return cached.ifEmpty { refreshContacts(session) }
+  suspend fun getContacts(session: NotificationSession = currentSession()): List<ContactData> {
+    check(session.matches(storage))
+    val contacts = localDataStore.listContacts()
+      .ifEmpty { refreshContacts(session) }
+    check(session.matches(storage))
+    return contacts
   }
 
   suspend fun fetchContacts(session: NotificationSession = currentSession()) {
@@ -54,30 +60,45 @@ class ContactManager @Inject constructor(
     commit(session) { localDataStore.deleteContact(userId) }
   }
 
-  suspend fun addContact(targetUserId: Int) {
-    contactApi.addContact(targetUserId)
-    fetchContacts()
+  suspend fun addContact(targetUserId: Int, session: NotificationSession = currentSession()) {
+    contactApi.addContact(targetUserId, session)
+    // The server has already created this relationship. Never repeat the mutation if the list refresh fails.
+    refreshAfterAdd(session)
   }
 
-  suspend fun updateContactAlias(contactUserId: Int, alias: String?) {
-    contactApi.updateContactAlias(contactUserId, alias)
-    localDataStore.updateContactAlias(contactUserId, alias)
+  suspend fun updateContactAlias(contactUserId: Int, alias: String?, session: NotificationSession = currentSession()) {
+    val value = alias?.trim()
+      ?.takeIf { it.isNotEmpty() }
+    contactApi.updateContactAlias(contactUserId, value, session)
+    commit(session) { localDataStore.updateContactAlias(contactUserId, value) }
   }
 
-  suspend fun searchUsers(query: String): List<ContactData> = contactApi.searchUsers(query)
+  suspend fun searchUsers(
+    query: String,
+    type: AccountType = AccountType.ACCOUNT_TYPE_UNSPECIFIED,
+    session: NotificationSession = currentSession()
+  ): List<ContactData> {
+    val results = contactApi.searchUsers(query, type, session)
+    check(session.matches(storage))
+    return results
+  }
 
-  suspend fun sendFriendRequest(targetUserId: Int, message: String) {
-    contactApi.sendFriendRequest(targetUserId, message)
+  suspend fun sendFriendRequest(targetUserId: Int, message: String, session: NotificationSession = currentSession()) {
+    contactApi.sendFriendRequest(targetUserId, message, session)
+    check(session.matches(storage))
   }
 
   suspend fun acceptFriendRequest(requestId: Long) {
     val session = currentSession()
     acceptFriendRequest(requestId, session)
-    // Repository callers also expect updated contacts. A failed refresh cannot undo the decision.
+    refreshAfterAdd(session)
+  }
+
+  private suspend fun refreshAfterAdd(session: NotificationSession) {
     try {
       fetchContacts(session)
     } catch (x: Throwable) {
-      if (x is CancellationException) {
+      if (x is CancellationException || !session.matches(storage)) {
         throw x
       }
     }
@@ -95,14 +116,21 @@ class ContactManager @Inject constructor(
 
   fun observePendingCount(): Flow<Int> = localDataStore.observePendingCount()
 
+  fun observePendingInbox(): Flow<List<PendingFriendRequest>> = localDataStore.observePendingInbox()
+
   suspend fun refreshPendingRequests(session: NotificationSession) {
-    // A single page covers the inbox badge up to its overflow threshold.
-    val limit = 100
-    val before = localDataStore.listPendingRequests(limit = limit)
-    val fresh = contactApi.listPendingRequests(limit = limit, session = session)
-    if (before != fresh) {
-      commit(session) { localDataStore.mergePendingRequests(before, fresh, limit) }
+    fetchPendingPage(session)
+  }
+
+  suspend fun fetchPendingPage(session: NotificationSession, beforeTime: Long? = null, limit: Int = 100): Long? {
+    val before = localDataStore.listPendingRequests(beforeTime, limit)
+    val fresh = contactApi.listPendingRequests(beforeTime, limit, session)
+    val next = fresh.nextBeforeTime(beforeTime)
+    commit(session) {
+      // Never advance the cursor past a response that raced a newer local decision.
+      check(localDataStore.mergePendingRequests(before, fresh.items, limit, beforeTime, fresh.hasMore, fresh.users))
     }
+    return next
   }
 
   suspend fun getPendingRequests(): List<PendingRequestData> =
@@ -114,9 +142,11 @@ class ContactManager @Inject constructor(
     if (cached.isNotEmpty()) {
       return cached
     }
-    val fresh = contactApi.listPendingRequests(beforeTime, limit, session)
-    commit(session) { localDataStore.upsertPendingRequests(fresh) }
-    return fresh
+    fetchPendingPage(session, beforeTime, limit)
+    return synchronized(storage) {
+      check(session.matches(storage))
+      localDataStore.listPendingRequests(beforeTime, limit)
+    }
   }
 
   suspend fun blockUser(userId: Int, session: NotificationSession = checkNotNull(NotificationSession.current(storage))) {

@@ -22,6 +22,7 @@ import io.github.kerynex.android.core.GroupMemberData
 import io.github.kerynex.android.core.LocalMessageData
 import io.github.kerynex.android.core.MediaFileData
 import io.github.kerynex.android.core.PendingRequestData
+import io.github.kerynex.android.core.PendingFriendRequest
 import io.github.kerynex.android.core.ProfileData
 import io.github.kerynex.android.core.MessageSendState
 import io.github.kerynex.android.core.previewText
@@ -175,6 +176,17 @@ class LocalDataStore @Inject constructor(
   fun observeLocalMessages(conversationId: String) = database.observe { listLocalMessages(conversationId.toLong()) }
   fun observeContacts() = database.observe(::listContacts)
 
+  internal fun observeContactIds() = database.observe {
+    readableDatabase.rawQuery("SELECT user_id FROM contacts", emptyArray())
+      .use { cursor ->
+        buildSet {
+          while (cursor.moveToNext()) {
+            add(cursor.getInt(0))
+          }
+        }
+      }
+  }
+
   internal fun observeRelationship(userId: Int, conversationId: Long) = database.observe {
     // Membership cannot be inferred from a cached public profile or from a nullable alias.
     val sql = """
@@ -219,7 +231,7 @@ class LocalDataStore @Inject constructor(
     }
 
     val sql = """
-            SELECT * FROM conversations
+            SELECT * FROM conversation_profiles
             WHERE ${clauses.joinToString(" AND ")}
             ORDER BY last_message_time DESC, last_message_id DESC
             LIMIT ?
@@ -244,8 +256,8 @@ class LocalDataStore @Inject constructor(
     }
     return readableDatabase.rawQuery(
       """
-        SELECT * FROM conversations
-        WHERE deleted = 0 AND 0 < instr(lower(display_name), lower(?))
+        SELECT * FROM conversation_profiles
+        WHERE deleted = 0 AND (0 < instr(lower(title), lower(?1)) OR 0 < instr(lower(display_name), lower(?1)))
         ORDER BY last_message_time DESC, last_message_id DESC
         LIMIT 30
       """.trimIndent(), arrayOf(name)
@@ -260,7 +272,7 @@ class LocalDataStore @Inject constructor(
 
   fun getConversation(conversationId: Long): ConversationData? {
     return readableDatabase.rawQuery(
-      "SELECT * FROM conversations WHERE conversation_id = ? AND deleted = 0",
+      "SELECT * FROM conversation_profiles WHERE conversation_id = ? AND deleted = 0",
       arrayOf(conversationId.toString())
     )
       .use { cursor ->
@@ -345,6 +357,60 @@ class LocalDataStore @Inject constructor(
       .use { cursor ->
         if (cursor.moveToFirst()) cursor.toProfileData() else null
       }
+  }
+
+  // Publish a message and its accompanying identities together, including for a new thread.
+  internal fun applyGatewayData(
+    owner: Int,
+    users: List<ContactData>,
+    groups: List<GroupData>,
+    message: MessageData?
+  ) {
+    if (0 >= owner || (users.isEmpty() && groups.isEmpty() && null == message)) {
+      return
+    }
+    writableDatabase.transaction {
+      if (null != message) {
+        upsertMessage(message, this)
+      }
+      users.forEach { user ->
+        if (0 >= user.userId) {
+          return@forEach
+        }
+        insertWithOnConflict("users_cache", null, user.toUserCacheContentValues(), SQLiteDatabase.CONFLICT_REPLACE)
+        // A pushed public profile cannot grant friendship or change a viewer's private alias.
+        val profile = user.toContentValues()
+          .apply { this.remove("alias") }
+        update("contacts", profile, "user_id=?", arrayOf(user.userId.toString()))
+        if (user.userId != owner) {
+          val id = (maxOf(owner, user.userId)
+            .toLong() shl 32) or minOf(owner, user.userId)
+            .toLong()
+          val title = user.nickname.ifBlank { user.username }
+          updateThreadIdentity(id, ConversationType.CONVERSATION_TYPE_PRIVATE, user.userId, title, user.avatarURL)
+        }
+      }
+      groups.forEach { group ->
+        if (0 < group.groupId && com.shared.v1.GroupStatus.GROUP_STATUS_NORMAL_VALUE == group.status) {
+          insertWithOnConflict("groups", null, group.toContentValues(), SQLiteDatabase.CONFLICT_REPLACE)
+          updateThreadIdentity(group.groupId.toLong(), ConversationType.CONVERSATION_TYPE_GROUP, group.groupId, group.name, group.avatarURL)
+        }
+      }
+    }
+  }
+
+  private fun NativeDatabase.updateThreadIdentity(id: Long, type: ConversationType, peer: Int, title: String, avatarURL: String) {
+    if (title.isBlank()) {
+      return
+    }
+    val values = ContentValues()
+      .apply {
+        this.put("conversation_type", type.number)
+        this.put("peer_id", peer)
+        this.put("display_name", title)
+        this.put("avatar_url", avatarURL)
+      }
+    update("conversations", values, "conversation_id=?", arrayOf(id.toString()))
   }
 
   fun upsertUsers(users: List<ContactData>) {
@@ -548,17 +614,62 @@ class LocalDataStore @Inject constructor(
       }
   }
 
-  internal fun mergePendingRequests(before: List<PendingRequestData>, fresh: List<PendingRequestData>, limit: Int) {
+  internal fun observePendingInbox() = database.observe {
+    val sql = """
+      SELECT r.*, u.user_id, u.username, u.nickname, u.avatar_url, u.signature
+      FROM pending_requests AS r LEFT JOIN users_cache AS u ON u.user_id = r.from_user_id
+      ORDER BY r.created_at DESC, r.request_id DESC
+    """.trimIndent()
+    readableDatabase.rawQuery(sql, emptyArray())
+      .use { cursor ->
+        val senderId = cursor.getColumnIndexOrThrow("user_id")
+        buildList {
+          while (cursor.moveToNext()) {
+            val sender = if (cursor.isNull(senderId)) null else cursor.toUserCacheContactData()
+            add(PendingFriendRequest(cursor.toPendingRequestData(), sender))
+          }
+        }
+      }
+  }
+
+  internal fun mergePendingRequests(
+    before: List<PendingRequestData>,
+    fresh: List<PendingRequestData>,
+    limit: Int,
+    beforeTime: Long? = null,
+    hasMore: Boolean = limit <= fresh.size,
+    users: List<ContactData> = emptyList()
+  ): Boolean {
+    var applied = false
     writableDatabase.transaction {
       // A live event or a local decision during the fetch takes precedence over the snapshot.
-      if (before != listPendingRequests(limit = limit)) {
+      val current = listPendingRequests(beforeTime, limit)
+      if (before != current) {
+        applied = current == fresh
         return@transaction
       }
-      if (limit > fresh.size) {
+      // An older page must never delete requests from newer pages or invalidate an earlier decision.
+      val clauses = mutableListOf<String>()
+      val args = mutableListOf<String>()
+      if (null != beforeTime) {
+        clauses += "created_at < ?"
+        args += beforeTime.toString()
+      }
+      if (hasMore) {
+        val oldest = fresh.minOfOrNull { it.createdAt } ?: return@transaction
+        clauses += "created_at >= ?"
+        args += oldest.toString()
+      }
+      if (clauses.isEmpty()) {
         clearPendingRequests()
+      } else {
+        delete("pending_requests", clauses.joinToString(" AND "), args.toTypedArray())
       }
       upsertPendingRequests(fresh)
+      upsertUsers(users)
+      applied = true
     }
+    return applied
   }
 
   fun upsertPendingRequests(requests: List<PendingRequestData>) {
@@ -598,7 +709,7 @@ class LocalDataStore @Inject constructor(
     val sql = """
             SELECT * FROM pending_requests
             $where
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, request_id DESC
             LIMIT ?
         """.trimIndent()
     args += limit.coerceAtLeast(1)
@@ -819,6 +930,26 @@ class LocalDataStore @Inject constructor(
     }
   }
 
+  // Invalidate in-flight HTTP history reads when a deletion commits, including multi-device updates.
+  private val historyReads = mutableMapOf<Long, Any>()
+
+  internal fun historyVersion(id: Long) = synchronized(database) { historyReads.getOrPut(id) { Any() } }
+
+  internal fun acceptHistory(id: Long, version: Any, messages: List<MessageData>, users: List<ContactData> = emptyList()): Boolean =
+    synchronized(database) {
+      if (version !== historyReads[id]) {
+        return@synchronized false
+      }
+      require(messages.all { id.toString() == it.conversationId })
+      if (messages.isNotEmpty() || users.isNotEmpty()) {
+        database.transaction {
+          upsertUsers(users)
+          messages.forEach { upsertMessage(it, this) }
+        }
+      }
+      true
+    }
+
   fun upsertMessages(messages: List<MessageData>) {
     if (messages.isEmpty()) return
     writableDatabase.transaction {
@@ -857,6 +988,74 @@ class LocalDataStore @Inject constructor(
           }
         }
       }
+  }
+
+  internal fun unfinishedStreams(conversationId: Long?): List<Pair<Long, Long>> {
+    val filter = if (null == conversationId) {
+      ""
+    } else {
+      "AND m.conversation_id=?"
+    }
+    val args = if (null == conversationId) {
+      emptyArray<String>()
+    } else {
+      arrayOf(conversationId.toString())
+    }
+    return readableDatabase.rawQuery(
+      """
+        SELECT m.conversation_id, m.message_id
+        FROM messages m
+        WHERE m.content_kind='stream' AND COALESCE(m.stream_phase,0)<${MessageStreamPhase.END.code}
+          AND EXISTS (SELECT 1 FROM conversations c WHERE c.conversation_id=m.conversation_id AND c.deleted=0)
+          $filter
+        ORDER BY m.conversation_id, m.message_id
+      """.trimIndent(),
+      args
+    )
+      .collectRows { getLong(0) to getLong(1) }
+  }
+
+  // An HTTP snapshot can arrive after a delete, terminal push or a newer live delta.
+  internal fun recoverStream(snapshot: MessageData): Boolean {
+    var saved = false
+    writableDatabase.transaction {
+      val existing = rawQuery(
+        """
+          SELECT m.* FROM messages m JOIN conversations c USING(conversation_id)
+          WHERE m.conversation_id=? AND m.message_id=? AND c.deleted=0
+            AND m.content_kind='stream' AND COALESCE(m.stream_phase,0)<${MessageStreamPhase.END.code}
+        """.trimIndent(),
+        arrayOf(snapshot.conversationId, snapshot.messageId.toString())
+      )
+        .use { cursor ->
+          if (cursor.moveToFirst()) {
+            cursor.toMessageData()
+          } else {
+            null
+          }
+        } ?: return@transaction
+      if (snapshot.senderId != existing.senderId) {
+        return@transaction
+      }
+      val incoming = snapshot.content
+      val message = when (incoming) {
+        is MessageContent.Stream -> {
+          val cached = existing.content as MessageContent.Stream
+          if (!incoming.phase.isTerminal && (incoming.accumulatedText.isEmpty() ||
+              incoming.accumulatedText.length < cached.accumulatedText.length ||
+              incoming.sequence in 1 until cached.sequence)) {
+            return@transaction
+          }
+          // GetMessage carries the full text, including any delta it also reports.
+          snapshot.copy(content = incoming.copy(delta = ""))
+        }
+        MessageContent.Recalled  -> snapshot
+        else                     -> return@transaction
+      }
+      upsertMessage(message, this)
+      saved = true
+    }
+    return saved
   }
 
   fun listIncompleteStreamMessages(conversationId: Long, limit: Int = 20): List<MessageData> {
@@ -998,15 +1197,25 @@ class LocalDataStore @Inject constructor(
     conversationId: Long,
     action: ConversationActionType,
     clearMessages: Boolean,
-    profilePeer: Int? = null
-  ) {
+    profilePeer: Int? = null,
+    deleteThrough: Long? = null
+  ): Boolean {
+    var applied = true
     writableDatabase.transaction {
+      if (null != deleteThrough && (getConversation(conversationId)?.lastMessageId ?: 0L) > deleteThrough) {
+        // A newer incoming message wins over the in-flight HTTP response.
+        if (clearMessages) {
+          clearDelivered(conversationId, deleteThrough)
+        }
+        applied = false
+        return@transaction
+      }
       ensureConversation(conversationId.toString(), this)
       // The first mute creates a conversation on the server, even before the first message.
       // Populate only the empty local stub, leaving any existing synced identity untouched.
       if (null != profilePeer) {
         val contact = getPublicProfile(profilePeer)
-        val title = contact?.let { it.alias?.takeIf(String::isNotBlank) ?: it.nickname.ifBlank { it.username } }
+        val title = contact?.let { it.nickname.ifBlank { it.username } }
         val values = ContentValues()
           .apply {
             this.put("conversation_type", ConversationType.CONVERSATION_TYPE_PRIVATE.number)
@@ -1018,20 +1227,26 @@ class LocalDataStore @Inject constructor(
       }
       when (action) {
         ConversationActionType.CONVERSATION_ACTION_TYPE_MUTE ->
-          updateConversationFlags(conversationId, isMuted = true, deleted = false, db = this)
+          updateConversationFlags(conversationId, isMuted = true, db = this)
         ConversationActionType.CONVERSATION_ACTION_TYPE_UNMUTE ->
-          updateConversationFlags(conversationId, isMuted = false, deleted = false, db = this)
+          updateConversationFlags(conversationId, isMuted = false, db = this)
         ConversationActionType.CONVERSATION_ACTION_TYPE_DELETE -> {
+          historyReads.remove(conversationId)
           updateConversationFlags(conversationId, deleted = true, db = this)
           if (clearMessages) {
-            delete("messages", "conversation_id = ?", arrayOf(conversationId.toString()))
-            delete("local_messages", "conversation_id = ?", arrayOf(conversationId.toString()))
+            // Deleting the whole conversation with history also removes the local send queue.
+            val args = arrayOf(conversationId.toString())
+            delete("reaction_snapshots", "conversation_id = ?", args)
+            delete("messages", "conversation_id = ?", args)
+            delete("local_messages", "conversation_id = ?", args)
+            refreshConversationPreview(conversationId.toString(), this)
           }
         }
         ConversationActionType.CONVERSATION_ACTION_TYPE_UNSPECIFIED,
         ConversationActionType.UNRECOGNIZED -> Unit
       }
     }
+    return applied
   }
 
   fun deleteMessages(conversationId: Long, messageIds: List<Long>) {
@@ -1039,6 +1254,8 @@ class LocalDataStore @Inject constructor(
     writableDatabase.transaction {
       val placeholders = messageIds.joinToString(",") { "?" }
       val args = arrayOf(conversationId.toString()) + messageIds.map { it.toString() }
+      historyReads.remove(conversationId)
+      delete("reaction_snapshots", "conversation_id = ? AND message_id IN ($placeholders)", args)
       delete("messages", "conversation_id = ? AND message_id IN ($placeholders)", args)
       delete("local_messages", "conversation_id = ? AND server_message_id IN ($placeholders)", args)
       refreshConversationPreview(conversationId.toString(), this)
@@ -1046,15 +1263,19 @@ class LocalDataStore @Inject constructor(
   }
 
   fun deleteHistory(conversationId: Long, upToMessageId: Long) {
-    if (upToMessageId <= 0L) return
-    writableDatabase.transaction {
-      delete(
-        "messages",
-        "conversation_id = ? AND message_id <= ?",
-        arrayOf(conversationId.toString(), upToMessageId.toString())
-      )
-      refreshConversationPreview(conversationId.toString(), this)
+    if (0L < upToMessageId) {
+      writableDatabase.transaction { clearDelivered(conversationId, upToMessageId) }
     }
+  }
+
+  private fun NativeDatabase.clearDelivered(conversationId: Long, upToMessageId: Long) {
+    val args = arrayOf(conversationId.toString(), upToMessageId.toString())
+    historyReads.remove(conversationId)
+    delete("reaction_snapshots", "conversation_id = ? AND message_id <= ?", args)
+    delete("messages", "conversation_id = ? AND message_id <= ?", args)
+    // Drafts and unacknowledged sends are not part of the server-side history.
+    delete("local_messages", "conversation_id = ? AND server_message_id > 0 AND server_message_id <= ?", args)
+    refreshConversationPreview(conversationId.toString(), this)
   }
 
   fun searchMessages(
@@ -1122,6 +1343,7 @@ class LocalDataStore @Inject constructor(
     database.dropBackup()
     writableDatabase.transaction {
       delete("notification_actions", null, null)
+      historyReads.clear()
       delete("reaction_snapshots", null, null)
       delete("drafts", null, null)
       delete("media_files", null, null)
@@ -1141,6 +1363,7 @@ class LocalDataStore @Inject constructor(
 
   fun clearSyncedData() {
     writableDatabase.transaction {
+      historyReads.clear()
       delete("reaction_snapshots", null, null)
       delete("group_members", null, null)
       delete("groups", null, null)
@@ -1156,7 +1379,7 @@ class LocalDataStore @Inject constructor(
   }
 
   private fun upsertConversation(conversation: ConversationData, db: NativeDatabase, expectedVersions: Map<String, Long>? = null) {
-    val existing = db.rawQuery("SELECT * FROM conversations WHERE conversation_id = ?", arrayOf(conversation.conversationId))
+    val existing = db.rawQuery("SELECT * FROM conversation_profiles WHERE conversation_id = ?", arrayOf(conversation.conversationId))
       .use {
         if (it.moveToFirst()) Triple(it.toConversationData(), it.getLong(it.getColumnIndexOrThrow("updated_at")), it.getInt(it.getColumnIndexOrThrow("deleted"))) else null
       }
@@ -1238,7 +1461,10 @@ class LocalDataStore @Inject constructor(
           this.put("last_message_id", resolvedMessage.messageId)
           this.put("last_message_time", resolvedMessage.createdAt)
           this.put("last_message_content", resolvedMessage.previewText())
-          this.put("deleted", 0)
+          // Replaying the same message (including stream updates) must not resurrect a hidden chat.
+          if (resolvedMessage.messageId > existing) {
+            this.put("deleted", 0)
+          }
           this.put("updated_at", nextChangeVersion())
         }
       db.update("conversations", values, "conversation_id = ?", arrayOf(conversationId))
@@ -1558,7 +1784,7 @@ class LocalDataStore @Inject constructor(
         getInt(getColumnIndexOrThrow("conversation_type"))
       ) ?: ConversationType.CONVERSATION_TYPE_UNSPECIFIED,
       peerId = getInt(getColumnIndexOrThrow("peer_id")),
-      displayName = stringOrNull("display_name"),
+      displayName = stringOrNull("title"),
       avatarURL = stringOrNull("avatar_url"),
       lastMessageId = getLong(getColumnIndexOrThrow("last_message_id")),
       lastMessageTime = getLong(getColumnIndexOrThrow("last_message_time")),

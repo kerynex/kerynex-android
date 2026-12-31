@@ -8,6 +8,7 @@ import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.core.managers.ContactManager
 import io.github.kerynex.android.core.managers.ConversationManager
 import io.github.kerynex.android.core.managers.UserManager
+import io.github.kerynex.android.widgets.businessErrorResource
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +29,8 @@ data class UserProfileState(
   val blocked: Boolean? = null,
   val muted: Boolean? = null,
   val busy: Boolean = false,
-  val actionFailed: Boolean = false
+  val actionFailed: Boolean = false,
+  val actionError: Int? = null
 )
 
 internal fun UserProfileState.withRelationship(current: ContactRelationship): UserProfileState = copy(
@@ -154,6 +156,15 @@ class UserProfilePresenter @Inject constructor(
     }
   }
 
+  fun setAlias(alias: String) {
+    val value = alias.trim()
+      .ifEmpty { null }
+    if (!state.value.isContact || value == relationship?.alias) {
+      return
+    }
+    change { session, _ -> contacts.updateContactAlias(peer, value, session) }
+  }
+
   fun deleteContact() {
     if (state.value.isContact) {
       change { session, _ -> contacts.deleteContact(peer, session) }
@@ -179,7 +190,7 @@ class UserProfilePresenter @Inject constructor(
     if (state.value.busy) {
       return
     }
-    state.value = state.value.copy(busy = true, actionFailed = false)
+    state.value = state.value.copy(busy = true, actionFailed = false, actionError = null)
     scope.launch {
       try {
         val session = checkNotNull(login.await())
@@ -198,12 +209,12 @@ class UserProfilePresenter @Inject constructor(
           .copy(busy = false)
       } catch (x: Throwable) {
         ensureActive()
-        state.value = state.value.copy(busy = false, actionFailed = true)
+        state.value = state.value.copy(busy = false, actionFailed = true, actionError = x.businessErrorResource())
       }
     }
   }
 
   fun clearActionFailure() {
-    state.value = state.value.copy(actionFailed = false)
+    state.value = state.value.copy(actionFailed = false, actionError = null)
   }
 }

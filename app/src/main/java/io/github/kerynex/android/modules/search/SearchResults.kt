@@ -7,6 +7,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import androidx.core.view.isVisible
 import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
+import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.ConversationType
 import io.github.kerynex.android.core.managers.RecentChat
@@ -18,68 +19,115 @@ import io.github.kerynex.android.widgets.*
 internal class SearchResults(
   private val context: Context,
   private val presenter: SearchPresenter,
-  private val usersFirst: Boolean,
+  private val requestFriend: (ContactData) -> Unit,
   private val openChat: (String, Long) -> Unit,
   private val openUser: (ContactData) -> Unit
 ) {
-  private val recent = context.items()
-  private val messages = context.items()
   private val users = context.items()
-  private val pager = ViewPager2(context)
-  private val selection = object : ViewPager2.OnPageChangeCallback() {
-    override fun onPageSelected(position: Int) {
-      presenter.switchTab(if (0 == position) SearchTab.MESSAGES else SearchTab.USERS)
-    }
+  private val global = if (presenter.uiState.value.usersOnly) {
+    null
+  } else {
+    GlobalResults()
   }
-  private val messageTab = context.action(context.caption(R.string.search_tab_messages)) { pager.setCurrentItem(0, true) }
-  private val userTab = context.action(context.caption(R.string.search_tab_users)) { pager.setCurrentItem(1, true) }
-  private val tabs = context.row().apply {
-    this.grow(messageTab)
-    this.grow(userTab)
-  }
-  val root = context.column().apply {
-    this.grow(recent)
-    this.put(tabs)
-    this.grow(pager)
-  }
+  val root: View = global?.root ?: users
   private var lastQuery = ""
 
-  init {
-    pager.run {
-      adapter = TabAdapter(listOf(lazy { messages }, lazy { users }))
-      setCurrentItem(if (usersFirst) 1 else 0, false)
-      registerOnPageChangeCallback(selection)
+  // Only the global search owns a pager, message list, and recent conversations.
+  private inner class GlobalResults {
+    val recent = context.items()
+    val messages = context.items()
+    private val pager = ViewPager2(context)
+    private val selection = object : ViewPager2.OnPageChangeCallback() {
+      override fun onPageSelected(position: Int) {
+        val tab = if (0 == position) {
+          SearchTab.MESSAGES
+        } else {
+          SearchTab.USERS
+        }
+        presenter.switchTab(tab)
+      }
+    }
+    private val messageTab = context.action(context.caption(R.string.search_tab_messages)) { pager.setCurrentItem(0, true) }
+    private val userTab = context.action(context.caption(R.string.search_tab_users)) { pager.setCurrentItem(1, true) }
+    private val tabs = context.row()
+      .apply {
+        this.grow(messageTab)
+        this.grow(userTab)
+      }
+    val root = context.column()
+      .apply {
+        this.grow(recent)
+        this.put(tabs)
+        this.grow(pager)
+      }
+
+    init {
+      pager.run {
+        adapter = TabAdapter(listOf(lazy { messages }, lazy { users }))
+        registerOnPageChangeCallback(selection)
+      }
+    }
+
+    fun selectList(state: SearchUiState): RecyclerListView? {
+      val browsing = state.query.isBlank()
+      recent.isVisible = browsing
+      tabs.isVisible = !browsing
+      pager.isVisible = !browsing
+      if (browsing) {
+        users.showLoading(false)
+        messages.showLoading(false)
+        recent.showRows(buildList {
+          if (state.recent.isNotEmpty()) {
+            add(ListRow("recent", Unit) { recentHeading() })
+            state.recent.forEach { add(chatRow(it)) }
+          }
+        })
+        return null
+      }
+      val people = SearchTab.USERS == state.activeTab
+      val colors = context.colors
+      messageTab.setTextColor(if (people) colors.secondary else colors.primary)
+      userTab.setTextColor(if (people) colors.primary else colors.secondary)
+      val other = if (people) {
+        messages
+      } else {
+        users
+      }
+      other.showLoading(false)
+      if (lastQuery != state.query) {
+        other.showRows(emptyList())
+      }
+      return if (people) {
+        users
+      } else {
+        messages
+      }
+    }
+
+    fun close() {
+      pager.run {
+        unregisterOnPageChangeCallback(selection)
+        adapter = null
+      }
     }
   }
 
-  fun render(state: SearchUiState) = with(context) {
-    val browsing = !usersFirst && state.query.isBlank()
-    recent.isVisible = browsing
-    tabs.isVisible = !browsing
-    pager.isVisible = !browsing
-    if (browsing) {
-      users.showLoading(false)
-      messages.showLoading(false)
-      recent.showRows(buildList {
-        if (state.recent.isNotEmpty()) {
-          add(ListRow("recent", Unit) { recentHeading() })
-          state.recent.forEach { add(chatRow(it)) }
-        }
-      })
-      return@with
+  fun render(state: SearchUiState) {
+    val list = if (null == global) {
+      users
+    } else {
+      global.selectList(state) ?: return
     }
-    val people = SearchTab.USERS == state.activeTab
-    messageTab.setTextColor(if (people) colors.secondary else colors.primary)
-    userTab.setTextColor(if (people) colors.primary else colors.secondary)
-    val list = if (people) users else messages
-    val other = if (people) messages else users
-    other.showLoading(false)
     if (lastQuery != state.query) {
       lastQuery = state.query
-      other.showRows(emptyList())
       list.scrollToPosition(0)
     }
-    val rows = if (people) userRows(state) else messageRows(state)
+    val people = list === users
+    val rows = if (people) {
+      userRows(state)
+    } else {
+      messageRows(state)
+    }
     if (rows.isEmpty() && !state.isLoading) {
       val failed = null != state.error && state.query.isNotBlank()
       val hint = when {
@@ -128,15 +176,27 @@ internal class SearchResults(
     }
   }
 
-  private fun userRows(state: SearchUiState) = state.userResults.map { user ->
-    val friend = user.userId in state.contactIds
-    ListRow("user" + user.userId, user to friend) {
-      with(context) {
-        val add = if (friend) null else iconButton(Glyph.ADD, R.string.search_add_friend) { presenter.sendFriendRequest(user.userId) }
-        entry(user.displayName(), user.username, avatar(user.displayName(), user.avatarURL), add) { openUser(user) }
+  private fun userRows(state: SearchUiState) = state.visibleUsers
+    .map { user ->
+      val action = state.actionFor(user)
+      ListRow("user" + user.userId, user to action) {
+        with(context) {
+          val add = when (action) {
+            SearchAdd.REQUEST -> iconButton(Glyph.ADD, R.string.search_add_friend) { requestFriend(user) }
+            SearchAdd.DIRECT  -> iconButton(Glyph.ADD, R.string.search_add_agent) { presenter.add(user) }
+            SearchAdd.SENDING -> loadingIndicator()
+            SearchAdd.SENT    -> label(caption(R.string.search_request_pending), 14, colors.onSurfaceVariant)
+            SearchAdd.HIDDEN  -> null
+          }
+          val detail = if (AccountType.ACCOUNT_TYPE_AGENT == user.accountType) {
+            getString(R.string.search_agent_identity, user.username.asHandle())
+          } else {
+            user.username.asHandle()
+          }
+          entry(user.displayName(), detail, avatar(user.displayName(), user.avatarURL), add) { openUser(user) }
+        }
       }
     }
-  }
 
   private fun messageRows(state: SearchUiState) = buildList {
     state.conversations.forEach { chat -> add(chatRow(RecentChat(chat.conversationId, chat, null))) }
@@ -162,15 +222,14 @@ internal class SearchResults(
   }
 
   fun setKeyboardInset(bottom: Int) {
-    recent.setKeyboardInset(bottom)
-    messages.setKeyboardInset(bottom)
+    global?.let {
+      it.recent.setKeyboardInset(bottom)
+      it.messages.setKeyboardInset(bottom)
+    }
     users.setKeyboardInset(bottom)
   }
 
   fun close() {
-    pager.run {
-      unregisterOnPageChangeCallback(selection)
-      adapter = null
-    }
+    global?.close()
   }
 }

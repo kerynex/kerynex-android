@@ -13,6 +13,8 @@ import android.widget.ImageView
 import androidx.core.view.doOnLayout
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.BaseActivity
+import io.github.kerynex.android.modules.theme.Palette
+import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -31,6 +33,7 @@ internal class AvatarCropActivity(
   override fun interceptBack() = saving
 
   override fun onCreateView(): View = with(host) {
+    val palette = host.colors
     val photo = ImageView(host)
     val area = FrameLayout(host)
     val holder = FrameLayout(host)
@@ -38,7 +41,7 @@ internal class AvatarCropActivity(
     area.addView(photo, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
     // Show the whole photo behind the shade, while gestures and export use the same square.
     area.clipChildren = false
-    holder.foreground = CropMask()
+    holder.foreground = CropMask(palette)
     gesture = ZoomGesture(area, photo) {}
     lateinit var original: Bitmap
     val save = progressButton(R.string.save) {
@@ -53,7 +56,7 @@ internal class AvatarCropActivity(
           val data = withContext(Dispatchers.Default) {
             val result = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(result)
-            canvas.drawColor(Color.WHITE)
+            canvas.drawColor(palette.white)
             canvas.scale(ratio, ratio)
             canvas.translate(x, y)
             canvas.scale(scale, scale)
@@ -98,22 +101,25 @@ internal class AvatarCropActivity(
       }
     }
     column().apply {
-      this.setBackgroundColor(Color.BLACK)
+      this.setBackgroundColor(palette.black)
       this.put(navigationRow().apply {
         this.putBack {
           if (!saving) {
             back()
           }
-        }.setColorFilter(Color.WHITE)
-        this.grow(label(caption(R.string.avatar_crop), 20, Color.WHITE, true).single())
+        }
+          .setColorFilter(palette.white)
+        this.grow(label(caption(R.string.avatar_crop), 20, palette.white, true)
+          .single())
       })
       this.grow(holder)
       this.put(row().apply {
         this.pad(12, 12)
-        this.grow(label(caption(R.string.avatar_crop_hint), 14, Color.LTGRAY).apply {
-          this.background = box(0xFF222222.toInt(), 24)
-          this.pad(16, 12)
-        })
+        this.grow(label(caption(R.string.avatar_crop_hint), 14, palette.cropHintText)
+          .apply {
+            this.background = box(palette.cropHintBackground, 24)
+            this.pad(16, 12)
+          })
         this.put(save, width = 92.dpi, gap = 8)
       })
     }
@@ -163,12 +169,12 @@ internal class AvatarCropActivity(
   }
 }
 
-private class CropMask : Drawable() {
+private class CropMask(palette: Palette) : Drawable() {
   private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-    .apply { this.color = 0x90000000.toInt() }
+    .apply { this.color = palette.cropScrim }
   private val edge = Paint(Paint.ANTI_ALIAS_FLAG)
     .apply {
-      this.color = Color.WHITE
+      this.color = palette.white
       this.style = Paint.Style.STROKE
       this.strokeWidth = 2.dpf
     }

@@ -4,7 +4,6 @@ import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.ktv.dpf
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -13,6 +12,7 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.MarginLayoutParams
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
@@ -42,9 +42,10 @@ internal fun Context.box(fill: Int, radius: Int = 12, stroke: Int? = null) = Gra
     }
   }
 
-internal fun View.press(fill: Int = Color.TRANSPARENT, radius: Int = 12, action: () -> Unit) {
-  val ink = ColorStateList.valueOf(context.colors.primary and 0x00ffffff or 0x24000000)
-  background = RippleDrawable(ink, context.box(fill, radius), context.box(Color.WHITE, radius))
+internal fun View.press(fill: Int = context.colors.transparent, radius: Int = 12, action: () -> Unit) {
+  val palette = context.colors
+  val ink = ColorStateList.valueOf(palette.ripple)
+  background = RippleDrawable(ink, context.box(fill, radius), context.box(palette.white, radius))
   setOnClickListener { action() }
   isFocusable = true
 }
@@ -123,13 +124,28 @@ internal fun TextView.single(): TextView = apply {
 internal fun TextView.center(): TextView = apply { this.gravity = Gravity.CENTER }
 
 internal fun Context.action(text: CharSequence, primary: Boolean = false, click: () -> Unit): TextView {
-  val ink = if (primary) colors.onPrimary else colors.primary
+  val palette = colors
+  val ink = if (primary) {
+    palette.onPrimary
+  } else {
+    palette.primary
+  }
+  val disabled = if (primary) {
+    palette.onPrimaryDisabled
+  } else {
+    palette.primaryDisabled
+  }
+  val fill = if (primary) {
+    palette.primary
+  } else {
+    palette.transparent
+  }
   return label(text, 16, ink, true)
     .center()
     .apply {
       this.minHeight = 46.dpi
-      this.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(ink and 0xffffff or 0x80000000.toInt(), ink)))
-      this.press(if (primary) colors.primary else Color.TRANSPARENT, 22, click)
+      this.setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(disabled, ink)))
+      this.press(fill, 22, click)
       this.pad(14, 10)
     }
 }
@@ -144,9 +160,9 @@ internal fun Context.field(hintId: Int, kind: Int = InputType.TYPE_CLASS_TEXT, f
       .apply {
         this.background = StateListDrawable()
           .apply {
-            this.addState(intArrayOf(android.R.attr.state_focused), box(Color.TRANSPARENT)
+            this.addState(intArrayOf(android.R.attr.state_focused), box(palette.transparent)
               .apply { this.setStroke(2.dpi, palette.primary) })
-            this.addState(intArrayOf(), box(Color.TRANSPARENT, stroke = palette.outline))
+            this.addState(intArrayOf(), box(palette.transparent, stroke = palette.outline))
           }
         this.setTextColor(palette.onSurface)
         this.setHintTextColor(palette.onSurfaceVariant)
@@ -239,20 +255,25 @@ internal fun Context.navigationRow() = row()
     this.setPaddingRelative(0, 0, 8.dpi, 0)
   }
 
-internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -> Unit): ImageButton {
-  val arrow = context.iconButton(Glyph.BACK, description, action)
+internal fun Context.backButton(params: MarginLayoutParams, description: Int = R.string.back, action: () -> Unit): ImageButton =
+  iconButton(Glyph.BACK, description, action)
     .apply {
       this.scaleType = ImageView.ScaleType.CENTER
       this.pad(0, 0)
+      // Align the drawable while preserving the full touch target.
+      params.marginStart = 16.dpi - (params.width - this.drawable.intrinsicWidth) / 2
+      this.layoutParams = params
     }
+
+internal fun LinearLayout.putBack(description: Int = R.string.back, action: () -> Unit): ImageButton {
   val touch = 48.dpi
-  // Align the drawable itself. Taller actions must not move the back arrow.
-  addView(arrow, LinearLayout.LayoutParams(touch, touch)
+  val params = LinearLayout.LayoutParams(touch, touch)
     .apply {
       this.gravity = Gravity.TOP
-      this.marginStart = 24.dpi - (touch - arrow.drawable.intrinsicWidth) / 2
       this.topMargin = (TOP_BAR_HEIGHT.dpi - touch) / 2
-    })
+    }
+  val arrow = context.backButton(params, description, action)
+  addView(arrow)
   return arrow
 }
 

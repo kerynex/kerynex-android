@@ -5,7 +5,9 @@ import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.appcompat.app.AppCompatDelegate
 import dagger.hilt.android.HiltAndroidApp
+import io.github.kerynex.android.core.AppPreferences
 import io.github.kerynex.android.core.SyncManager
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.util.LocaleManager
@@ -18,6 +20,10 @@ class KerynexApp : Application() {
   @Inject lateinit var storage: SecureStorage
   @Inject lateinit var sync: Provider<SyncManager>
   @Inject lateinit var localeManager: LocaleManager
+  @Inject lateinit var preferences: AppPreferences
+
+  internal lateinit var themeReady: Deferred<Unit>
+    private set
 
   private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val main = Handler(Looper.getMainLooper())
@@ -48,8 +54,24 @@ class KerynexApp : Application() {
   override fun onCreate() {
     super.onCreate()
     localeManager.restoreLocale()
+    // Android may restore the scanner or a mini app before the launcher.
+    themeReady = background.async(Dispatchers.Main.immediate) {
+      val dark = preferences.currentSettings().nightMode ?: return@async
+      applyNightMode(dark)
+    }
     // A push or a worker can start this process without ever creating a window.
     main.postDelayed(initialize, 3000)
+  }
+
+  private fun applyNightMode(dark: Boolean) {
+    val mode = if (dark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+    AppCompatDelegate.setDefaultNightMode(mode)
+  }
+
+  internal fun changeNightMode(dark: Boolean): Deferred<Unit> {
+    applyNightMode(dark)
+    // A rotation or an immediate exit may outlive the launcher that initiated this write.
+    return background.async { preferences.setNightMode(dark) }
   }
 
   fun contentDrawn() {

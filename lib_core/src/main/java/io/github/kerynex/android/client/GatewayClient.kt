@@ -8,6 +8,7 @@ import android.util.Log
 import com.api.v1.ServerFrame
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.kerynex.android.core.AppEventBus
+import io.github.kerynex.android.core.BusinessError
 import io.github.kerynex.android.core.CoreCode
 import io.github.kerynex.android.core.CoreException
 import io.github.kerynex.android.core.EndpointURLs
@@ -15,6 +16,7 @@ import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.SecureStorage
 import io.github.kerynex.android.core.callNative
 import io.github.kerynex.android.core.requestNative
+import io.github.kerynex.android.local.LocalDataStore
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,13 +26,15 @@ import org.json.JSONObject
 
 @Singleton
 class GatewayClient @Inject constructor(
-    @ApplicationContext context: Context,
-    private val apiClientFactory: ApiClientFactory,
-    private val authApi: AuthApi,
-    private val deviceInfoFactory: DeviceInfoFactory,
-    private val secureStorage: SecureStorage,
-    private val syncEngine: SyncEngine,
-    private val appEventBus: AppEventBus
+  @ApplicationContext context: Context,
+  private val apiClientFactory: ApiClientFactory,
+  private val authApi: AuthApi,
+  private val deviceInfoFactory: DeviceInfoFactory,
+  private val secureStorage: SecureStorage,
+  private val syncEngine: SyncEngine,
+  private val messageApi: MessageApi,
+  private val store: LocalDataStore,
+  private val appEventBus: AppEventBus
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -65,6 +69,7 @@ class GatewayClient @Inject constructor(
         val poll = JSONObject()
           .put("op", "gateway")
           .put("key", key)
+        var recovery: Job? = null
         var refresh = false
         var revoked = false
         try {
@@ -76,32 +81,47 @@ class GatewayClient @Inject constructor(
               .toByteArray(), Base64.NO_WRAP))
           var event = requestNative(start)
           while (isActive && login.matches(secureStorage)) {
-            when (event.getString("event")) {
-              "ready"   -> {
+            when (val kind = event.getString("event")) {
+              "ready"      -> {
                 appEventBus.emitConnected()
-                if (catchUp) {
-                  syncEngine.fetchDifference()
+                val resetting = catchUp && syncEngine.fetchDifference()
+                // Recovery can span many conversations. Keep reading the socket in the meantime.
+                recovery?.cancel()
+                if (!resetting) {
+                  recovery = launch {
+                    try {
+                      recoverStreams(messageApi, store, secureStorage, login)
+                    } catch (x: Throwable) {
+                      ensureActive()
+                      Log.w("KerynexGateway", "Stream recovery unavailable")
+                    }
+                  }
                 }
                 catchUp = false
                 attempt = 0
               }
-              "retry"   -> {
+              "retry"      -> {
+                recovery?.cancel()
                 catchUp = true
                 appEventBus.emitReconnecting()
               }
-              "update"  -> {
+              "update"     -> {
                 val bytes = Base64.decode(event.getString("payload"), Base64.DEFAULT)
-                syncEngine.processGatewayUpdate(ServerFrame.parseFrom(bytes).update, isPush = true)
+                syncEngine.processGatewayUpdate(ServerFrame.parseFrom(bytes).update, isPush = true, session = login)
               }
-              "refresh" -> {
-                refresh = true
-                break
+              "authFailed",
+              "failure"    -> {
+                val code = event.optInt("businessCode")
+                val business = BusinessError.resolve(code, event.optString("reason"))
+                val denied = "authFailed" == kind
+                if (denied || event.optBoolean("fatal")) {
+                  revoked = BusinessError.CONNECTION_REPLACED == business
+                  refresh = !revoked && (denied || BusinessError.INVALID_TOKEN == business || BusinessError.TOKEN_EXPIRED == business)
+                  break
+                }
+                Log.w("KerynexGateway", "Nonfatal frame error $code")
               }
-              "revoked" -> {
-                revoked = true
-                break
-              }
-              else      -> break
+              else         -> break
             }
             event = requestNative(poll)
           }
@@ -109,6 +129,7 @@ class GatewayClient @Inject constructor(
           ensureActive()
           refresh = x is CoreException && CoreCode.UNAUTHENTICATED == x.code
         } finally {
+          recovery?.cancel()
           callNative(JSONObject()
             .put("op", "disconnect")
             .put("key", key))

@@ -13,14 +13,12 @@ internal class DirectoryList(
   private val title: Int,
   private val detail: Int = 0,
   private val failure: Int = R.string.request_error,
+  loadingBackground: Boolean = false,
   private val retry: () -> Unit
 ) {
   val rows = RowsAdapter()
   val list = context.items()
-    .apply {
-      this.adapter = rows
-      this.showLoading(true)
-    }
+    .apply { this.adapter = rows }
   private val refresh = SwipeRefreshLayout(context)
     .apply {
       this.setColorSchemeColors(context.colors.primary)
@@ -38,8 +36,12 @@ internal class DirectoryList(
   val root = context.column()
     .apply {
       this.put(warning)
-      this.grow(refresh)
+      this.grow(if (loadingBackground) list.withLoadingBackground(refresh) else refresh)
     }
+
+  init {
+    list.showLoading(true)
+  }
 
   fun status(phase: DirectoryPhase, empty: Boolean, noMatch: Boolean = false) {
     val loading = DirectoryPhase.LOADING == phase

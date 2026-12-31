@@ -1,5 +1,7 @@
 package io.github.kerynex.android.client
 
+import io.github.kerynex.android.core.managers.MAX_DELETE_MESSAGES
+import io.github.kerynex.android.core.LocalMessageData
 import com.api.v1.DeleteHistoryRequest
 import com.api.v1.DeleteMessagesRequest
 import com.api.v1.EditMessageRequest
@@ -11,6 +13,7 @@ import com.api.v1.SubmitCardActionRequest
 import io.github.kerynex.android.core.MessageContent
 import io.github.kerynex.android.core.MessageData
 import io.github.kerynex.android.core.MessagePageData
+import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.TextEntityData
 import io.github.kerynex.android.core.withDetectedLinks
 import com.shared.v1.AudioContent
@@ -39,7 +42,7 @@ class MessageApi @Inject constructor(
     return getMessagePage(conversationId, limit, beforeId).messages
   }
 
-  suspend fun getMessage(conversationId: Long, messageId: Long): MessageData {
+  suspend fun getMessage(conversationId: Long, messageId: Long, session: NotificationSession? = null): MessageData {
     return apiClientFactory.createClients()
       .messages
       .getMessage(
@@ -47,7 +50,7 @@ class MessageApi @Inject constructor(
           .setConversationId(conversationId)
           .setMessageId(messageId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
       .message
@@ -82,81 +85,12 @@ class MessageApi @Inject constructor(
     )
   }
 
-  suspend fun sendMessage(
-    conversationId: Long,
-    text: String,
-    clientMessageId: Long = nextClientMessageId(),
-    replyToMessageId: Long? = null,
-    entities: List<TextEntityData> = emptyList()
-  ): Long =
-    send(
-      conversationId = conversationId,
-      body = textBody(text, entities),
-      clientMessageId = clientMessageId,
-      replyToMessageId = replyToMessageId
-    )
-
-  suspend fun sendReplyMessage(conversationId: Long, text: String, replyToMessageId: Long): Long =
-    sendMessage(
-      conversationId = conversationId,
-      text = text,
-      clientMessageId = nextClientMessageId(),
-      replyToMessageId = replyToMessageId
-    )
-
-  suspend fun sendImageMessage(
-    conversationId: Long,
-    image: MessageContent.Image,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(conversationId, imageBody(image), clientMessageId = clientMessageId)
-
-  suspend fun sendFileMessage(
-    conversationId: Long,
-    file: MessageContent.File,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(conversationId, fileBody(file), clientMessageId = clientMessageId)
-
-  suspend fun sendAudioMessage(
-    conversationId: Long,
-    fileId: String,
-    durationMs: Int,
-    sizeBytes: Long = 0,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(conversationId, audioBody(fileId, durationMs, sizeBytes), clientMessageId = clientMessageId)
-
-  suspend fun sendVideoMessage(
-    conversationId: Long,
-    fileId: String,
-    width: Int,
-    height: Int,
-    durationMs: Int,
-    thumbnailFileId: String = "",
-    sizeBytes: Long = 0,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(
-      conversationId,
-      videoBody(fileId, width, height, durationMs, thumbnailFileId, sizeBytes),
-      clientMessageId = clientMessageId
-    )
-
-  suspend fun sendMarkdownMessage(
-    conversationId: Long,
-    rawMarkdown: String,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(conversationId, markdownBody(rawMarkdown), clientMessageId = clientMessageId)
-
-  suspend fun sendCardMessage(
-    conversationId: Long,
-    cardJson: String,
-    fallbackText: String,
-    clientMessageId: Long = nextClientMessageId()
-  ): Long =
-    send(conversationId, cardBody(cardJson, fallbackText), clientMessageId = clientMessageId)
+  internal suspend fun sendMessage(message: LocalMessageData): Long =
+    apiClientFactory.createClients()
+      .messages
+      .sendMessage(message.toSendRequest(), headers.current())
+      .requireMessage()
+      .messageId
 
   suspend fun editMessage(
     conversationId: Long,
@@ -190,8 +124,8 @@ class MessageApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun deleteMessages(conversationId: Long, messageIds: List<Long>) {
-    if (messageIds.isEmpty()) return
+  suspend fun deleteMessages(conversationId: Long, messageIds: List<Long>, session: NotificationSession) {
+    require(messageIds.size in 1..MAX_DELETE_MESSAGES && messageIds.all { 0L < it })
     apiClientFactory.createClients()
       .messages
       .deleteMessages(
@@ -199,12 +133,12 @@ class MessageApi @Inject constructor(
           .setConversationId(conversationId)
           .addAllMessageIds(messageIds)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun deleteHistory(conversationId: Long, upToMessageId: Long) {
+  suspend fun deleteHistory(conversationId: Long, upToMessageId: Long, session: NotificationSession) {
     apiClientFactory.createClients()
       .messages
       .deleteHistory(
@@ -212,7 +146,7 @@ class MessageApi @Inject constructor(
           .setConversationId(conversationId)
           .setUpToMessageId(upToMessageId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
@@ -240,28 +174,28 @@ class MessageApi @Inject constructor(
 
     return response.actionId
   }
+}
 
-  private suspend fun send(
-    conversationId: Long,
-    body: MessageBody,
-    clientMessageId: Long,
-    replyToMessageId: Long? = null
-  ): Long {
-    val request = SendMessageRequest.newBuilder()
-      .setClientMessageId(clientMessageId)
-      .setConversationId(conversationId)
-      .setBody(body)
-      .apply {
-        replyToMessageId?.let { this.setReplyToMessageId(it) }
-      }
-      .build()
-
-    return apiClientFactory.createClients()
-      .messages
-      .sendMessage(request, headers.current())
-      .requireMessage()
-      .messageId
+// Retries serialize the stored envelope just like a first attempt, regardless of attachment type.
+internal fun LocalMessageData.toSendRequest(): SendMessageRequest {
+  val body = when (val value = content) {
+    is MessageContent.Text     -> textBody(value.text, value.entities)
+    is MessageContent.Image    -> imageBody(value)
+    is MessageContent.File     -> fileBody(value)
+    is MessageContent.Audio    -> audioBody(value.fileId, value.durationMs, value.sizeBytes)
+    is MessageContent.Video    -> videoBody(value.fileId, value.width, value.height, value.durationMs, value.thumbnailFileId, value.sizeBytes)
+    is MessageContent.Markdown -> markdownBody(value.text)
+    is MessageContent.Card     -> cardBody(value.json, value.fallbackText)
+    else                       -> throw IllegalArgumentException("Unsupported local message content: ${content.javaClass.simpleName}")
   }
+  return SendMessageRequest.newBuilder()
+    .setClientMessageId(clientMessageId)
+    .setConversationId(conversationId.toLong())
+    .setBody(body)
+    .apply {
+      this@toSendRequest.replyToMessageId?.let { this.setReplyToMessageId(it) }
+    }
+    .build()
 }
 
 internal fun textBody(text: String, entities: List<TextEntityData> = emptyList()): MessageBody =

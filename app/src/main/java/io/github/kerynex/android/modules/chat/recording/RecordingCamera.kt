@@ -8,7 +8,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import io.github.kerynex.android.R
 import io.github.kerynex.android.modules.theme.colors
@@ -38,7 +37,7 @@ internal class RecordingCamera(private val context: Context) {
     .apply {
       this.isVisible = false
       this.isClickable = true
-      this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.background, 220))
+      this.setBackgroundColor(colors.chatRecordingBackdrop)
       val margin = 8.dpi
       val circleParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)
       circleParams.setMargins(margin, margin, margin, margin)

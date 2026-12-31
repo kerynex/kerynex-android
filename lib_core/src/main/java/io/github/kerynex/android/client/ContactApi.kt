@@ -8,15 +8,18 @@ import com.api.v1.ListBlockedRequest
 import com.api.v1.ListContactsRequest
 import com.api.v1.ListPendingRequestsRequest
 import com.api.v1.RejectFriendRequestRequest
+import com.api.v1.SearchAccountType
 import com.api.v1.SearchUsersRequest
 import com.api.v1.SendFriendRequestRequest
 import com.api.v1.UnblockUserRequest
 import com.api.v1.UpdateContactAliasRequest
+import com.shared.v1.ContactItem
+import com.shared.v1.PendingRequestItem
+import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.PendingRequestData
-import com.shared.v1.ContactItem
-import com.shared.v1.PendingRequestItem
+import io.github.kerynex.android.core.PendingRequestPage
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,14 +52,14 @@ class ContactApi @Inject constructor(
     return contacts
   }
 
-  suspend fun addContact(targetUserId: Int) {
+  suspend fun addContact(targetUserId: Int, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .addContact(
         request = AddContactRequest.newBuilder()
           .setTargetUserId(targetUserId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
@@ -73,37 +76,52 @@ class ContactApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun updateContactAlias(contactUserId: Int, alias: String?) {
+  suspend fun updateContactAlias(contactUserId: Int, alias: String?, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .updateContactAlias(
         request = UpdateContactAliasRequest.newBuilder()
           .setContactUserId(contactUserId)
           .apply {
-            if (alias.isNullOrBlank()) this.clearAlias() else this.setAlias(alias)
+            if (!alias.isNullOrBlank()) {
+              this.setAlias(alias)
+            }
           }
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
 
-  suspend fun searchUsers(query: String): List<ContactData> {
-    if (query.isBlank()) return emptyList()
+  suspend fun searchUsers(
+    query: String,
+    type: AccountType = AccountType.ACCOUNT_TYPE_UNSPECIFIED,
+    session: NotificationSession? = null
+  ): List<ContactData> {
+    if (query.isBlank()) {
+      return emptyList()
+    }
+    val filter = when (type) {
+      AccountType.ACCOUNT_TYPE_AGENT       -> SearchAccountType.SEARCH_ACCOUNT_TYPE_AGENT
+      AccountType.ACCOUNT_TYPE_USER        -> SearchAccountType.SEARCH_ACCOUNT_TYPE_USER
+      AccountType.ACCOUNT_TYPE_UNSPECIFIED -> SearchAccountType.SEARCH_ACCOUNT_TYPE_UNSPECIFIED
+      AccountType.UNRECOGNIZED             -> return emptyList()
+    }
     return apiClientFactory.createClients()
       .contacts
       .searchUsers(
         request = SearchUsersRequest.newBuilder()
-          .setQuery(query)
+          .setQuery(query.trim())
+          .setAccountType(filter)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
       .itemsList
       .map { it.toRelatedContactData() }
   }
 
-  suspend fun sendFriendRequest(targetUserId: Int, message: String) {
+  suspend fun sendFriendRequest(targetUserId: Int, message: String, session: NotificationSession? = null) {
     apiClientFactory.createClients()
       .contacts
       .sendFriendRequest(
@@ -111,7 +129,7 @@ class ContactApi @Inject constructor(
           .setTargetUserId(targetUserId)
           .setMessage(message)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }
@@ -140,8 +158,8 @@ class ContactApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun listPendingRequests(beforeTime: Long? = null, limit: Int = 20, session: NotificationSession? = null): List<PendingRequestData> {
-    return apiClientFactory.createClients()
+  internal suspend fun listPendingRequests(beforeTime: Long?, limit: Int, session: NotificationSession): PendingRequestPage {
+    val response = apiClientFactory.createClients()
       .contacts
       .listPendingRequests(
         request = ListPendingRequestsRequest.newBuilder()
@@ -153,8 +171,11 @@ class ContactApi @Inject constructor(
         headers = headers.forSession(session)
       )
       .requireMessage()
-      .itemsList
-      .map { it.toData() }
+    return PendingRequestPage(
+      items = response.itemsList.map { it.toData() },
+      users = response.usersList.map { it.toRelatedContactData() },
+      hasMore = response.hasMore
+    )
   }
 
   suspend fun blockUser(userId: Int, session: NotificationSession? = null) {

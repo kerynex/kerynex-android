@@ -105,12 +105,19 @@ class ConversationManager @Inject constructor(
     }
   }
 
-  suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean) {
-    conversationApi.deleteConversation(conversationId, clearMessages)
-    localDataStore.applyConversationAction(
-      conversationId = conversationId,
-      action = ConversationActionType.CONVERSATION_ACTION_TYPE_DELETE,
-      clearMessages = clearMessages
-    )
+  suspend fun deleteConversation(conversationId: Long, clearMessages: Boolean, session: NotificationSession) {
+    val last = localDataStore.getConversation(conversationId)?.lastMessageId ?: 0L
+    conversationApi.deleteConversation(conversationId, clearMessages, session)
+    notifications.withSession(session) {
+      val hidden = localDataStore.applyConversationAction(
+        conversationId = conversationId,
+        action = ConversationActionType.CONVERSATION_ACTION_TYPE_DELETE,
+        clearMessages = clearMessages,
+        deleteThrough = last
+      )
+      if (hidden) {
+        notifications.clearConversation(conversationId.toString())
+      }
+    }
   }
 }

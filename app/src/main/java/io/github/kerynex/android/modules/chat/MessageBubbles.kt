@@ -155,7 +155,7 @@ internal class MessageBubbles(
     }
     val pending = item is ChatMessageItem.Remote && item.data.messageId == state.pendingMessageActionId
     val eventNames = if (item.content is MessageContent.GroupEvent) state.senderNames else null
-    return MessageRowKey(listOf(item, media, source, pending, eventNames), own, sender, item.createdAt.takeIf { row.showTime && 0L < it })
+    return MessageRowKey(item, listOf(media, source, pending, eventNames), own, sender, item.createdAt.takeIf { row.showTime && 0L < it })
   }
 
   fun create(row: ChatTimelineItem.Message, state: ChatUiState, appearance: MessageRowKey = key(row, state)): View = with(host) {

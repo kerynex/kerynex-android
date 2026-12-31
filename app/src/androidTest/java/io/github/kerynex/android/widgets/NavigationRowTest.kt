@@ -45,7 +45,7 @@ class NavigationRowTest {
     arrow.imageMatrix.mapRect(bounds)
     bounds.offset(arrow.x + arrow.paddingLeft, arrow.y + arrow.paddingTop)
     val start = if (View.LAYOUT_DIRECTION_RTL == direction) width - bounds.right else bounds.left
-    assertEquals(24.dpi.toFloat(), start, 1f)
+    assertEquals(16.dpi.toFloat(), start, 1f)
     assertEquals(24.dpi.toFloat(), bounds.width(), 1f)
     assertEquals(height / 2f, bounds.centerY(), 1f)
     return bounds.centerY()

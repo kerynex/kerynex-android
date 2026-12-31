@@ -32,7 +32,7 @@ class SearchTransitionTest {
     override fun onCreate(): View {
       header = MessageSearchHeader(context)
       header.pill.press(context.colors.surfaceVariant, 22) {
-        presentActivity(SearchActivity(usersFirst = false, source = header))
+        presentActivity(SearchActivity(usersOnly = false, source = header))
       }
       return FrameLayout(context)
         .apply { this.addView(header.root, MATCH_PARENT, WRAP_CONTENT) }

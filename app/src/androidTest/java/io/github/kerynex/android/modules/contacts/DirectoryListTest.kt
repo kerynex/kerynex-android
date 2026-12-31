@@ -3,6 +3,9 @@ package io.github.kerynex.android.modules.contacts
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ProgressBar
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.R
 import io.github.kerynex.android.onMain
@@ -14,9 +17,36 @@ import org.junit.Test
 
 class DirectoryListTest {
   @Test
+  fun contactsAndGroupsKeepLoadingBehindTheRefreshLayout() = onMain { context ->
+    for (icon in listOf(R.drawable.ic_ms_contacts, R.drawable.ic_ms_groups)) {
+      val page = DirectoryList(context, icon, R.string.contacts_empty, loadingBackground = true) {}
+      try {
+        val refresh = page.list.parent as SwipeRefreshLayout
+        val frame = refresh.parent as FrameLayout
+        val spinner = frame.getChildAt(0) as ProgressBar
+        assertSame(refresh, frame.getChildAt(1))
+        assertEquals(View.VISIBLE, spinner.visibility)
+        assertEquals(context.getString(R.string.loading), page.list.contentDescription)
+        page.status(DirectoryPhase.FAILED, true)
+        assertEquals(View.GONE, spinner.visibility)
+        assertTrue(page.list.isClickable)
+        page.status(DirectoryPhase.LOADING, true)
+        assertEquals(View.VISIBLE, spinner.visibility)
+        assertFalse(page.list.isClickable)
+        page.status(DirectoryPhase.LOADING, true, noMatch = true)
+        assertEquals(View.GONE, spinner.visibility)
+        page.status(DirectoryPhase.READY, true)
+        assertEquals(View.GONE, spinner.visibility)
+      } finally {
+        page.close()
+      }
+    }
+  }
+
+  @Test
   fun onlyATapOnTheCurrentErrorCanRetry() = onMain { context ->
     var attempts = 0
-    val page = DirectoryList(context, R.drawable.ic_ms_contacts, R.string.contacts_empty) { ++attempts }
+    val page = DirectoryList(context, R.drawable.ic_ms_contacts, R.string.contacts_empty, loadingBackground = true) { ++attempts }
     try {
       val list = page.list
       val width = 320.dpi

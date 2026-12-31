@@ -539,6 +539,23 @@ class LocalDataStoreTest {
   }
 
   @Test
+  fun lastInboxPageEnrichesSendersWithoutRemovingNewerRequestsOrReplayingDecisions() = runBlocking {
+    fun request(id: Long) = PendingRequestData(id, 42, 1, null, 1, id)
+    val sender = ContactData(42, "alex", "Alex", "", null)
+    store.upsertPendingRequests(listOf(request(5), request(4), request(3), request(2), request(1)))
+    val page = store.listPendingRequests(beforeTime = 4, limit = 2)
+    assertTrue(store.mergePendingRequests(page, page, 2, beforeTime = 4, hasMore = false, users = listOf(sender)))
+    val inbox = store.observePendingInbox()
+      .first()
+    assertEquals(listOf(5L, 4L, 3L, 2L), inbox.map { it.request.requestId })
+    assertEquals(sender, inbox.last().sender)
+
+    store.removePendingRequest(2)
+    assertTrue(!store.mergePendingRequests(page, page, 2, beforeTime = 4, hasMore = false))
+    assertEquals(listOf(request(5), request(4), request(3)), store.listPendingRequests())
+  }
+
+  @Test
   fun `replacing blocked users preserves group cache`() {
     store.upsertGroups(listOf(GroupData(20, "Design", "", "", 1, 1)))
     store.replaceGroupMembers(

@@ -92,7 +92,15 @@ internal class DevicesActivity : BaseActivity(Routes.DEVICES) {
           }
             .apply { this.isEnabled = enabled }
         }
-        entry(name, getString(R.string.details_pair, device.osVersion, device.appVersion), suffix = end)
+        val version = getString(R.string.details_pair, device.osVersion, device.appVersion)
+        column()
+          .apply {
+            this.put(entry(name, version, suffix = end))
+            if (device.loginIP.isNotBlank()) {
+              this.put(label(getString(R.string.device_login_ip, device.loginIP), 14, colors.onSurfaceVariant)
+                .apply { this.setPaddingRelative(16.dpi, 0, 16.dpi, 12.dpi) })
+            }
+          }
       }
     }
   }

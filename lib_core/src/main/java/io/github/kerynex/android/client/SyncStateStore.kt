@@ -8,11 +8,11 @@ import javax.inject.Singleton
 
 @Singleton
 class SyncStateStore @Inject constructor(
-    @ApplicationContext context: Context,
-    private val secureStorage: SecureStorage,
-    private val data: io.github.kerynex.android.local.LocalDataStore
+  @ApplicationContext context: Context,
+  private val secureStorage: SecureStorage,
+  private val data: io.github.kerynex.android.local.LocalDataStore
 ) {
-    private val prefs = context.getSharedPreferences("kerynex_sync_state", Context.MODE_PRIVATE)
+  private val prefs = context.getSharedPreferences("kerynex_sync_state", Context.MODE_PRIVATE)
 
   @Synchronized
   fun getLocalSn(): Int {
@@ -36,9 +36,9 @@ class SyncStateStore @Inject constructor(
   }
 
   @Synchronized
-  fun setLocalSn(sn: Int) {
+  fun setLocalSn(sn: Int, expectedSession: String? = null) {
     val session = secureStorage.notificationSession()
-    if (session.isNotEmpty()) {
+    if (session.isNotEmpty() && (null == expectedSession || expectedSession == session)) {
       data.setCheckpoint(session, sn)
       prefs.edit()
         .clear()

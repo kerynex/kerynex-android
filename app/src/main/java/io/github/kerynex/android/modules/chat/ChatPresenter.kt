@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.chat
 
+import io.github.kerynex.android.core.managers.MAX_DELETE_MESSAGES
+import io.github.kerynex.android.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -32,16 +34,19 @@ import io.github.kerynex.android.core.managers.AgentManager
 import io.github.kerynex.android.core.managers.ConversationManager
 import io.github.kerynex.android.core.managers.GroupManager
 import io.github.kerynex.android.core.managers.MediaManager
-import io.github.kerynex.android.core.managers.MessageManager
 import io.github.kerynex.android.core.managers.SearchManager
+import io.github.kerynex.android.core.managers.MessageManager
 import io.github.kerynex.android.core.managers.UserManager
 import io.github.kerynex.android.data.repository.MessageRepository
 import io.github.kerynex.android.local.*
 import io.github.kerynex.android.widgets.displayName
+import io.github.kerynex.android.widgets.businessErrorResource
 import java.io.ByteArrayOutputStream
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -49,6 +54,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -106,6 +112,25 @@ data class ChatUiState(
   val error: String? = null
 )
 
+// A lookup can finish before the expanded database window is emitted, or just before a deletion.
+internal suspend fun StateFlow<ChatUiState>.awaitScrollTarget(
+  requested: Long,
+  resolved: Long?,
+  restoring: Boolean,
+  timeout: Duration = 2.seconds
+): Long? {
+  if (null == resolved || !restoring && resolved != requested) {
+    return null
+  }
+  if (0 <= ChatMessageIndex.remoteIndexOf(value.messages, resolved)) {
+    return resolved
+  }
+  return withTimeoutOrNull(timeout) {
+    first { 0 <= ChatMessageIndex.remoteIndexOf(it.messages, resolved) }
+    resolved
+  }
+}
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val positions: ReadingPositions,
@@ -130,12 +155,6 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   val groupExited = appEventBus.watchGroupExit(scope, conversationId.toLongOrNull())
-  private val searchController = ChatSearchController(scope) { query, limit, offset ->
-    withContext(Dispatchers.IO) {
-      searchManager.searchMessages(query, conversationId, limit, offset)
-    }
-  }
-  val searchState = searchController.state
   private var key: String? = null
   private var saved: ReadingPosition? = null
   private var nextNewer: Long? = null
@@ -170,6 +189,10 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private val senders = ChatSenders(scope, context, storage, userManager, _uiState)
   val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
   internal val render = ChatRenderFlows(uiState)
+  private val currentSelection = MutableStateFlow(ChatSelection())
+  internal val selection = currentSelection.asStateFlow()
+  private val selectionFeedback = Channel<String>(Channel.CONFLATED)
+  internal val selectionNotices = selectionFeedback.receiveAsFlow()
   private val mentionDialogs = Channel<ContactData>(Channel.CONFLATED)
   internal val mentionedUsers = mentionDialogs.receiveAsFlow()
   private var historyRefreshJob: Job? = null
@@ -293,6 +316,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
         val cachedSenders = senders.prepare(remoteMessages, senderId)
         expandMessageWindow(remoteMessages)
         val merged = outbox.accept(timeline)
+        currentSelection.update { it.retainAvailable(merged) }
         _uiState.update { current ->
           senders.withCached(current, cachedSenders)
             .copy(
@@ -599,21 +623,76 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
+  internal fun toggleSelection(id: Long): Boolean {
+    val before = selection.value
+    val state = uiState.value
+    if (before.deleting || clearing || null != state.pendingMessageActionId || state.messages.none { it.selectableId == id }) {
+      return id in before.ids
+    }
+    val next = before.toggle(id)
+    if (next === before) {
+      selectionFeedback.trySend(context.getString(R.string.chat_selection_limit, MAX_DELETE_MESSAGES))
+    }
+    currentSelection.value = next
+    return id in next.ids
+  }
+
+  internal fun dismissSelection() {
+    // The RPC may still be running. Let Back exit the mode without issuing a duplicate request.
+    currentSelection.value = ChatSelection(deleting = selection.value.deleting)
+  }
+
+  internal fun deleteSelected(confirmed: Set<Long>) {
+    if (confirmed.isEmpty() || selection.value.ids != confirmed) {
+      return
+    }
+    removeMessages(confirmed)
+  }
+
   fun deleteMessage(messageId: Long) {
-    scope.launch(Dispatchers.IO) {
-      val convId = conversationId.toLongOrNull() ?: return@launch
-      _uiState.update { it.copy(pendingMessageActionId = messageId, error = null) }
-      runCatching {
-        messageManager.deleteMessages(convId, listOf(messageId))
-      }
-        .onSuccess {
-          _uiState.update { it.copy(pendingMessageActionId = null) }
-          loadMessages()
+    if (!selection.value.active && uiState.value.messages.any { it.selectableId == messageId }) {
+      removeMessages(setOf(messageId))
+    }
+  }
+
+  private fun removeMessages(ids: Set<Long>) {
+    val before = selection.value
+    if (before.deleting || clearing || null != uiState.value.pendingMessageActionId) {
+      return
+    }
+    currentSelection.value = before.copy(deleting = true)
+    if (!before.active) {
+      _uiState.update { it.copy(pendingMessageActionId = ids.single(), error = null) }
+    }
+    scope.launch {
+      try {
+        withContext(Dispatchers.IO) {
+          messageManager.deleteMessages(conversationId.toLong(), ids.toList(), checkNotNull(historyOwner.await()))
         }
-        .onFailure { error ->
-        _uiState.update { it.copy(pendingMessageActionId = null, error = error.message) }
+        currentSelection.value = ChatSelection()
+        loadMessages()
+      } catch (x: Throwable) {
+        ensureActive()
+        currentSelection.value = if (selection.value.active) before.retainAvailable(uiState.value.messages) else ChatSelection()
+        selectionFeedback.trySend(context.getString(x.businessErrorResource() ?: R.string.request_error))
+      } finally {
+        if (!before.active) {
+          _uiState.update { it.copy(pendingMessageActionId = null) }
+        }
       }
     }
+  }
+
+  internal suspend fun searchMessages(query: String, limit: Int, offset: Int) = withContext(Dispatchers.IO) {
+    val owner = historyOwner.await()
+    fun sameSession(): Boolean {
+      val current = searchManager.session()
+      return current?.owner == owner?.owner && current?.id == owner?.id
+    }
+    check(sameSession())
+    val results = searchManager.searchMessages(query, conversationId, limit, offset)
+    check(sameSession())
+    results
   }
 
   fun revealMessage(messageId: Long, restoring: Boolean = false) {
@@ -621,11 +700,12 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     _uiState.update { it.copy(isLocatingMessage = true, scrollToMessageId = null, error = null) }
     revealJob = scope.launch {
       try {
-        val found = if (0 <= ChatMessageIndex.remoteIndexOf(_uiState.value.messages, messageId)) {
+        val resolved = if (0 <= ChatMessageIndex.remoteIndexOf(_uiState.value.messages, messageId)) {
           messageId
         } else {
           withContext(Dispatchers.IO) { locate(messageId, restoring) }
         }
+        val found = uiState.awaitScrollTarget(messageId, resolved, restoring)
         _uiState.update {
           it.copy(
             isLocatingMessage = false,
@@ -650,6 +730,39 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   fun consumeScrollTarget(messageId: Long) {
     _uiState.update {
       if (messageId == it.scrollToMessageId) it.copy(scrollToMessageId = null) else it
+    }
+  }
+
+  private var clearing = false
+  private val historyOwner = scope.async(Dispatchers.IO) { io.github.kerynex.android.core.NotificationSession.current(storage) }
+
+  // Snapshot the upper bound before asking for confirmation so new arrivals survive.
+  internal suspend fun historyBoundary() = withContext(Dispatchers.IO) {
+    val id = conversationId.toLongOrNull() ?: return@withContext 0L
+    maxOf(
+      conversationManager.getCachedConversation(id)?.lastMessageId ?: 0L,
+      messageManager.getCachedMessages(conversationId, 1)
+        .firstOrNull()?.messageId ?: 0L
+    )
+  }
+
+  internal suspend fun clearHistory(boundary: Long): Int? {
+    val owner = historyOwner.await() ?: return null
+    if (clearing || 0L >= boundary) {
+      return null
+    }
+    clearing = true
+    return try {
+      withContext(Dispatchers.IO) { messageManager.deleteHistory(conversationId.toLong(), boundary, owner) }
+      remember(null)
+      _uiState.update { it.copy(scrollToMessageId = null, hasMore = false) }
+      io.github.kerynex.android.R.string.history_cleared
+    } catch (x: Throwable) {
+      currentCoroutineContext()
+        .ensureActive()
+      x.businessErrorResource() ?: io.github.kerynex.android.R.string.request_error
+    } finally {
+      clearing = false
     }
   }
 
@@ -732,18 +845,18 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  fun sendVisualMedia(uri: Uri) {
-    sendMedia(uri, visualOnly = true)
+  fun sendVisualMedia(uri: Uri, replyToMessageId: Long? = null) {
+    sendMedia(uri, visualOnly = true, replyToMessageId = replyToMessageId)
   }
 
-  fun sendFile(uri: Uri) {
-    sendMedia(uri, visualOnly = false)
+  fun sendFile(uri: Uri, replyToMessageId: Long? = null) {
+    sendMedia(uri, visualOnly = false, replyToMessageId = replyToMessageId)
   }
 
-  fun sendVoiceRecording(recording: VoiceRecording) {
+  fun sendVoiceRecording(recording: VoiceRecording, replyToMessageId: Long? = null) {
     scope.launch {
       try {
-        upload(MessageContent.Audio("", recording.durationMs), "") {
+        upload(MessageContent.Audio("", recording.durationMs), "", replyToMessageId) {
           val file = mediaManager.uploadStream(
             openInput = recording.file::inputStream,
             fileName = "voice-${System.currentTimeMillis()}.m4a",
@@ -759,13 +872,13 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  internal suspend fun sendRecording(recording: RecordingDraft, storage: SecureStorage): Boolean {
+  internal suspend fun sendRecording(recording: RecordingDraft, storage: SecureStorage, replyToMessageId: Long?): Boolean {
     val preview = if (recording.video) {
       MessageContent.Video("", recording.durationMs)
     } else {
       MessageContent.Audio("", recording.durationMs)
     }
-    return upload(preview, recording.file.absolutePath) { pending ->
+    return upload(preview, recording.file.absolutePath, replyToMessageId) { pending ->
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", recording.file)
       uploadMedia(pending, uri, recording.video, recording) {
         check(RecordPolicy.sameSession(recording.owner, storage.notificationSession()))
@@ -773,14 +886,14 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  private fun sendMedia(uri: Uri, visualOnly: Boolean) {
+  private fun sendMedia(uri: Uri, visualOnly: Boolean, replyToMessageId: Long?) {
     scope.launch {
       val preview = if (visualOnly) {
         MessageContent.Image("", 0, 0)
       } else {
         MessageContent.File("", context.getString(io.github.kerynex.android.R.string.media_attachment), 0L)
       }
-      upload(preview, uri.toString()) { pending -> uploadMedia(pending, uri, visualOnly) }
+      upload(preview, uri.toString(), replyToMessageId) { pending -> uploadMedia(pending, uri, visualOnly) }
     }
   }
 
@@ -789,11 +902,12 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   private suspend fun upload(
     preview: MessageContent,
     source: String,
+    replyToMessageId: Long?,
     transfer: suspend (LocalMessageData) -> MessageContent
   ): Boolean {
     val conversation = conversationId.toLongOrNull() ?: return false
     val sender = _uiState.value.currentUserId.takeIf { 0 < it } ?: messageManager.currentUserId()
-    val pending = messageManager.prepareMessage(conversation, sender, preview)
+    val pending = messageManager.prepareMessage(conversation, sender, preview, replyToMessageId)
     stage(pending, newMessage = true, source = source)
     val content = try {
       withContext(Dispatchers.IO) { transfer(pending) }
@@ -1049,11 +1163,6 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       }
     }
   }
-
-  fun setSearchQuery(query: String) = searchController.setQuery(query)
-  fun closeSearch() = searchController.close()
-  fun loadMoreSearchResults() = searchController.loadMore()
-  fun retrySearch() = searchController.retry()
 }
 
 internal fun markdownInput(text: String, replyToMessageId: Long?, hasEntities: Boolean): String? {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- These overlays are drawn directly over camera and video frames in both themes. -->
+    <color name="kx_chat_media_controls_scrim">#90000000</color>
+    <color name="kx_chat_recording_track">#66FFFFFF</color>
+</resources>

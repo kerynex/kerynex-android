@@ -27,6 +27,7 @@ internal enum class Glyph(val resource: Int) {
   CLOSE(R.drawable.ic_ms_close),
   DOWN(R.drawable.ic_ms_keyboard_arrow_down),
   MORE(R.drawable.ic_ms_more_vert),
+  DELETE(R.drawable.ic_delete),
   CAMERA(R.drawable.ic_ms_photo_camera),
   SWITCH_CAMERA(R.drawable.ic_ms_flip_camera_android),
   GALLERY(R.drawable.ic_ms_photo_library)

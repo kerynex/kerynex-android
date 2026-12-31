@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
@@ -159,7 +158,7 @@ class QrScannerActivity : AppCompatActivity() {
     val view = PreviewView(this)
     surface = view
     val screen = FrameLayout(this)
-    screen.setBackgroundColor(Color.BLACK)
+    screen.setBackgroundColor(colors.black)
     screen.addView(view, -1, -1)
     val finder = ScanGuide(this)
     guide = finder
@@ -172,8 +171,8 @@ class QrScannerActivity : AppCompatActivity() {
       }
     }
     for (button in listOf(close, photo, flash)) {
-      button.setColorFilter(Color.WHITE)
-      button.background = box(0x77000000, 26)
+      button.setColorFilter(colors.white)
+      button.background = box(colors.scannerScrim, 26)
     }
     flash.isVisible = false
     light = flash
@@ -185,9 +184,9 @@ class QrScannerActivity : AppCompatActivity() {
     control(close, Gravity.TOP or Gravity.END)
     control(photo, Gravity.BOTTOM or Gravity.END)
     control(flash, Gravity.BOTTOM or Gravity.START)
-    val hint = label(caption(R.string.qr_guide), 16, Color.WHITE)
+    val hint = label(caption(R.string.qr_guide), 16, colors.white)
       .apply {
-        this.background = box(0x99000000.toInt(), 22)
+        this.background = box(colors.scannerHintBackground, 22)
         this.pad(20, 10)
       }
     screen.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -260,7 +259,7 @@ class QrScannerActivity : AppCompatActivity() {
               val lit = TorchState.ON == state
               light?.run {
                 isVisible = true
-                setImageDrawable(symbol(if (lit) Glyph.LIGHT_OFF else Glyph.LIGHT_ON, Color.WHITE))
+                setImageDrawable(symbol(if (lit) Glyph.LIGHT_OFF else Glyph.LIGHT_ON, colors.white))
                 contentDescription = getString(if (lit) R.string.qr_light_off else R.string.qr_light_on)
               }
             }

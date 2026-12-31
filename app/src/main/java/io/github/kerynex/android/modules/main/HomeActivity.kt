@@ -8,6 +8,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Parcelable
+import android.util.SparseArray
 import io.github.kerynex.android.modules.chat.ChatActivity
 import io.github.kerynex.android.modules.chat.openLink
 import io.github.kerynex.android.modules.miniapp.QrScannerActivity
@@ -23,9 +25,13 @@ import androidx.viewpager2.widget.ViewPager2
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.*
 import io.github.kerynex.android.core.*
+import io.github.kerynex.android.modules.agents.AgentAction
+import io.github.kerynex.android.modules.agents.DiscoverAgent
 import io.github.kerynex.android.modules.contacts.ContactsDot
 import io.github.kerynex.android.modules.contacts.ContactsPage
 import io.github.kerynex.android.modules.conversations.*
+import io.github.kerynex.android.modules.profile.ProfilePresenter
+import io.github.kerynex.android.modules.profile.ProfileUiState
 import io.github.kerynex.android.modules.profile.UserProfileActivity
 import io.github.kerynex.android.modules.search.MessageSearchHeader
 import io.github.kerynex.android.modules.search.SearchActivity
@@ -39,6 +45,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private val icons = listOf(Glyph.CHATS, Glyph.CONTACTS, Glyph.DISCOVER, Glyph.ME)
   private lateinit var stage: FrameLayout
   private var menu: FloatingMenu? = null
+  private val swipes = ConversationSwipes()
   private var searchHeader: MessageSearchHeader? = null
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
@@ -49,12 +56,41 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private var preview: Pair<Context, String>? = null
   private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
   private var cacheBytes: Long? = null
-  private var profile: io.github.kerynex.android.modules.profile.ProfilePresenter? = null
+  private var profile: ProfilePresenter? = null
+  private var initialProfile: ProfileUiState? = null
+  private var restoredTab: Int? = null
+  private var tabState = SparseArray<Parcelable>()
+  private val tabControls = mutableListOf<View>()
+
+  // RecyclerView defers its saved anchor until PREVENT_WHEN_EMPTY allows restoration.
+  private fun retainControl(id: Int, view: View) {
+    view.id = id
+    tabControls.add(view)
+    if (null != tabState[id]) {
+      view.restoreHierarchyState(tabState)
+    }
+  }
+
+  // Retain data, never a View or a callback owned by the outgoing theme.
+  fun themedCopy(): HomeActivity {
+    tabControls.forEach { it.saveHierarchyState(tabState) }
+    val groups = contactsPage?.showingGroups ?: (Routes.GROUP_CHATS == restoredSection)
+    val section = Routes.GROUP_CHATS.takeIf { groups }
+    return HomeActivity(section)
+      .also {
+        it.restoredTab = pager.currentItem
+        it.initialProfile = initialProfile ?: profile?.uiState?.value
+        it.tabState = tabState
+        it.language = language
+        it.cacheBytes = cacheBytes
+      }
+  }
 
   private val selection = object : ViewPager2.OnPageChangeCallback() {
     override fun onPageSelected(position: Int) {
       host.currentFocus?.hideIme()
       if (0 != position) {
+        swipes.close()
         menu?.reset()
       }
       tabs.indices.forEach { bar.getChildAt(it).isSelected = it == position }
@@ -99,6 +135,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       lazy {
         val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity)
         contactsPage = page
+        page.retainControls(::retainControl)
         if (Routes.GROUP_CHATS == restoredSection) {
           page.showGroups()
         }
@@ -117,8 +154,9 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     )
     pager.adapter = TabAdapter(pages)
     pager.registerOnPageChangeCallback(selection)
-    val initial = when (restoredSection) {
+    val initial = restoredTab ?: when (restoredSection) {
       Routes.GROUP_CHATS -> 1
+      Routes.AGENT_ADMIN -> 2
       Routes.SETTINGS    -> 3
       else               -> 0
     }
@@ -152,7 +190,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     }
   }
 
-  override fun interceptBack() = menu?.collapse() ?: false
+  override fun interceptBack() = (menu?.collapse() ?: false) || swipes.close()
 
   override fun onStart() {
     // Back may skip the shared transition when animations have been disabled.
@@ -162,11 +200,13 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   }
 
   override fun onStop() {
+    swipes.close()
     menu?.reset()
     super.onStop()
   }
 
   override fun onDestroy() {
+    tabControls.clear()
     pager.unregisterOnPageChangeCallback(selection)
     contactsPage?.close()
     contactsPage = null
@@ -211,14 +251,25 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
 
     fun create() = with(host) {
       val presenter = own(providers.conversationList.get())
+      watch(presenter.deleteFailures) { notice(getString(it)) }
       val list = items()
         .apply { this.adapter = rows }
+      retainControl(R.id.home_chats_list, list)
+      list.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: androidx.recyclerview.widget.RecyclerView, newState: Int) {
+          if (androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE != newState) {
+            swipes.close()
+          }
+        }
+      })
       val refresh = MessageRefreshLayout(host)
         .apply {
           this.setColorSchemeColors(colors.primary)
           this.setOnRefreshListener(presenter::refresh)
           this.addView(list)
         }
+      val body = list.withLoadingBackground(refresh)
+      list.showLoading(true)
       val header = MessageSearchHeader(host) { progress ->
         refresh.translationY = -32.dpf * progress
         bar.translationY = bar.height * progress
@@ -227,7 +278,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       searchHeader = header
       header.pill.press(colors.surfaceVariant, 22) {
         list.stopScroll()
-        presentActivity(SearchActivity(usersFirst = false, source = header))
+        presentActivity(SearchActivity(usersOnly = false, source = header))
       }
       watch(own(providers.connection.get()).connectionStatus) { value ->
         header.setTitle(when (value) {
@@ -259,7 +310,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
             })
           }
           state.conversations.forEach { item ->
-            add(ListRow(item.conversationId, item) { conversation(item, list) })
+            add(ListRow(item.conversationId, item) { conversation(item, list, presenter) })
           }
           if (state.conversations.isNotEmpty() && state.hasMore) {
             add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
@@ -278,9 +329,8 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       column()
         .apply {
           this.put(header.root)
-          this.grow(FrameLayout(host)
+          this.grow(body
             .apply {
-              this.addView(refresh)
               this@HomeActivity.menu = FloatingMenu(
                 stage, this, list, ::scan,
                 onFriend = { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) },
@@ -291,7 +341,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
         }
     }
 
-    private fun conversation(item: ConversationData, list: RecyclerListView) = with(host) {
+    private fun conversation(item: ConversationData, list: RecyclerListView, presenter: ConversationListPresenter) = with(host) {
       val title = item.displayTitle(host)
       val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
       val end = column()
@@ -312,26 +362,55 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
           }
         }
       val conversationId = item.conversationId
-      entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end)
+      val swipe = ConversationSwipeRow(host)
+        .apply { this.tag = conversationId }
+      val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end)
         .apply {
-          this.tag = conversationId
-          this.press {
+          this.press(colors.surface, 0) {
             // Start with the title and avatar already on screen while the local chat opens.
             val chat = ChatActivity(conversationId, 0L, title, item.avatarURL)
               .apply {
                 this.originReady = { rows.ready(list) }
                 this.origin = { rows.attachedRow(list, conversationId) }
               }
-            presentActivity(chat, this)
+            presentActivity(chat, swipe)
           }
         }
+      swipe.bind(row, swipes) {
+        if (isCurrentPage() && swipe.isAttachedToWindow) {
+          val clear = CheckBox(host)
+            .apply { this.setText(R.string.conversation_delete_clear) }
+          show(
+            AlertDialog.Builder(host)
+              .setTitle(getString(R.string.conversation_delete_title, title))
+              .setMessage(R.string.conversation_delete_note)
+              .setView(column()
+                .apply {
+                  this.pad(20, 4)
+                  this.put(clear)
+                })
+              .setNegativeButton(R.string.cancel, null)
+              .setPositiveButton(R.string.chat_action_delete) { _, _ ->
+                if (isCurrentPage()) {
+                  presenter.deleteConversation(conversationId, clear.isChecked)
+                }
+              }
+          )
+        }
+      }
+      swipe
     }
   }
 
   private inner class Discover {
     fun create() = with(host) {
       val presenter = own(providers.agents.get())
+      watch(presenter.contactNotices) { notice(getString(it)) }
       val list = items()
+      retainControl(R.id.home_discover_list, list)
+      val search = field(R.string.agents_search)
+      search.doAfterTextChanged { presenter.search(it.toString()) }
+      retainControl(R.id.home_discover_query, search)
       watch(presenter.uiState) { state ->
         list.showLoading(state.isLoading && !state.hasContent)
         if (!state.hasContent && !state.isLoading) {
@@ -347,22 +426,26 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
               entry(caption(R.string.request_error), suffix = action(caption(R.string.retry), click = presenter::retry))
             })
           }
-          fun group(title: Int, agents: List<AgentInfoData>) {
+          fun group(title: Int, agents: List<DiscoverAgent>) {
             if (agents.isEmpty()) {
               return
             }
             add(ListRow("header$title", title) { section(getString(title)) })
             agents.forEach { agent ->
-              val mine = state.myAgents.any { it.userId == agent.userId }
-              add(ListRow("$title-" + agent.userId, agent to mine) {
+              val operation = state.actionFor(agent.userId)
+              add(ListRow("$title-" + agent.userId, agent to operation) {
                 val actions = row()
-                if (agent.miniAppEnabled) {
-                  actions.put(action(caption(R.string.agents_open_app)) { miniApp(agent.userId, agent.nickname, agent.miniAppPermissions, 0) })
+                agent.miniAppPermissions?.let { permissions ->
+                  actions.put(action(caption(R.string.agents_open_app)) { miniApp(agent.userId, agent.nickname, permissions, 0) })
                 }
-                if (!mine) {
-                  actions.put(iconButton(Glyph.ADD, R.string.agents_add) { presenter.addAgent(agent.userId) })
+                when (operation) {
+                  AgentAction.MANAGE -> actions.put(iconButton(Glyph.MORE, R.string.agent_manage) { open(Routes.agentRoute(agent.userId)) })
+                  AgentAction.ADD    -> actions.put(iconButton(Glyph.ADD, R.string.agents_add) { presenter.addAgent(agent.userId) })
+                  AgentAction.ADDING -> actions.put(loadingIndicator(), 48.dpi, 48.dpi)
+                  AgentAction.NONE   -> Unit
                 }
-                entry(agent.nickname, agent.signature, avatar(agent.nickname, agent.avatarURL), actions) { contact(agent.userId) }
+                val suffix = actions.takeIf { 0 < it.childCount }
+                entry(agent.nickname, agent.signature, avatar(agent.nickname, agent.avatarURL), suffix) { contact(agent.userId) }
               })
             }
           }
@@ -376,9 +459,9 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       }
       column()
         .apply {
-          this.put(top(caption(R.string.agents_title)))
-          this.put(field(R.string.agents_search)
-            .apply { this.doAfterTextChanged { presenter.search(it.toString()) } })
+          val create = iconButton(Glyph.ADD, R.string.agent_create) { open(Routes.agentRoute(0)) }
+          this.put(top(caption(R.string.agents_title), null, create))
+          this.put(search)
             .layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
               .apply {
                 this.marginStart = 16.dpi
@@ -392,11 +475,24 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private fun createMe(): View {
     val account = own(providers.profile.get())
     profile = account
-    val page = MePage(host, logoutButton(allDevices = false), ::navigateTo, account::loadProfile) { face ->
+    val page = MePage(
+      host,
+      logoutButton(allDevices = false),
+      navigate = ::navigateTo,
+      retry = account::loadProfile,
+      toggleTheme = host::toggleTheme
+    ) { face ->
       open(Routes.EDIT_PROFILE) { face }
     }
     me = page
-    watch(account.uiState, page::render)
+    retainControl(R.id.home_me_list, page.list)
+    updateMe()
+    watch(account.uiState) { state ->
+      if (!state.isLoading || null != state.profile) {
+        initialProfile = null
+      }
+      page.render(initialProfile ?: state)
+    }
     watch(own(providers.languageSettings.get()).selectedLocale) { tag ->
       language = tag
       val pending = preview

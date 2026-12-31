@@ -38,11 +38,11 @@ internal class ContactsPage(
   )
   private val friends = DirectoryList(
     context, R.drawable.ic_ms_contacts, R.string.contacts_empty, R.string.contacts_empty_desc,
-    R.string.contacts_load_failed, presenter::refreshContacts
+    R.string.contacts_load_failed, loadingBackground = true, retry = presenter::refreshContacts
   )
   private val rooms = DirectoryList(
     context, R.drawable.ic_ms_groups, R.string.contacts_groups_empty, R.string.contacts_groups_empty_desc,
-    retry = presenter::refreshGroups
+    loadingBackground = true, retry = presenter::refreshGroups
   )
   private val search = context.field(R.string.group_chats_search_placeholder)
   private val groupPage = context.column()
@@ -84,6 +84,14 @@ internal class ContactsPage(
       registerOnPageChangeCallback(selection)
     }
   }
+
+  fun retainControls(retain: (Int, View) -> Unit) {
+    retain(R.id.home_contacts_list, friends.list)
+    retain(R.id.home_groups_list, rooms.list)
+    retain(R.id.home_groups_query, search)
+  }
+
+  val showingGroups: Boolean get() = 1 == pager.currentItem
 
   fun showGroups() {
     pager.setCurrentItem(1, false)

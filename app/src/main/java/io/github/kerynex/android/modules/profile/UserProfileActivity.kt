@@ -50,6 +50,23 @@ internal class UserProfileActivity(
           open(chat)
         }
       },
+      editAlias = {
+        if (isCurrentPage()) {
+          val aliasBefore = (presenter.uiState.value.user ?: initialContact)?.alias.orEmpty()
+          contactEditor(
+            present = this@UserProfileActivity::show,
+            title = getString(R.string.profile_edit_alias),
+            hint = R.string.profile_alias_hint,
+            maximum = 64,
+            initial = aliasBefore,
+            positive = R.string.save
+          ) { text ->
+            if (isCurrentPage()) {
+              presenter.setAlias(text)
+            }
+          }
+        }
+      },
       mute = presenter::setMuted,
       block = { blocked ->
         if (blocked) {
@@ -93,7 +110,7 @@ internal class UserProfileActivity(
         updated(user)
       }
       if (state.actionFailed) {
-        notice(getString(R.string.request_error))
+        notice(getString(state.actionError ?: R.string.request_error))
         presenter.clearActionFailure()
       }
     }
@@ -125,12 +142,14 @@ internal class UserProfileActions(
   message: (Long) -> Unit,
   mute: (Boolean) -> Unit,
   block: (Boolean) -> Unit,
-  remove: () -> Unit
+  remove: () -> Unit,
+  editAlias: () -> Unit
 ) {
   private var state = UserProfileState()
   val send = context.action(context.caption(R.string.profile_message), primary = true) {
     state.conversationId?.let(message)
   }
+  private val alias = context.action(context.caption(R.string.profile_edit_alias), click = editAlias)
   private val quiet = SwitchCompat(context)
     .apply {
       val title = context.caption(R.string.profile_mute)
@@ -155,6 +174,7 @@ internal class UserProfileActions(
     .apply { this.setTextColor(context.colors.error) }
   val root = context.column()
     .apply {
+      this.put(alias)
       this.put(quiet, gap = 12)
       this.put(blockUser, gap = 12)
       this.put(delete)
@@ -167,6 +187,10 @@ internal class UserProfileActions(
     val blocked = value.blocked
     send.run {
       isVisible = friend && null != blocked && !blocked
+      isEnabled = !value.busy
+    }
+    alias.run {
+      isVisible = friend
       isEnabled = !value.busy
     }
     quiet.run {
