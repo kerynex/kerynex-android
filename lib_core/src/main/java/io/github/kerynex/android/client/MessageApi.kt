@@ -68,7 +68,7 @@ class MessageApi @Inject constructor(
     val messages = page.repliesList.map { it.toMessageData() } +
       listOfNotNull(if (page.hasRoot()) page.root.toMessageData() else null)
     require(messages.all { it.conversationId == "$conversationId" && (it.messageId == root || it.threadRootId == root) })
-    return MessagePageData(messages, emptyList(), page.hasMore)
+    return MessagePageData(messages, page.relatedUsersList.map { it.toRelatedContactData() }, page.hasMore)
   }
 
   suspend fun getMessagePage(
