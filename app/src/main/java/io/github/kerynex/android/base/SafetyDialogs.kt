@@ -1,6 +1,7 @@
 package io.github.kerynex.android.base
 
 import android.app.AlertDialog
+import io.github.kerynex.android.client.Preference
 import io.github.kerynex.android.client.ActionReview
 import io.github.kerynex.android.client.RunStatus
 import android.text.InputFilter
@@ -99,6 +100,7 @@ internal class SafetyDialogs(
       builder.setPositiveButton(R.string.task_approve) { _, _ -> decide(item, true) }
         .setNegativeButton(R.string.task_reject) { _, _ -> decide(item, false) }
     } else builder.setNegativeButton(R.string.cancel, null)
+      .setPositiveButton(R.string.work_history) { _, _ -> history(item.id) }
     val dialog = display(builder)
     if (item.status !in listOf(RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.PENDING, RunStatus.APPROVED)) return
     val observer = presenter.observeReview(item, { visible() && dialog.isShowing }, { unavailable(item.id) }) { latest ->
@@ -173,8 +175,128 @@ internal class SafetyDialogs(
     }
   }
 
+  private fun locate(chat: Long, id: Long) {
+    source(chat, id) { message ->
+      host.navigate(Routes.chatRoute(message.conversationId, message.messageId, message.threadRootId ?: message.messageId))
+    }
+  }
+
+  private fun workspace() {
+    val options = listOf(R.string.work_search, R.string.work_unread, R.string.work_files,
+      R.string.work_sender, R.string.work_thread, R.string.work_history, R.string.work_memory)
+    display(AlertDialog.Builder(host).setTitle(R.string.work_title)
+      .setItems(options.map { host.getString(it) }.toTypedArray()) { _, index ->
+        when (index) {
+          0 -> input(R.string.work_search, InputType.TYPE_CLASS_TEXT, 128) { search(it) }
+          1 -> search(unread = true)
+          2 -> search(files = true)
+          3 -> input(R.string.work_sender, InputType.TYPE_CLASS_NUMBER, 10) { value ->
+            value.toIntOrNull()?.takeIf { it > 0 }?.let { search(sender = it) } ?: failed()
+          }
+          4 -> input(R.string.work_thread, InputType.TYPE_CLASS_TEXT, 40) { value ->
+            val ids = value.split('/').map { it.trim().toLongOrNull() ?: 0 }
+            if (ids.size == 2 && ids.all { it > 0 }) search(chat = ids[0], root = ids[1]) else failed()
+          }
+          5 -> input(R.string.work_history, InputType.TYPE_CLASS_NUMBER, 19) { value ->
+            value.toLongOrNull()?.takeIf { it > 0 }?.let { history(it) } ?: failed()
+          }
+          6 -> memories()
+        }
+      }.setNegativeButton(R.string.cancel, null))
+  }
+
+  private fun search(query: String = "", unread: Boolean = false, files: Boolean = false,
+    sender: Int = 0, chat: Long = 0, root: Long = 0) {
+    presenter.request({ presenter.workspace.search(it, query, unread, files, sender, chat, root) }, ::failed) { page ->
+      if (!visible()) return@request
+      val builder = AlertDialog.Builder(host).setTitle(if (page.truncated) R.string.work_partial else R.string.work_title)
+        .setNegativeButton(R.string.cancel, null)
+      if (page.hits.isEmpty()) builder.setMessage(R.string.safety_empty)
+      else builder.setItems(page.hits.map { "#${it.sender} · ${it.chat}/${it.id}\n${it.excerpt}" }.toTypedArray()) { _, index ->
+        val row = page.hits[index]
+        locate(row.chat, row.id)
+      }
+      val dialog = display(builder)
+      val observer = presenter.observeWorkspace({ visible() && dialog.isShowing }, {
+        presenter.workspace.search(it, query, unread, files, sender, chat, root) == page
+      }) { dialog.dismiss() }
+      dialog.setOnDismissListener { observer.cancel() }
+    }
+  }
+
+  private fun history(id: Long) {
+    presenter.request({ presenter.workspace.drafts(it, id) }, ::failed) { page ->
+      if (!visible()) return@request
+      val text = buildString {
+        append(host.getString(R.string.work_audience, page.agent, page.chat, page.source))
+        for (draft in page.revisions) {
+          append("\n\nR${draft.run} · v${draft.version}\n${draft.content}")
+          if (draft.removed.isNotEmpty()) append("\n− ${draft.removed}")
+          if (draft !== page.revisions.first() && draft.added.isNotEmpty()) append("\n+ ${draft.added}")
+        }
+      }
+      val dialog = display(AlertDialog.Builder(host).setTitle(R.string.work_history).setMessage(text)
+        .setNegativeButton(R.string.cancel, null)
+        .setNeutralButton(R.string.work_memory) { _, _ -> editMemory(Preference(page.chat, page.agent)) }
+        .setPositiveButton(R.string.safety_source) { _, _ -> locate(page.chat, page.source) })
+      val observer = presenter.observeWorkspace({ visible() && dialog.isShowing }, {
+        presenter.workspace.drafts(it, id) == page
+      }) { dialog.dismiss() }
+      dialog.setOnDismissListener { observer.cancel() }
+    }
+  }
+
+  private fun memories() {
+    presenter.request({ presenter.workspace.memories(it) }, ::failed) { rows ->
+      if (!visible()) return@request
+      val builder = AlertDialog.Builder(host).setTitle(R.string.work_memory)
+        .setNegativeButton(R.string.cancel, null)
+        .setPositiveButton(R.string.work_new) { _, _ ->
+          presenter.request({ grants(it, 0) }, ::failed) { grants ->
+            if (visible()) {
+              val scopes = grants.map { Preference(it.chat, it.agent) }.distinct()
+              if (scopes.isEmpty()) host.notice(host.getString(R.string.safety_empty))
+              else display(AlertDialog.Builder(host).setTitle(R.string.work_new)
+                .setItems(scopes.map { host.getString(R.string.work_scope, it.agent, it.chat) }.toTypedArray()) { _, i ->
+                  editMemory(scopes[i])
+                })
+            }
+          }
+        }
+      if (rows.isEmpty()) builder.setMessage(R.string.safety_empty)
+      else builder.setItems(rows.map { host.getString(R.string.work_scope, it.agent, it.chat) + "\n" + it.text }.toTypedArray()) { _, i ->
+        editMemory(rows[i])
+      }
+      display(builder)
+    }
+  }
+
+  private fun editMemory(scope: Preference) {
+    val field = EditText(host).apply {
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+      isSaveEnabled = false
+      filters = arrayOf(InputFilter.LengthFilter(512))
+      setHint(R.string.work_memory)
+      setText(scope.text)
+    }
+    fun save(value: String) {
+      presenter.request({ presenter.workspace.save(it, scope, value) }, ::failed) { if (visible()) memories() }
+    }
+    val builder = AlertDialog.Builder(host).setTitle(R.string.work_memory)
+      .setMessage(host.getString(R.string.work_consent, scope.agent, scope.chat)).setView(field)
+      .setNegativeButton(R.string.cancel, null)
+      .setPositiveButton(R.string.work_save) { _, _ ->
+        val value = field.text.toString().trim()
+        if (value.isNotEmpty()) save(value) else failed()
+      }
+    if (scope.version > 0) builder.setNeutralButton(R.string.work_forget) { _, _ ->
+      confirm(R.string.work_forget, host.getString(R.string.work_scope, scope.agent, scope.chat)) { save("") }
+    }
+    display(builder)
+  }
+
   fun open() {
-    val options = listOf(R.string.safety_support, R.string.safety_cases, R.string.safety_grants, R.string.safety_delete)
+    val options = listOf(R.string.safety_support, R.string.safety_cases, R.string.safety_grants, R.string.work_title, R.string.safety_delete)
     display(AlertDialog.Builder(host).setTitle(R.string.safety_safety)
       .setItems(options.map { host.getString(it) }.toTypedArray()) { _, index ->
         when (index) {
@@ -183,7 +305,8 @@ internal class SafetyDialogs(
           }
           1 -> cases(0)
           2 -> grants(0)
-          3 -> confirm(R.string.safety_delete, host.getString(R.string.safety_warning)) {
+          3 -> workspace()
+          4 -> confirm(R.string.safety_delete, host.getString(R.string.safety_warning)) {
             presenter.request({ request(it) }, ::failed) { token ->
               input(R.string.safety_code, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD, 6) { code ->
                 if (code.length != 6) return@input failed()
