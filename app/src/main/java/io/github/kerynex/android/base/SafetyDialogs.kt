@@ -4,6 +4,8 @@ import android.app.AlertDialog
 import android.text.InputFilter
 import android.text.InputType
 import android.widget.EditText
+import android.widget.CheckBox
+import io.github.kerynex.android.core.previewText
 import io.github.kerynex.android.LauncherActivity
 import io.github.kerynex.android.R
 import io.github.kerynex.android.core.MessageContent
@@ -16,7 +18,8 @@ import java.util.Date
 internal class SafetyDialogs(
   private val host: LauncherActivity,
   private val presenter: SafetyPresenter,
-  private val display: (AlertDialog.Builder) -> AlertDialog
+  private val display: (AlertDialog.Builder) -> AlertDialog,
+  private val visible: () -> Boolean
 ) {
   private fun failed() = host.notice(host.getString(R.string.safety_failed))
   private fun ok() = host.notice(host.getString(R.string.safety_ok))
@@ -50,6 +53,12 @@ internal class SafetyDialogs(
       }.setNegativeButton(R.string.cancel, null))
   }
 
+  fun source(chat: Long, id: Long, done: (MessageData) -> Unit) {
+    presenter.request({ source(it, chat, id) }, {
+      if (visible()) host.notice(host.getString(R.string.chat_search_locate_missing))
+    }) { if (visible()) done(it) }
+  }
+
   fun share(message: MessageData) {
     input(R.string.safety_agent, InputType.TYPE_CLASS_NUMBER, 10) { value ->
       val id = value.toIntOrNull()?.takeIf { it > 0 } ?: return@input failed()
@@ -59,9 +68,29 @@ internal class SafetyDialogs(
           else -> false
         }
         val who = "${recipient.nickname} @${recipient.username} (#$id)"
-        val text = host.getString(R.string.safety_consent, message.messageId, who)
-        confirm(R.string.safety_share, if (file) "$text\n" + host.getString(R.string.safety_file) else text) {
-          presenter.request({ grant(it, message.conversationId.toLong(), message.messageId, id, file) }, ::failed) { ok() }
+        if (!visible()) return@request
+        val preview = io.github.kerynex.android.modules.conversations.localizedMessage(host, message.previewText()).take(120)
+        val consent = host.getString(R.string.safety_consent, message.messageId, who)
+        val permission = CheckBox(host).apply {
+          setText(R.string.safety_file)
+          isSaveEnabled = false
+        }
+        val builder = AlertDialog.Builder(host).setTitle(R.string.safety_share).setMessage("$consent\n\n$preview")
+          .setNegativeButton(R.string.cancel, null)
+          .setPositiveButton(R.string.confirm) { _, _ ->
+            if (file && !permission.isChecked) return@setPositiveButton
+            presenter.request({ session ->
+              val current = source(session, message.conversationId.toLong(), message.messageId)
+              check(current.senderId == session.owner && current.updatedAt == message.updatedAt && current.content == message.content)
+              grant(session, current.conversationId.toLong(), current.messageId, id, file)
+            }, ::failed) { ok() }
+          }
+        if (file) builder.setView(permission)
+        val dialog = display(builder)
+        if (file) {
+          val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+          button.isEnabled = false
+          permission.setOnCheckedChangeListener { _, checked -> button.isEnabled = checked }
         }
       }
     }
@@ -123,6 +152,7 @@ internal class SafetyDialogs(
 
   private fun grants(before: Long) {
     presenter.request({ grants(it, before) }, ::failed) { rows ->
+      if (!visible()) return@request
       val labels = rows.map { row ->
         host.getString(R.string.safety_until, row.agent, row.chat, row.message, DateFormat.getDateTimeInstance().format(Date(row.expiry))) +
           if (row.file) " · " + host.getString(R.string.safety_attachment) else ""
@@ -130,9 +160,23 @@ internal class SafetyDialogs(
       val builder = AlertDialog.Builder(host).setTitle(R.string.safety_grants).setNegativeButton(R.string.cancel, null)
       if (rows.isEmpty()) builder.setMessage(R.string.safety_empty)
       else builder.setItems(labels.toTypedArray()) { _, index ->
-        confirm(R.string.safety_grants, labels[index] + "\n" + host.getString(R.string.safety_revoke)) {
-          presenter.request({ revoke(it, rows[index].id) }, ::failed) { ok() }
-        }
+        val row = rows[index]
+        display(AlertDialog.Builder(host).setTitle(R.string.safety_grants)
+          .setMessage(labels[index] + "\n" + host.getString(R.string.safety_revoke))
+          .setNegativeButton(R.string.cancel, null)
+          .setNeutralButton(R.string.safety_source) { _, _ ->
+            source(row.chat, row.message) { message ->
+              host.navigate(Routes.chatRoute(message.conversationId, message.messageId, message.threadRootId ?: message.messageId))
+            }
+          }
+          .setPositiveButton(R.string.safety_stop) { _, _ ->
+            presenter.request({ revoke(it, row.id) }, ::failed) {
+              if (visible()) {
+                ok()
+                grants(0)
+              }
+            }
+          })
       }
       if (rows.size == 50) builder.setPositiveButton(R.string.safety_more) { _, _ -> grants(rows.last().id) }
       display(builder)

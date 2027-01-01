@@ -12,7 +12,8 @@ data class SharedAccess(val id: Long, val agent: Int, val chat: Long, val messag
 class SafetyApi @Inject constructor(
   private val factory: ApiClientFactory,
   private val headers: RpcHeaders,
-  private val agents: AgentApi
+  private val agents: AgentApi,
+  private val messages: MessageApi
 ) {
   private suspend fun <T : MessageLite> call(
     session: NotificationSession,
@@ -47,6 +48,11 @@ class SafetyApi @Inject constructor(
     .grantsList.map { SharedAccess(it.grantId, it.agentId, it.conversationId, it.messageId, it.includeAttachment, it.expiresAt) }
 
   suspend fun agent(id: Int) = checkNotNull(agents.getAgentInfo(id)).also { check(it.userId == id) }
+
+  suspend fun source(session: NotificationSession, chat: Long, id: Long) =
+    messages.getMessage(chat, id, session).also {
+      check(it.conversationId == chat.toString() && it.messageId == id && !it.recalled)
+    }
 
   suspend fun grant(session: NotificationSession, chat: Long, id: Long, agent: Int, file: Boolean) {
     call(session, "GrantAgentAccess", grantRequest(chat, id, agent, file), GrantAgentAccessResponse.parser())

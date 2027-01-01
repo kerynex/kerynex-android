@@ -110,7 +110,8 @@ internal class MessageBubbles(
   private val save: (MessageContent.File) -> Unit,
   private val mini: (Int, String) -> Unit,
   private val openSender: ((SenderStamp, View) -> Unit)? = null,
-  private val openThread: ((ChatMessageItem.Remote) -> Unit)? = null
+  private val openThread: ((ChatMessageItem.Remote) -> Unit)? = null,
+  private val openSource: ((Long) -> Unit)? = null
 ) {
   private val markdown by lazy {
     Markwon.builder(host)
@@ -185,7 +186,7 @@ internal class MessageBubbles(
       bubble.put(label(reference, 14, colors.secondary, renderEmoji = true)
         .single()
         .apply {
-          this.setOnClickListener { presenter.revealMessage(id) }
+          this.setOnClickListener { openSource?.invoke(id) ?: presenter.revealMessage(id) }
         })
     }
     if (presenter.threadRoot == null && item is ChatMessageItem.Remote && item.data.threadRootId != null && openThread != null) {

@@ -121,7 +121,7 @@ class ChatMessageMergerTest {
   }
 
   @Test
-  fun `uses persisted reply context before loaded fallback preview`() {
+  fun `uses only current visible content for reply previews`() {
     val merged = ChatMessageMerger.merge(
       remoteMessages = listOf(
         remote(
@@ -135,7 +135,11 @@ class ChatMessageMergerTest {
       localMessages = emptyList()
     )
 
-    assertEquals(ChatReplyPreview(50L, 9, "Alice", "persisted"), merged.first().replyPreview)
+    assertEquals(ChatReplyPreview(50L, 2, "", "remote-50"), merged.first().replyPreview)
+    val reply = (merged.first() as ChatMessageItem.Remote).data
+    val other = remote(id = 50L, createdAt = 400L).copy(conversationId = "999")
+    assertEquals(null, ChatMessageMerger.merge(listOf(reply, other), emptyList()).first().replyPreview)
+    assertEquals(null, ChatMessageMerger.merge(listOf(reply), emptyList()).single().replyPreview)
   }
 
   @Test

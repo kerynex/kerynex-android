@@ -35,4 +35,6 @@
   <string name="safety_case_dismissed">Dismissed</string>
   <string name="safety_case_restricted">Sending restricted</string>
   <string name="safety_case_restored">Sending restored</string>
+  <string name="safety_source">View source</string>
+  <string name="safety_stop">Revoke</string>
 </resources>

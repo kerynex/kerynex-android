@@ -157,7 +157,9 @@ internal class ChatActivity(
       .apply { this.isVisible = false }
     body.addView(loading, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
     val media = MediaViewer(list) { presentActivity(it) }
-    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile, ::openThread)
+    val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile, ::openThread) { id ->
+      safety.source(conversationID.toLong(), id) { presenter.revealMessage(it.messageId) }
+    }
     history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime) { blink ->
       if (isCurrentPage() && !deferUntilTransitionEnds(blink)) {
         blink()
