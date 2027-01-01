@@ -7,7 +7,7 @@
   <string name="safety_cases">我的工单</string>
   <string name="safety_grants">Agent 数据授权</string>
   <string name="safety_delete">永久注销账号</string>
-  <string name="safety_warning">将退出所有设备并清除资料、联系人、任务和已保存的 Agent 偏好。注销后将排队清理本人消息和上传文件，其他设备、外部副本与备份可能保留数据。请先处理群和 Agent 归属。发送注销验证码吗？</string>
+  <string name="safety_warning">将退出所有设备并清除资料、联系人、任务和已保存的 Agent 偏好。注销后将排队清理本人消息和上传文件，其他设备、外部副本与备份可能保留数据。请保留注销通知中的回执，前往服务官网查询清理结果。请先处理群和 Agent 归属。发送注销验证码吗？</string>
   <string name="safety_code">注销验证码</string>
   <string name="safety_final">确认永久注销？该操作无法撤销。</string>
   <string name="safety_agent">当前会话中的 Agent 用户 ID</string>

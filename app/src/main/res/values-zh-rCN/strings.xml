@@ -7,6 +7,7 @@
     <string name="notification_you">你</string>
     <string name="notification_reply">回复</string>
     <string name="notification_mark_read">标为已读</string>
+    <string name="notification_preview_desc">此开关只控制本机显示。启用离线推送时，Google FCM 仍可能收到预览。</string>
     <string name="notification_preview_setting">显示消息预览</string>
     <string name="notification_friends_setting">好友申请提醒</string>
     <string name="notification_reactions_setting">对我消息的表情回应</string>
@@ -436,7 +437,7 @@
     <string name="qr_start">开始扫码</string>
     <string name="qr_unavailable">暂时无法使用相机，请检查相机权限后重试。</string>
     <string name="service_privacy">仅使用获授权的账号。请勿骚扰他人或发送敏感资料。服务器处理账号、设备、登录信息、联系人和消息，客户端会在本机缓存聊天记录。消息未使用端到端加密，服务器可读取。使用共享设备后请退出登录。</string>
-    <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。 Agent 运营方可能调用外部 AI 并保留副本。提供「安全与支持」的服务端按单条消息授权，撤销可停止后续访问。运营人员可核查被举报的内容。注销后将排队清理本人消息和上传文件，其他设备、外部副本与备份可能保留数据。默认服务帮助见 kerynex.codectn.com/zh-CN/docs/support。请勿在公开问题中披露隐私。</string>
+    <string name="service_policy">请核对服务地址。使用条款与数据保留方式由服务运营者决定。 Agent 运营方可能调用外部 AI 并保留副本。提供「安全与支持」的服务端按单条消息授权，撤销可停止后续访问。运营人员可核查被举报的内容。注销后将排队清理本人消息和上传文件，其他设备、外部副本与备份可能保留数据。默认服务在中国大陆处理数据，海外用户的数据也会传至该地区。邮件验证由腾讯企业邮箱投递。启用离线推送时，Google Firebase Cloud Messaging 可能收到设备和会话标识、发送者信息及消息预览。默认服务帮助见 kerynex.codectn.com/zh-CN/docs/support。请勿在公开问题中披露隐私。</string>
     <string name="login_forgot">忘记密码</string>
     <string name="login_recover">找回密码</string>
     <string name="login_reset_new">新密码</string>

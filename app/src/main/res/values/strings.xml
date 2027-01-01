@@ -7,6 +7,7 @@
     <string name="notification_you">You</string>
     <string name="notification_reply">Reply</string>
     <string name="notification_mark_read">Mark as read</string>
+    <string name="notification_preview_desc">This controls display on this device. With offline push enabled, Google FCM may still receive previews.</string>
     <string name="notification_preview_setting">Show message previews</string>
     <string name="notification_friends_setting">Friend requests</string>
     <string name="notification_reactions_setting">Reactions to my messages</string>
@@ -436,7 +437,7 @@
     <string name="qr_start">Start scanning</string>
     <string name="qr_unavailable">Camera unavailable. Check camera access and try again.</string>
     <string name="service_privacy">Use authorized accounts only. Do not harass other users or share sensitive information. The server processes account, device and sign-in data, contacts and messages. This app caches chats locally. Messages are not end-to-end encrypted. Sign out on shared devices.</string>
-    <string name="service_policy">Check the service address. Ask the operator about terms and data retention. An Agent and its operator may use external AI and retain copies. On servers with Safety and support, sharing is per message. Revocation stops future access. Operators can review reported content. Deletion queues your messages and uploads for removal. Other devices, external copies and backups may retain data. For help on the default service, visit kerynex.codectn.com/docs/support. Never post private data in public issues.</string>
+    <string name="service_policy">Check the service address. Ask the operator about terms and data retention. An Agent and its operator may use external AI and retain copies. On servers with Safety and support, sharing is per message. Revocation stops future access. Operators can review reported content. Deletion queues your messages and uploads for removal. Other devices, external copies and backups may retain data. The default service processes data in mainland China, including for users abroad. Tencent Enterprise Mail delivers verification email. With offline push enabled, Google Firebase Cloud Messaging may receive device and conversation identifiers, sender details and message previews. For help on the default service, visit kerynex.codectn.com/docs/support. Never post private data in public issues.</string>
     <string name="login_forgot">Forgot password</string>
     <string name="login_recover">Reset password</string>
     <string name="login_reset_new">New password</string>
