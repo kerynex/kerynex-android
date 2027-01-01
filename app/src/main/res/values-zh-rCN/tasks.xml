@@ -1,0 +1,22 @@
+<resources>
+  <string name="task_title">核对行动项</string>
+  <string name="task_none">该消息暂无任务</string>
+  <string name="task_approve">批准一次</string>
+  <string name="task_reject">拒绝</string>
+  <string name="task_refresh">刷新</string>
+  <string name="task_unavailable">无法核实状态，请刷新后再操作。</string>
+  <string name="task_detail">任务 #%1$d · 第 %2$d 轮 · v%3$d\nAgent #%4$d · 来源 #%5$d\n%6$s</string>
+  <string name="task_preview">发布至 %1$s\n有效期至 %2$s\n\n%3$s</string>
+  <string name="task_unspecified">状态未知</string>
+  <string name="task_queued">排队中</string>
+  <string name="task_running">执行中</string>
+  <string name="task_pending">等待审批</string>
+  <string name="task_approved">已批准</string>
+  <string name="task_succeeded">已交付</string>
+  <string name="task_rejected">已拒绝</string>
+  <string name="task_cancelled">已取消</string>
+  <string name="task_expired">已过期</string>
+  <string name="task_failed">执行失败</string>
+  <string name="task_revoked">授权失效</string>
+  <string name="task_changed">行动项已变更，请刷新后重新核对。</string>
+</resources>

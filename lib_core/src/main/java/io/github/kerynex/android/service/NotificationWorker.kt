@@ -28,6 +28,7 @@ class NotificationWorker(context: Context, params: WorkerParameters) : Coroutine
     if (!helper.matchesSession(owner, session.id)) return Result.success()
     return try {
       when (data["type"]) {
+        "tasks" -> helper.refreshTasks(session, deps.tasks())
         "register" -> deps.push()
           .registerPushToken(data["registration"].orEmpty(), session)
         "reply", "mark_read" -> {
@@ -89,6 +90,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 @InstallIn(SingletonComponent::class)
 interface NotificationDependencies {
   fun notifications(): NotificationHelper
+  fun tasks(): io.github.kerynex.android.client.TaskApi
   fun push(): PushManager
   fun conversations(): ConversationManager
   fun cache(): LocalDataStore

@@ -56,6 +56,43 @@ class NotificationHelper @Inject constructor(
     ))
   }
 
+  fun scheduleTasks(session: NotificationSession) {
+    val request = PeriodicWorkRequestBuilder<NotificationWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
+      .setInputData(workDataOf("recipient_id" to session.owner.toString(), "session" to session.id, "type" to "tasks"))
+      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+      .addTag(WORK_TAG).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork("task_reviews", ExistingPeriodicWorkPolicy.UPDATE, request)
+  }
+
+  suspend fun refreshTasks(session: NotificationSession, api: io.github.kerynex.android.client.TaskApi) {
+    val settings = preferences.currentSettings()
+    if (!session.matches(secure) || !settings.notificationAlerts || !canPost()) return
+    val pending = api.list(session).filter { it.status == io.github.kerynex.android.client.RunStatus.PENDING }
+    val prefix = "review_${session.owner}_"
+    val tags = pending.map { prefix + it.id }.toSet()
+    withSession(session) {
+      manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true && it.tag !in tags }
+        .forEach { manager.cancel(it.tag, it.id) }
+      for (task in pending) {
+        val key = "task:${task.id}:${task.version}"
+        if (ledger.contains(session.owner, key)) continue
+        val open = intent(session.owner, session.id)
+          .setAction("review_${task.id}")
+          .putExtra("conversationId", task.chat.toString())
+          .putExtra("messageId", task.message.toString())
+          .putExtra("taskId", task.id.toString())
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID_MESSAGES)
+          .setSmallIcon(R.drawable.ic_notification)
+          .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+          .setContentTitle(context.getString(R.string.task_notification))
+          .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+          .setAutoCancel(true).setSilent(!settings.notificationSound).build()
+        manager.notify(prefix + task.id, 3, notification)
+        ledger.accept(session.owner, key)
+      }
+    }
+  }
+
   fun enqueue(values: Map<String, String>) {
     val current = NotificationSession.current(secure) ?: return
     val owner = values["recipient_id"] ?: current.owner.toString()
