@@ -71,6 +71,8 @@ class LauncherActivity : AppCompatActivity() {
   private var started = false
   private var foreground: NotificationHelper? = null
   private var connected: SyncManager? = null
+  @Inject lateinit var taskApi: Provider<io.github.kerynex.android.client.TaskApi>
+  private var taskAlerts: Job? = null
   private var pending: NotificationDestination? = null
   private var session: String? = null
   private var resultOwner: BaseActivity? = null
@@ -339,7 +341,9 @@ class LauncherActivity : AppCompatActivity() {
       foreground?.isForeground = false
       foreground = null
     }
+    taskAlerts?.cancel()
     val target = if (signedIn) pending?.routeFor(storage) else null
+    val taskId = if (target != null) pending?.taskId else null
     pending = null
     val stack = if (null != target) listOf(target) else restored
     // Old saved stacks can include the former Settings and Group chats landing pages.
@@ -368,6 +372,25 @@ class LauncherActivity : AppCompatActivity() {
       }
     }
     pages.replaceRoot(root, restoredPages, started)
+    if (signedIn) {
+      NotificationSession.current(storage)?.let { login ->
+        if (taskId != null) (pages.currentActivity as? BaseActivity)?.requestReview(taskId)
+        taskAlerts = lifecycleScope.launch(Dispatchers.IO) {
+          val helper = notifications.get()
+          helper.scheduleTasks(login)
+          repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive && login.matches(storage)) {
+              try {
+                helper.refreshTasks(login, taskApi.get())
+              } catch (_: Exception) {
+                ensureActive()
+              }
+              delay(8000)
+            }
+          }
+        }
+      }
+    }
     if (signedIn) {
       val owner = session
       lifecycleScope.launch {
@@ -647,7 +670,8 @@ class LauncherActivity : AppCompatActivity() {
 // Keep the original account binding until navigation is actually dispatched.
 internal class NotificationDestination private constructor(
     private val session: NotificationSession,
-    private val route: String
+    private val route: String,
+    val taskId: Long?
 ) {
     fun routeFor(storage: SecureStorage): String? = route.takeIf { session.matches(storage) }
 
@@ -675,7 +699,9 @@ internal class NotificationDestination private constructor(
             intent.removeExtra("messageId")
             intent.removeExtra("threadRoot")
             intent.removeExtra("navigateTo")
-            return NotificationDestination(NotificationSession(owner, session), route)
+            val task = intent.getStringExtra("taskId")?.toLongOrNull()?.takeIf { it > 0 }
+            intent.removeExtra("taskId")
+            return NotificationDestination(NotificationSession(owner, session), route, task)
         }
     }
 }

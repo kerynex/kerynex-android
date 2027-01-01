@@ -1,0 +1,22 @@
+<resources>
+  <string name="task_title">Review action</string>
+  <string name="task_none">No task for this message</string>
+  <string name="task_approve">Approve once</string>
+  <string name="task_reject">Reject</string>
+  <string name="task_refresh">Refresh</string>
+  <string name="task_unavailable">Unable to verify. Refresh before deciding.</string>
+  <string name="task_detail">Task #%1$d · Run %2$d · v%3$d\nAgent #%4$d · Source #%5$d\n%6$s</string>
+  <string name="task_preview">Publish to %1$s\nValid until %2$s\n\n%3$s</string>
+  <string name="task_unspecified">Unknown</string>
+  <string name="task_queued">Queued</string>
+  <string name="task_running">Running</string>
+  <string name="task_pending">Awaiting approval</string>
+  <string name="task_approved">Approved</string>
+  <string name="task_succeeded">Delivered</string>
+  <string name="task_rejected">Rejected</string>
+  <string name="task_cancelled">Cancelled</string>
+  <string name="task_expired">Expired</string>
+  <string name="task_failed">Failed</string>
+  <string name="task_revoked">Access revoked</string>
+  <string name="task_changed">The action changed. Refresh to review the new version.</string>
+</resources>

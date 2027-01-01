@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 
 class SafetyPresenter @Inject constructor(
   private val api: SafetyApi,
+  internal val reviews: io.github.kerynex.android.client.TaskApi,
   private val storage: SecureStorage,
   private val sync: SyncManager
 ) : Presenter() {
@@ -32,6 +33,31 @@ class SafetyPresenter @Inject constructor(
         busy = false
         ensureActive()
         if (session.matches(storage)) failed()
+      }
+    }
+  }
+
+  // Polling must never consume the user's one-shot decision slot.
+  internal fun observeReview(
+    item: io.github.kerynex.android.client.ActionReview,
+    active: () -> Boolean,
+    failed: () -> Unit,
+    changed: (io.github.kerynex.android.client.ActionReview) -> Unit
+  ) = scope.launch {
+    val session = login ?: return@launch
+    while (session.matches(storage)) {
+      kotlinx.coroutines.delay(3000)
+      if (!active()) continue
+      val latest = try {
+        withContext(Dispatchers.IO) { reviews.load(session, item.id) }
+      } catch (_: Exception) {
+        ensureActive()
+        if (active() && session.matches(storage)) failed()
+        return@launch
+      }
+      if (latest.version != item.version && active() && session.matches(storage)) {
+        changed(latest)
+        return@launch
       }
     }
   }

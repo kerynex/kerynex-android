@@ -1,6 +1,8 @@
 package io.github.kerynex.android.base
 
 import android.app.AlertDialog
+import io.github.kerynex.android.client.ActionReview
+import io.github.kerynex.android.client.RunStatus
 import android.text.InputFilter
 import android.text.InputType
 import android.widget.EditText
@@ -42,6 +44,81 @@ internal class SafetyDialogs(
         field.text.clear()
         if (value.isNotEmpty()) done(value) else failed()
       })
+  }
+
+  private fun status(item: ActionReview) = host.getString(when (item.status) {
+    RunStatus.UNSPECIFIED -> R.string.task_unspecified
+    RunStatus.QUEUED -> R.string.task_queued
+    RunStatus.RUNNING -> R.string.task_running
+    RunStatus.PENDING -> R.string.task_pending
+    RunStatus.APPROVED -> R.string.task_approved
+    RunStatus.SUCCEEDED -> R.string.task_succeeded
+    RunStatus.REJECTED -> R.string.task_rejected
+    RunStatus.CANCELLED -> R.string.task_cancelled
+    RunStatus.EXPIRED -> R.string.task_expired
+    RunStatus.FAILED -> R.string.task_failed
+    RunStatus.REVOKED -> R.string.task_revoked
+  })
+
+  fun tasks(message: MessageData) {
+    presenter.request({ presenter.reviews.list(it, message.conversationId.toLong(), message.messageId) }, ::failed) { items ->
+      if (!visible()) return@request
+      when (items.size) {
+        0 -> host.notice(host.getString(R.string.task_none))
+        1 -> review(items.first().id)
+        else -> display(AlertDialog.Builder(host).setTitle(R.string.task_title)
+          .setItems(items.map { "#${it.id} · Agent #${it.agent} · ${status(it)}" }.toTypedArray()) { _, i -> review(items[i].id) }
+          .setNegativeButton(R.string.cancel, null))
+      }
+    }
+  }
+
+  private fun unavailable(id: Long) {
+    if (visible()) display(AlertDialog.Builder(host).setMessage(R.string.task_unavailable)
+      .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.task_refresh) { _, _ -> review(id) })
+  }
+
+  fun review(id: Long) {
+    presenter.request({ presenter.reviews.load(it, id) }, { unavailable(id) }, ::showReview)
+  }
+
+  private fun showReview(item: ActionReview) {
+    if (!visible()) return
+    val text = buildString {
+      append(host.getString(R.string.task_detail, item.id, item.run, item.version, item.agent, item.message, status(item)))
+      if (item.target.isNotEmpty()) {
+        val expiry = DateFormat.getDateTimeInstance().format(Date(item.expires))
+        append("\n\n").append(host.getString(R.string.task_preview, item.target, expiry, item.content))
+      }
+      if (item.result.isNotBlank()) append("\n\n").append(item.result)
+      if (item.failure.isNotBlank()) append("\n\n").append(item.failure)
+    }
+    val builder = AlertDialog.Builder(host).setTitle(R.string.task_title).setMessage(text)
+      .setNeutralButton(R.string.task_refresh) { _, _ -> review(item.id) }
+    if (item.status == RunStatus.PENDING) {
+      builder.setPositiveButton(R.string.task_approve) { _, _ -> decide(item, true) }
+        .setNegativeButton(R.string.task_reject) { _, _ -> decide(item, false) }
+    } else builder.setNegativeButton(R.string.cancel, null)
+    val dialog = display(builder)
+    if (item.status !in listOf(RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.PENDING, RunStatus.APPROVED)) return
+    val observer = presenter.observeReview(item, { visible() && dialog.isShowing }, { unavailable(item.id) }) { latest ->
+      if (item.status == RunStatus.PENDING && latest.status == RunStatus.PENDING) {
+        // Never swap new content under an approval gesture.
+        changed(item.id)
+      } else showReview(latest)
+    }
+    dialog.setOnDismissListener { observer.cancel() }
+  }
+
+  private fun changed(id: Long) {
+    if (visible()) display(AlertDialog.Builder(host).setMessage(R.string.task_changed)
+      .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.task_refresh) { _, _ -> review(id) })
+  }
+
+  private fun decide(item: ActionReview, approve: Boolean) {
+    presenter.request({ presenter.reviews.decide(it, item, approve) }, { unavailable(item.id) }) { latest ->
+      if (latest.status == RunStatus.PENDING) changed(latest.id) else showReview(latest)
+    }
   }
 
   fun report(message: MessageData) {

@@ -22,6 +22,19 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
   private var visible: CoroutineScope? = null
   private var dialog: AlertDialog? = null
 
+  private var review: Long? = null
+
+  internal fun requestReview(id: Long) {
+    review = id
+    if (visible != null) showReview()
+  }
+
+  private fun showReview() {
+    val id = review ?: return
+    review = null
+    safety.review(id)
+  }
+
   protected fun <P : Presenter> own(presenter: P): P {
     presentations.add(presenter)
     return presenter
@@ -149,6 +162,7 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
     // Each virtual page can be covered while its host and its business jobs remain active.
     val active = CoroutineScope(lifetime.coroutineContext + SupervisorJob(lifetime.coroutineContext.job))
     visible = active
+    showReview()
     bindings.toList()
       .forEach { it(active) }
   }

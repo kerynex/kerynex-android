@@ -583,6 +583,7 @@ internal class ChatActivity(
     if (!message.recalled && message.senderId > 0 && key > 0) {
       if (message.senderId == state.currentUserId) {
         add(R.string.safety_share) { safety.share(message) }
+        add(R.string.task_title) { safety.tasks(message) }
       } else {
         add(R.string.safety_report) { safety.report(message) }
       }
