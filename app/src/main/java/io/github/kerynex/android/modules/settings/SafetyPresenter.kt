@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 class SafetyPresenter @Inject constructor(
   private val api: SafetyApi,
   internal val reviews: io.github.kerynex.android.client.TaskApi,
+  internal val workspace: io.github.kerynex.android.client.WorkspaceApi,
   private val storage: SecureStorage,
   private val sync: SyncManager
 ) : Presenter() {
@@ -57,6 +58,26 @@ class SafetyPresenter @Inject constructor(
       }
       if (latest.version != item.version && active() && session.matches(storage)) {
         changed(latest)
+        return@launch
+      }
+    }
+  }
+
+  internal fun observeWorkspace(active: () -> Boolean, check: suspend (NotificationSession) -> Boolean,
+    dismiss: () -> Unit) = scope.launch {
+    val session = login ?: return@launch
+    while (true) {
+      kotlinx.coroutines.delay(4000)
+      if (!active() || !session.matches(storage)) {
+        dismiss()
+        return@launch
+      }
+      val same = try { withContext(Dispatchers.IO) { check(session) } } catch (_: Exception) {
+        ensureActive()
+        false
+      }
+      if (!same || !session.matches(storage)) {
+        dismiss()
         return@launch
       }
     }

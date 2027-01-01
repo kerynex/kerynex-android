@@ -1,0 +1,17 @@
+<resources>
+  <string name="work_title">工作区</string>
+  <string name="work_search">搜索正文或文件名</string>
+  <string name="work_files">近期文件</string>
+  <string name="work_sender">发送人 ID</string>
+  <string name="work_thread">会话 ID / 话题根消息 ID</string>
+  <string name="work_history">成果版本 · 任务 ID</string>
+  <string name="work_unread">未读摘要</string>
+  <string name="work_partial">近期匹配 · 结果已截断</string>
+  <string name="work_memory">Agent 记忆</string>
+  <string name="work_scope">Agent #%1$d · 会话 #%2$d</string>
+  <string name="work_consent">仅授权 Agent #%1$d 在会话 #%2$d 的有效任务中读取此偏好。</string>
+  <string name="work_audience">自己和获授权的 Agent #%1$d · 来源 %2$d/%3$d</string>
+  <string name="work_save">保存并授权</string>
+  <string name="work_forget">清除</string>
+  <string name="work_new">选择已有授权</string>
+</resources>

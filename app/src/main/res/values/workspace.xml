@@ -1,0 +1,17 @@
+<resources>
+  <string name="work_title">Workspace</string>
+  <string name="work_search">Search text or file name</string>
+  <string name="work_files">Recent files</string>
+  <string name="work_sender">Sender ID</string>
+  <string name="work_thread">Conversation ID / thread root ID</string>
+  <string name="work_history">Draft versions · Task ID</string>
+  <string name="work_unread">Unread excerpts</string>
+  <string name="work_partial">Recent matches · partial results</string>
+  <string name="work_memory">Agent memory</string>
+  <string name="work_scope">Agent #%1$d · Chat #%2$d</string>
+  <string name="work_consent">Allow agent #%1$d to read this preference for authorized tasks in chat #%2$d only.</string>
+  <string name="work_audience">You and authorized agent #%1$d · Source %2$d/%3$d</string>
+  <string name="work_save">Save and authorize</string>
+  <string name="work_forget">Forget</string>
+  <string name="work_new">Choose a grant</string>
+</resources>
