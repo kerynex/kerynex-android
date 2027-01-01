@@ -26,12 +26,12 @@ class SafetyPresenter @Inject constructor(
     scope.launch {
       try {
         val result = withContext(Dispatchers.IO) { api.task(session) }
+        busy = false
         if (session.matches(storage)) done(result)
       } catch (error: Exception) {
+        busy = false
         ensureActive()
         if (session.matches(storage)) failed()
-      } finally {
-        busy = false
       }
     }
   }

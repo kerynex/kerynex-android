@@ -75,9 +75,8 @@ object ChatMessageMerger {
       message.takeIf { 0L < it.clientMessageId }
         ?.clientKey()
     }
-    val recalled = uniqueMessages.filter { it.recalled }.mapTo(hashSetOf()) { it.messageId }
     val replyPreviewByMessageId = uniqueMessages.filterNot { it.recalled }.associate { message ->
-      message.messageId to ChatReplyPreview(
+      (message.conversationId to message.messageId) to ChatReplyPreview(
         messageId = message.messageId,
         senderId = message.senderId,
         senderNickname = "",
@@ -93,24 +92,16 @@ object ChatMessageMerger {
       }
     }
     val remoteItems = uniqueMessages.map { message ->
-      val persistedReplyPreview = message.replyContext?.takeIf { it.messageId !in recalled && it.contentPreview.isNotBlank() }?.let { replyContext ->
-        ChatReplyPreview(
-          messageId = replyContext.messageId,
-          senderId = replyContext.senderId,
-          senderNickname = replyContext.senderNickname,
-          text = replyContext.contentPreview
-        )
-      }
+      // A saved quotation may outlive an edit, recall or loss of access.
       ChatMessageItem.Remote(
         data = message,
-        replyPreview = persistedReplyPreview
-          ?: message.replyToMessageId?.let { replyPreviewByMessageId[it] }
+        replyPreview = message.replyToMessageId?.let { replyPreviewByMessageId[message.conversationId to it] }
       )
     }
     val localItems = visibleLocal.map { local ->
       ChatMessageItem.Local(
         data = local,
-        replyPreview = local.replyToMessageId?.let { replyPreviewByMessageId[it] }
+        replyPreview = local.replyToMessageId?.let { replyPreviewByMessageId[local.conversationId to it] }
       )
     }
     return (remoteItems + localItems)
