@@ -47,6 +47,7 @@ class NotificationHelper @Inject constructor(
   @Volatile var isForeground = false
   @Volatile var activeConversationId: String? = null
   private val mutex = Mutex()
+  private val taskRefresh = Mutex()
   private val manager = context.getSystemService(NotificationManager::class.java)
 
   init {
@@ -64,9 +65,10 @@ class NotificationHelper @Inject constructor(
     WorkManager.getInstance(context).enqueueUniquePeriodicWork("task_reviews", ExistingPeriodicWorkPolicy.UPDATE, request)
   }
 
-  suspend fun refreshTasks(session: NotificationSession, api: io.github.kerynex.android.client.TaskApi) {
+  // A periodic worker and the foreground poll must reconcile notifications in order.
+  suspend fun refreshTasks(session: NotificationSession, api: io.github.kerynex.android.client.TaskApi) = taskRefresh.withLock {
     val settings = preferences.currentSettings()
-    if (!session.matches(secure) || !settings.notificationAlerts || !canPost()) return
+    if (!session.matches(secure) || !settings.notificationAlerts || !canPost()) return@withLock
     val pending = api.list(session).filter { it.status == io.github.kerynex.android.client.RunStatus.PENDING }
     val prefix = "review_${session.owner}_"
     val tags = pending.map { prefix + it.id }.toSet()
@@ -77,7 +79,7 @@ class NotificationHelper @Inject constructor(
         val key = "task:${task.id}:${task.version}"
         if (ledger.contains(session.owner, key)) continue
         val open = intent(session.owner, session.id)
-          .setAction("review_${task.id}")
+          .setAction("review_${session.owner}_${task.id}")
           .putExtra("conversationId", task.chat.toString())
           .putExtra("messageId", task.message.toString())
           .putExtra("taskId", task.id.toString())

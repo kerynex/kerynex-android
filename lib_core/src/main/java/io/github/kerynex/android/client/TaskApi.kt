@@ -14,7 +14,20 @@ data class ActionReview(
 
 internal fun TaskSnapshot.review(owner: Int): ActionReview {
   check(ownerId == owner && taskId > 0 && version > 0 && run > 0 && conversationId > 0 && messageId > 0)
-  val status = RunStatus.entries.firstOrNull { "TASK_STATE_${it.name}" == state.name } ?: RunStatus.UNSPECIFIED
+  // Release builds may rename enum constants. Match the generated values directly.
+  val status = when (state) {
+    TaskState.TASK_STATE_QUEUED -> RunStatus.QUEUED
+    TaskState.TASK_STATE_RUNNING -> RunStatus.RUNNING
+    TaskState.TASK_STATE_PENDING -> RunStatus.PENDING
+    TaskState.TASK_STATE_APPROVED -> RunStatus.APPROVED
+    TaskState.TASK_STATE_SUCCEEDED -> RunStatus.SUCCEEDED
+    TaskState.TASK_STATE_REJECTED -> RunStatus.REJECTED
+    TaskState.TASK_STATE_CANCELLED -> RunStatus.CANCELLED
+    TaskState.TASK_STATE_EXPIRED -> RunStatus.EXPIRED
+    TaskState.TASK_STATE_FAILED -> RunStatus.FAILED
+    TaskState.TASK_STATE_REVOKED -> RunStatus.REVOKED
+    else -> RunStatus.UNSPECIFIED
+  }
   if (status == RunStatus.PENDING) {
     check(proposal.target == "sandbox/actions" && proposal.content.isNotBlank() && expiresAt > 0)
   }
@@ -33,7 +46,7 @@ class TaskApi @Inject constructor(private val factory: ApiClientFactory, private
         headers.forSession(session), ListTasksResponse.parser()).requireMessage()
       page.tasksList.filter { message == 0L || (it.messageId == message && it.conversationId == chat) }
         .mapTo(items) { it.review(session.owner) }
-      check(before == 0L || page.nextBeforeId < before)
+      check(page.nextBeforeId >= 0L && (before == 0L || page.nextBeforeId < before))
       before = page.nextBeforeId
     } while (before > 0)
     return items

@@ -10,6 +10,10 @@ class TaskApiTest {
       .setTaskId(5).setVersion(42).setRun(2).setExpiresAt(1234).setState(TaskState.TASK_STATE_PENDING)
       .setProposal(TaskProposal.newBuilder().setTarget("sandbox/actions").setContent("Review")).build()
     assertTrue(runCatching { snapshot.review(4) }.isFailure)
+    for (status in RunStatus.entries) {
+      val wire = TaskState.valueOf("TASK_STATE_${status.name}")
+      assertEquals(status, snapshot.toBuilder().setState(wire).build().review(3).status)
+    }
     val task = snapshot.review(3)
     assertEquals(42L, decision(task, true).version)
     assertEquals(2, decision(task, true).run)
