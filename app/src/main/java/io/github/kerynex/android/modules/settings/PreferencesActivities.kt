@@ -104,7 +104,7 @@ internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_S
     }
     option(R.string.notification_settings_alerts, AppSettings::notificationAlerts, presenter::setAlertsEnabled, R.string.notification_settings_alerts_desc)
     option(R.string.notification_settings_sound, AppSettings::notificationSound, presenter::setSoundEnabled, R.string.notification_settings_sound_desc)
-    option(R.string.notification_preview_setting, AppSettings::notificationPreview, presenter::setPreview)
+    option(R.string.notification_preview_setting, AppSettings::notificationPreview, presenter::setPreview, R.string.notification_preview_desc)
     option(R.string.notification_friends_setting, AppSettings::notificationFriends, presenter::setFriends)
     option(R.string.notification_reactions_setting, AppSettings::notificationReactions, presenter::setReactions)
     body.showRows(options)

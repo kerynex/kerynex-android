@@ -7,7 +7,7 @@
   <string name="safety_cases">My cases</string>
   <string name="safety_grants">Agent access</string>
   <string name="safety_delete">Delete account permanently</string>
-  <string name="safety_warning">This signs out all devices and removes your profile, contacts, tasks and saved Agent preferences. Deletion queues your messages and uploads for removal. Other devices, external copies and backups may retain data. Resolve group and agent ownership first. Request a code?</string>
+  <string name="safety_warning">This signs out all devices and removes your profile, contacts, tasks and saved Agent preferences. Deletion queues your messages and uploads for removal. Other devices, external copies and backups may retain data. Keep the receipt in the deletion notice to check cleanup on your service website. Resolve group and agent ownership first. Request a code?</string>
   <string name="safety_code">Deletion code</string>
   <string name="safety_final">Deletion is permanent and cannot be undone.</string>
   <string name="safety_agent">Agent user ID in this conversation</string>
