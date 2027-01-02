@@ -124,7 +124,7 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
         val group = checkNotNull(groupManager.getGroupInfo(groupId))
         val members = groupManager.getGroupMembers(groupId)
         val memberProfiles = resolveMemberProfiles(members)
-        val contacts = if (GroupDetailActionPolicy.canInviteMembers(group, pending.currentUserId)) {
+        val contacts = if (GroupDetailActionPolicy.canInviteMembers(group, pending.currentUserId, members)) {
           contactManager.getContacts()
         } else {
           emptyList()
@@ -158,7 +158,7 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     if (uniqueMemberIds.isEmpty()) {
       return
     }
-    if (!GroupDetailActionPolicy.canInviteMembers(_uiState.value.group, _uiState.value.currentUserId)) {
+    if (!GroupDetailActionPolicy.canInviteMembers(_uiState.value.group, _uiState.value.currentUserId, _uiState.value.members)) {
       return
     }
 
@@ -221,7 +221,7 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     if (trimmedName.isEmpty() || trimmedName == group.name) {
       return
     }
-    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId)) {
+    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId, _uiState.value.members)) {
       return
     }
 
@@ -249,7 +249,7 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     if (trimmedDescription == group.description) {
       return
     }
-    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId)) {
+    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId, _uiState.value.members)) {
       return
     }
 
@@ -276,7 +276,7 @@ class GroupDetailPresenter @dagger.assisted.AssistedInject constructor(
     if (data.isEmpty()) {
       return
     }
-    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId)) {
+    if (!GroupDetailActionPolicy.canEditGroupInfo(group, _uiState.value.currentUserId, _uiState.value.members)) {
       return
     }
 

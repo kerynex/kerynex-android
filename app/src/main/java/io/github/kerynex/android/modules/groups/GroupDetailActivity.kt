@@ -63,7 +63,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
     val group = state.group
     val rows = buildList {
       if (null != group) {
-        val owner = GroupDetailActionPolicy.canEditGroupInfo(group, state.currentUserId)
+        val owner = GroupDetailActionPolicy.canEditGroupInfo(group, state.currentUserId, state.members)
         if (null != state.error) {
           add(ListRow("status", state.error) {
             action(caption(R.string.request_error), click = presenter::loadGroupDetail)
@@ -95,7 +95,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
             add(ListRow("avatar", state.isSavingAvatar) { action(caption(R.string.group_update_avatar), click = ::avatarPicker) })
           }
         }
-        if (GroupDetailActionPolicy.canInviteMembers(group, state.currentUserId)) {
+        if (GroupDetailActionPolicy.canInviteMembers(group, state.currentUserId, state.members)) {
           add(ListRow("invite", state.isInviting) {
             action(getString(if (state.isInviting) R.string.invite_processing else R.string.invite_title)) { invite(presenter.uiState.value) }
           })
@@ -105,6 +105,7 @@ internal class GroupDetailActivity(private val groupID: Int) : BaseActivity(Rout
           val user = state.memberProfiles[member.userId]
           val name = user?.displayName() ?: member.displayName.ifBlank { getString(R.string.group_user_fallback, member.userId) }
           val role = when (member.role) {
+            MemberRole.MEMBER_ROLE_ADMIN -> R.string.group_role_admin
             MemberRole.MEMBER_ROLE_OWNER -> R.string.group_role_owner
             else                         -> R.string.group_role_member
           }

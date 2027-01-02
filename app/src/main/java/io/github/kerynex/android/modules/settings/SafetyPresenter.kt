@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 class SafetyPresenter @Inject constructor(
   private val api: SafetyApi,
   internal val reviews: io.github.kerynex.android.client.TaskApi,
+  internal val conversations: io.github.kerynex.android.core.managers.ConversationManager,
   internal val workspace: io.github.kerynex.android.client.WorkspaceApi,
   private val storage: SecureStorage,
   private val sync: SyncManager

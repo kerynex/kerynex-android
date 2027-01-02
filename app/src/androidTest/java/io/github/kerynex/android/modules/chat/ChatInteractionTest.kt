@@ -144,6 +144,7 @@ class ChatInteractionTest {
       assertNotNull(first.text(host.getString(R.string.chat_search)))
       assertNotNull(menu.getChildAt(1)
         .text(host.getString(R.string.history_clear)))
+      assertNotNull(menu.text(host.getString(R.string.flow_organize)))
       assertTrue(menu.performItemClick(first, 0, menu.getItemIdAtPosition(0)))
     }
     awaitView("independent search page with a focused query") {

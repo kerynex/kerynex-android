@@ -136,7 +136,8 @@ internal suspend fun StateFlow<ChatUiState>.awaitScrollTarget(
 class ChatPresenter @dagger.assisted.AssistedInject constructor(
   activity: io.github.kerynex.android.client.ActivityApi,
   private val positions: ReadingPositions,
-  storage: SecureStorage,
+  private val storage: SecureStorage,
+  private val workspace: io.github.kerynex.android.client.WorkspaceApi,
   private val conversationManager: ConversationManager,
   private val messageManager: MessageManager,
   private val mediaManager: MediaManager,
@@ -280,6 +281,17 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     if (threadRoot != null) return
     if (syncManager.activeConversationId == conversationId) {
       syncManager.activeConversationId = null
+    }
+  }
+
+  fun clearSyncedDraft(version: Long) {
+    scope.launch(Dispatchers.IO) {
+      val owner = historyOwner.await() ?: return@launch
+      if (!owner.matches(storage)) return@launch
+      runCatching {
+        workspace.state(owner, conversationId.toLong(), threadRoot ?: 0,
+          io.github.kerynex.android.client.SyncedDraft("", 0, version, false))
+      }.onFailure { Log.w("KerynexChat", "Draft clear unavailable") }
     }
   }
 

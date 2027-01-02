@@ -186,6 +186,8 @@ internal class ChatHistory(
     }
   }
 
+  fun readingAnchor(): Long = anchor()?.message ?: 0L
+
   private fun anchor(): ReadingPosition? {
     if (!list.canScrollVertically(1)) {
       return null
