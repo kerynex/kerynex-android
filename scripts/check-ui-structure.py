@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-forbidden = re.compile(r"\binner\s+(?:(?:open|abstract|private|internal|protected|public)\s+)*class\b|\b(?:class|interface|object|typealias)\s+\w+Page\b")
+forbidden = re.compile(r"\binner\s+(?:(?:open|abstract|private|internal|protected|public)\s+)*class\b|\b(?:class|interface|object|typealias)\s+\w*Page\b")
 errors = []
 for module in ("app", "lib_core", "lib_ktv"):
     for path in (root / module / "src").rglob("*.kt"):

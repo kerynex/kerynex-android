@@ -17,7 +17,7 @@ import io.github.kerynex.android.widgets.ProgressButton
 import org.junit.Assert.*
 import org.junit.Test
 
-class MePageTest {
+class MeActivityTest {
   @Test
   fun previewKeepsOneDeviceEntryAndRetainsTheProfileAndRoutes() = onMain { context ->
     var route: String? = null
