@@ -94,7 +94,7 @@ class SyncEngine @Inject constructor(
           .decode(updates.getString(index))
         val update = SnUpdate.parseFrom(bytes)
         val related = pending?.takeIf { it.snUpdate.sn == update.sn }
-        applySnUpdate(update, session, related, allowGap = false)
+        applySnUpdate(update, session, related, live = false)
       }
       currentSn = response.getInt("sn")
       if (!session.matches(secureStorage)) {
@@ -117,17 +117,9 @@ class SyncEngine @Inject constructor(
           return@withLock
         }
         val incoming = classified.payload
-        when (applySnUpdate(incoming, session, update, allowGap = true)) {
+        when (applySnUpdate(incoming, session, update, live = true)) {
           SyncSequenceDecision.IGNORE    -> return@withLock
-          SyncSequenceDecision.APPLY     -> {
-            if (incoming.hasMessageDeleted()) {
-              val deletion = incoming.messageDeleted
-              appEventBus.removed(session.owner, deletion.conversationId, deletion.messageIdsList)
-            } else if (incoming.hasMessageEnvelope() && incoming.messageEnvelope.body.hasRecalled()) {
-              val message = incoming.messageEnvelope
-              appEventBus.removed(session.owner, message.conversationId, listOf(message.messageId))
-            }
-          }
+          SyncSequenceDecision.APPLY     -> Unit
           SyncSequenceDecision.FETCH_GAP -> {
             // GetDifference omits the related users and groups. Join them only to the matching SN.
             if (fetchDifferenceLocked(session, update) || stateStore.getLocalSn() < incoming.sn) {
@@ -158,15 +150,15 @@ class SyncEngine @Inject constructor(
     update: SnUpdate,
     session: NotificationSession,
     raw: Update?,
-    allowGap: Boolean
+    live: Boolean
   ): SyncSequenceDecision {
     val decision = applySequencedUpdate(
       currentSn = stateStore.getLocalSn(),
       incomingSn = update.sn,
-      allowGap = allowGap,
+      allowGap = live,
       apply = {
         notifications.withSession(session) {
-          dispatchSnUpdate(update, session.owner, raw)
+          dispatchSnUpdate(update, session.owner, raw, live)
         }
       },
       commitSn = { stateStore.setLocalSn(it, session.id) }
@@ -227,13 +219,18 @@ class SyncEngine @Inject constructor(
     }
   }
 
-  private fun dispatchSnUpdate(update: SnUpdate, owner: Int, raw: Update?) {
+  private fun dispatchSnUpdate(update: SnUpdate, owner: Int, raw: Update?, live: Boolean) {
     notifications.onUpdate(update, alert = false)
     when (update.updateCase) {
       SnUpdate.UpdateCase.MESSAGE_REACTIONS_CHANGED -> localDataStore.applyReactionEvent(update.messageReactionsChanged, secureStorage.getUserId())
       SnUpdate.UpdateCase.MESSAGE_ENVELOPE          -> {
-        cachePayload(owner, raw, update.messageEnvelope.toMessageData())
-        appEventBus.emitMessagesUpdated(update.messageEnvelope.conversationId.toString())
+        val message = update.messageEnvelope
+        cachePayload(owner, raw, message.toMessageData())
+        // Notify visible bubbles after the local write, before the timeline refresh.
+        if (live && message.body.hasRecalled()) {
+          appEventBus.removed(owner, message.conversationId, listOf(message.messageId))
+        }
+        appEventBus.emitMessagesUpdated(message.conversationId.toString())
         appEventBus.emitConversationsUpdated()
       }
       SnUpdate.UpdateCase.CONVERSATION_ACTION       -> {
@@ -257,6 +254,7 @@ class SyncEngine @Inject constructor(
             conversationId = update.messageDeleted.conversationId,
             messageIds = update.messageDeleted.messageIdsList
           )
+          if (live) appEventBus.removed(owner, update.messageDeleted.conversationId, update.messageDeleted.messageIdsList)
         } else {
           localDataStore.deleteHistory(
             conversationId = update.messageDeleted.conversationId,
