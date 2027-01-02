@@ -5,7 +5,7 @@ import io.github.kerynex.android.core.NotificationSession
 import javax.inject.Inject
 
 data class Citation(val chat: Long, val id: Long, val sender: Int, val excerpt: String)
-data class SearchPage(val hits: List<Citation>, val truncated: Boolean)
+data class SearchBatch(val hits: List<Citation>, val truncated: Boolean)
 data class Preference(val chat: Long, val agent: Int, val version: Long = 0, val text: String = "")
 data class Revision(val run: Int, val version: Long, val content: String, val removed: String, val added: String)
 data class DraftHistory(val chat: Long, val source: Long, val agent: Int, val revisions: List<Revision>)
@@ -14,12 +14,12 @@ class WorkspaceApi @Inject constructor(private val factory: ApiClientFactory, pr
   suspend fun search(
     session: NotificationSession, query: String, unread: Boolean, files: Boolean,
     sender: Int = 0, chat: Long = 0, root: Long = 0
-  ): SearchPage {
+  ): SearchBatch {
     val request = FindSourcesRequest.newBuilder().setQuery(query).setUnreadOnly(unread)
       .setFilesOnly(files).setSenderId(sender).setConversationId(chat).setThreadRootId(root).build()
     val page = factory.createClients().workspace.send("/api.v1.WorkspaceService/FindSources", request,
       headers.forSession(session), FindSourcesResponse.parser()).requireMessage()
-    return SearchPage(page.hitsList.map { Citation(it.conversationId, it.messageId, it.senderId, it.excerpt) }, page.truncated)
+    return SearchBatch(page.hitsList.map { Citation(it.conversationId, it.messageId, it.senderId, it.excerpt) }, page.truncated)
   }
 
   suspend fun memories(session: NotificationSession): List<Preference> {

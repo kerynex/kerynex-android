@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class RequestPage(
+internal data class RequestBatch(
   val next: Long? = null,
   val phase: DirectoryPhase = DirectoryPhase.READY
 )
@@ -26,7 +26,7 @@ internal data class RequestPage(
 internal data class FriendRequestState(
   val items: List<PendingFriendRequest>,
   val phase: DirectoryPhase,
-  val page: RequestPage,
+  val page: RequestBatch,
   val answering: Set<Long>
 )
 
@@ -40,13 +40,13 @@ class FriendRequestsPresenter @Inject constructor(
   internal val decisionFailures = failures.receiveAsFlow()
   private val answering = MutableStateFlow(emptySet<Long>())
   private val pagination = Mutex()
-  private val page = MutableStateFlow(RequestPage())
+  private val page = MutableStateFlow(RequestBatch())
   private val refreshes = directory.refreshes(directory.peopleUpdates) { session ->
     pagination.withLock {
       val next = contactManager.fetchPendingPage(session)
       val shown = page.value.next
       // A new request at the top must not collapse older pages while the user reads them.
-      page.value = RequestPage(if (null != next && null != shown) minOf(next, shown) else next)
+      page.value = RequestBatch(if (null != next && null != shown) minOf(next, shown) else next)
     }
   }
 
@@ -73,12 +73,12 @@ class FriendRequestsPresenter @Inject constructor(
         if (before != page.value.next) {
           return@withLock
         }
-        page.value = RequestPage(before, DirectoryPhase.LOADING)
+        page.value = RequestBatch(before, DirectoryPhase.LOADING)
         var next: Long? = null
         val result = directory.execute { session ->
           next = contactManager.fetchPendingPage(session, before)
         }
-        page.value = if (DirectoryPhase.READY == result) RequestPage(next) else RequestPage(before, result)
+        page.value = if (DirectoryPhase.READY == result) RequestBatch(next) else RequestBatch(before, result)
       }
     }
   }

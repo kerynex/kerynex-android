@@ -86,4 +86,4 @@ internal fun com.shared.v1.MessageReactionView.toReactionData() = ReactionData(
 )
 
 data class Reactor(val userId: Int, val username: String, val nickname: String)
-data class ReactorPage(val usersList: List<Reactor>, val nextUserId: Int, val hasMore: Boolean)
+data class ReactorBatch(val usersList: List<Reactor>, val nextUserId: Int, val hasMore: Boolean)

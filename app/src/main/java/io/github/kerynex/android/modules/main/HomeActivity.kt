@@ -27,7 +27,7 @@ import io.github.kerynex.android.core.*
 import io.github.kerynex.android.modules.agents.AgentList
 import io.github.kerynex.android.modules.agents.AgentsPresenter
 import io.github.kerynex.android.modules.contacts.ContactsDot
-import io.github.kerynex.android.modules.contacts.ContactsPage
+import io.github.kerynex.android.modules.contacts.ContactsActivity
 import io.github.kerynex.android.modules.contacts.DirectoryExpansion
 import io.github.kerynex.android.modules.conversations.*
 import io.github.kerynex.android.modules.profile.ProfilePresenter
@@ -52,9 +52,9 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private lateinit var bar: LinearLayout
   private val directory by lazy { own(providers.contacts.get()) }
   private lateinit var contactsDot: ContactsDot
-  private var contactsPage: ContactsPage? = null
+  private var contactsPage: ContactsActivity? = null
   private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection)
-  private var me: MePage? = null
+  private var me: MeActivity? = null
   private var preview: Pair<Context, String>? = null
   private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
   private var cacheBytes: Long? = null
@@ -131,7 +131,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
           .create()
       },
       lazy {
-        val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity, directoryExpansion)
+        val page = ContactsActivity(host, directory, ::navigateTo, ::presentActivity, directoryExpansion)
         contactsPage = page
         page.retainControls(::retainControl)
         page.requests(contactsDot.count)
@@ -474,7 +474,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private fun createMe(): View {
     val account = own(providers.profile.get())
     profile = account
-    val page = MePage(
+    val page = MeActivity(
       host,
       logoutButton(allDevices = false),
       navigate = ::navigateTo,

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 data class ActivityHint(val owner: Int, val chat: Long, val root: Long = 0, val user: Int = 0,
                         val name: String = "", val revision: Long = 0, val expires: Long = 0)
 data class Receipt(val delivered: Boolean, val readers: Int)
-data class ReceiptPage(val values: Map<Long, Receipt>, val names: List<String>, val next: Int)
+data class ReceiptBatch(val values: Map<Long, Receipt>, val names: List<String>, val next: Int)
 data class Sharing(val typing: Boolean, val read: Boolean)
 
 @Singleton
@@ -71,13 +71,13 @@ class ActivityApi @Inject constructor(
       headers.forSession(session), ConfirmActivityResponse.parser()).requireMessage()
   }
 
-  suspend fun receipts(session: NotificationSession, chat: Long, ids: List<Long>, detail: Long = 0, after: Int = 0): ReceiptPage {
+  suspend fun receipts(session: NotificationSession, chat: Long, ids: List<Long>, detail: Long = 0, after: Int = 0): ReceiptBatch {
     val q = GetReceiptsRequest.newBuilder().setConversationId(chat).addAllMessageIds(ids)
       .setListForId(detail).setAfterUserId(after).build()
     val page = factory.createClients().activity.send("/api.v1.ActivityService/GetReceipts", q,
       headers.forSession(session), GetReceiptsResponse.parser()).requireMessage()
     check(session.matches(storage))
-    return ReceiptPage(page.receiptsList.associate { it.messageId to Receipt(it.delivered, it.readCount) },
+    return ReceiptBatch(page.receiptsList.associate { it.messageId to Receipt(it.delivered, it.readCount) },
       page.readersList.map { it.name }, page.nextUserId)
   }
 

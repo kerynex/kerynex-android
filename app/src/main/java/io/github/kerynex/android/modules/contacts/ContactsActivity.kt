@@ -23,7 +23,7 @@ import io.github.kerynex.android.widgets.*
 
 internal data class DirectoryExpansion(val groups: Boolean = false, val contacts: Boolean = true)
 
-internal class ContactsPage(
+internal class ContactsActivity(
   private val context: Context,
   private val presenter: ContactsPresenter,
   private val open: (String) -> Unit,
