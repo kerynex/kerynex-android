@@ -39,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
           repository: kerynex/kerynex-proto
-          ref: 1d6e06450aeecd791eeaaf7f7b98bc5c04629b17
+          ref: 268ee07fa046ddcdb1750790311e5fd52986e2d9
           path: kerynex-proto
       - name: Check Kotlin UI structure
         run: python3 scripts/check-ui-structure.py
