@@ -109,7 +109,7 @@ internal class CacheChart(private val context: Context, private val toggle: (Cac
     .center()
   private val note = context.label(size = 14, color = colors.onSurfaceVariant)
     .center()
-  private val legends = CacheKind.entries.map { Legend(it) }
+  private val legends = CacheKind.entries.map { Legend(this, it) }
   private val motion = ValueAnimator.ofFloat(0f, 1f)
     .apply {
       this.duration = 560L
@@ -137,7 +137,11 @@ internal class CacheChart(private val context: Context, private val toggle: (Cac
       })
     }
 
-  private inner class Legend(val kind: CacheKind) {
+  private class Legend(chart: CacheChart, val kind: CacheKind) {
+    private val owner = java.lang.ref.WeakReference(chart)
+    private val context = chart.context
+    private val colors = context.colors
+    private val ink = chart.inks[kind.ordinal]
     val amount = context.label(size = 14, color = colors.onSurfaceVariant)
       .single()
     val check = CheckBox(context)
@@ -150,9 +154,9 @@ internal class CacheChart(private val context: Context, private val toggle: (Cac
       .apply {
         this.minimumHeight = 56.dpi
         this.gravity = Gravity.CENTER_VERTICAL
-        this.press { toggle(kind) }
+        this.press { owner.get()?.toggle?.invoke(kind) }
         this.put(View(context)
-          .apply { this.background = context.box(inks[kind.ordinal], 6) }, 12.dpi, 12.dpi)
+          .apply { this.background = context.box(ink, 6) }, 12.dpi, 12.dpi)
         this.grow(context.label(context.caption(kind.label))
           .apply { this.setPaddingRelative(14.dpi, 0, 8.dpi, 0) })
         this.put(amount)
