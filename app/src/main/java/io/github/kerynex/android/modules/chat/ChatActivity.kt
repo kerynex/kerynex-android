@@ -74,6 +74,7 @@ internal class ChatActivity(
   private var profile: ContactData? = null
   private var entities = emptyList<TextEntityData>()
   private var before = ""
+  private var syncedVersion = 0L
   private var draftReady = false
   private var changed = false
   private var reply: ChatMessageItem.Remote? = null
@@ -123,7 +124,9 @@ internal class ChatActivity(
         this@ChatActivity.more = this.put(iconButton(Glyph.MORE, R.string.chat_more_actions, ::showMore))
       }
     more.isVisible = threadRoot == null
-    val selectionBar = ChatSelectionBar(host, presenter::dismissSelection, ::confirmSelection)
+    val selectionBar = ChatSelectionBar(host, presenter::dismissSelection, ::confirmSelection) {
+      safety.forward(conversationID.toLong(), presenter.selection.value.ids.toList(), presenter::dismissSelection)
+    }
     // Both modes share one outline. A shadow drawn inside this frame would be clipped.
     page.put(FrameLayout(host)
       .actionBarSurface()
@@ -348,6 +351,24 @@ internal class ChatActivity(
         confirmClearHistory()
         true
       }
+    popup.menu.add(R.string.flow_organize).setOnMenuItemClickListener {
+      val peer = presenter.uiState.value.conversationPeerId
+      safety.organize(conversationID.toLong(), if (group) peer else 0, if (group) 0 else peer)
+      true
+    }
+    if (editing == null && draftReady) popup.menu.add(R.string.flow_draft).setOnMenuItemClickListener {
+      val original = input.text.toString()
+      safety.draft(conversationID.toLong(), threadRoot ?: 0, original, history.readingAnchor(), { text, version ->
+        if (isCurrentPage() && input.text.toString() == original) {
+          syncedVersion = version
+          if (text != original) {
+            replace(TextFieldValue(text, TextRange(text.length)), emptyList())
+            presenter.saveDraft(text)
+          }
+        }
+      }, { presenter.revealMessage(it) })
+      true
+    }
     popup.setOnDismissListener { moreMenu = null }
     popup.show()
   }
@@ -495,7 +516,7 @@ internal class ChatActivity(
       state.mentionCandidates.filter { it.name.contains(mention.filter, true) }
         .forEach { user ->
           rows.add(ListRow(user.userId.toString(), user) {
-            entry(user.name) {
+            entry(if (user.userId > 0) user.name + " #" + user.userId else user.name) {
               val (next, spans) = insertMention(value(), entities, user)
               replace(next, spans)
             }
@@ -560,9 +581,10 @@ internal class ChatActivity(
         return
       }
       history.sent()
-      presenter.sendMessage(text, reply?.data?.messageId, entities)
+      presenter.sendMessage(text, reply?.data?.messageId, entities, syncedVersion)
       replace(TextFieldValue(), emptyList())
       presenter.saveDraft("")
+      syncedVersion = 0
     }
     resetMode()
     presenter.signals.edit(false)
@@ -612,6 +634,10 @@ internal class ChatActivity(
       options.add(getString(label) to action)
     }
     if (!message.recalled && message.senderId > 0 && key > 0) {
+      add(R.string.flow_forward) { safety.forward(conversationID.toLong(), listOf(key)) {} }
+      add(R.string.flow_saved) { safety.mark(conversationID.toLong(), key, "saved") }
+      add(R.string.flow_pin) { safety.mark(conversationID.toLong(), key, "pin") }
+      add(R.string.flow_later) { safety.mark(conversationID.toLong(), key, "later") }
       if (message.senderId == state.currentUserId) {
         add(R.string.safety_share) { safety.share(message) }
         add(R.string.task_title) { safety.tasks(message) }

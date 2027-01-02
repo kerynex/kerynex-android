@@ -18,12 +18,13 @@ object GroupDetailActionPolicy {
     }
   }
 
-  fun canInviteMembers(group: GroupData?, currentUserId: Int): Boolean {
-    return isOwner(group, currentUserId)
+  fun canInviteMembers(group: GroupData?, currentUserId: Int, members: List<GroupMemberData> = emptyList()): Boolean {
+    return canEditGroupInfo(group, currentUserId, members)
   }
 
-  fun canEditGroupInfo(group: GroupData?, currentUserId: Int): Boolean {
-    return isOwner(group, currentUserId)
+  fun canEditGroupInfo(group: GroupData?, currentUserId: Int, members: List<GroupMemberData> = emptyList()): Boolean {
+    return isOwner(group, currentUserId) || (group != null && currentUserId > 0 &&
+      members.any { it.userId == currentUserId && it.role == MemberRole.MEMBER_ROLE_ADMIN })
   }
 
   fun canRemoveMember(group: GroupData?, currentUserId: Int, member: GroupMemberData): Boolean {

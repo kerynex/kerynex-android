@@ -161,6 +161,15 @@ internal class ContactServiceCalls(private val rpc: Rpc) {
 }
 
 internal class GroupServiceCalls(private val rpc: Rpc) {
+  suspend fun setGroupAdmin(request: SetGroupAdminRequest, headers: Headers) =
+    rpc.send("/api.v1.GroupService/SetGroupAdmin", request, headers, SetGroupAdminResponse.parser())
+
+  suspend fun groupInvite(request: GroupInviteRequest, headers: Headers) =
+    rpc.send("/api.v1.GroupService/GroupInvite", request, headers, GroupInviteResponse.parser())
+
+  suspend fun joinByInvite(request: JoinByInviteRequest, headers: Headers) =
+    rpc.send("/api.v1.GroupService/JoinByInvite", request, headers, JoinByInviteResponse.parser())
+
   suspend fun createGroup(request: CreateGroupRequest, headers: Headers) =
     rpc.send("/api.v1.GroupService/CreateGroup", request, headers, CreateGroupResponse.parser())
 

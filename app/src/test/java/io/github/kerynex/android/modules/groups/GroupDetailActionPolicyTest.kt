@@ -10,6 +10,17 @@ import org.junit.Test
 
 class GroupDetailActionPolicyTest {
   @Test
+  fun `admin manages metadata and invitations without owner rights`() {
+    val chat = group(ownerId = 42)
+    val members = listOf(GroupMemberData(7, MemberRole.MEMBER_ROLE_ADMIN, 1L, "Admin"))
+    assertTrue(GroupDetailActionPolicy.canInviteMembers(chat, 7, members))
+    assertTrue(GroupDetailActionPolicy.canEditGroupInfo(chat, 7, members))
+    assertFalse(GroupDetailActionPolicy.canEditGroupInfo(chat, 8, members))
+    assertFalse(GroupDetailActionPolicy.canRemoveMember(chat, 7, member(userId = 8, role = 2)))
+    assertEquals(GroupExitAction.LEAVE, GroupDetailActionPolicy.exitAction(chat, 7))
+  }
+
+  @Test
   fun `owner dissolves group`() {
     val action = GroupDetailActionPolicy.exitAction(
       group = group(ownerId = 42),

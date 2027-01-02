@@ -181,9 +181,218 @@ internal class SafetyDialogs(
     }
   }
 
+  private val filters = linkedMapOf(
+    "" to R.string.flow_all,
+    "inbox" to R.string.flow_inbox,
+    "mentions" to R.string.flow_mentions,
+    "threads" to R.string.flow_threads,
+    "saved" to R.string.flow_saved,
+    "pin" to R.string.flow_pin,
+    "later" to R.string.flow_later,
+    "media" to R.string.flow_media,
+    "image" to R.string.flow_image,
+    "video" to R.string.flow_video,
+    "audio" to R.string.flow_audio,
+    "file" to R.string.flow_file
+  )
+
+  private fun choose(title: Int, choices: List<Int>, action: (Int) -> Unit) {
+    display(AlertDialog.Builder(host).setTitle(title)
+      .setItems(choices.map { host.getString(it) }.toTypedArray()) { _, i -> action(choices[i]) }
+      .setNegativeButton(R.string.cancel, null))
+  }
+
+  fun organize(chat: Long = 0, group: Int = 0, peer: Int = 0) {
+    val choices = buildList {
+      add(R.string.flow_advanced)
+      addAll(filters.values)
+      add(R.string.flow_preferences)
+      if (peer > 0) add(R.string.flow_presence)
+      if (group > 0) {
+        add(R.string.flow_invite)
+        add(R.string.flow_revoke)
+        add(R.string.flow_promote)
+        add(R.string.flow_demote)
+      }
+      add(R.string.flow_join)
+    }
+    choose(R.string.flow_organize, choices) { action ->
+      when (action) {
+        R.string.flow_advanced -> advanced(chat)
+        R.string.flow_preferences -> settings()
+        R.string.flow_presence -> presence(peer)
+        R.string.flow_invite -> confirm(action, host.getString(R.string.flow_warning)) { invite(group, false) }
+        R.string.flow_revoke -> confirm(action, host.getString(action)) { invite(group, true) }
+        R.string.flow_promote, R.string.flow_demote -> input(R.string.flow_member, InputType.TYPE_CLASS_NUMBER, 10) { value ->
+          val id = value.toIntOrNull()?.takeIf { it > 0 } ?: return@input failed()
+          presenter.request({ presenter.workspace.admin(it, group, id, action == R.string.flow_promote) }, ::failed) { ok() }
+        }
+        R.string.flow_join -> input(action, InputType.TYPE_CLASS_TEXT, 64, ::join)
+        else -> search(chat = chat, view = filters.entries.first { it.value == action }.key)
+      }
+    }
+  }
+
+  private fun advanced(current: Long) {
+    val form = android.widget.LinearLayout(host).apply { orientation = android.widget.LinearLayout.VERTICAL }
+    fun field(hint: Int, numeric: Boolean = false) = EditText(host).apply {
+      isSaveEnabled = false
+      setHint(hint)
+      if (numeric) inputType = InputType.TYPE_CLASS_NUMBER
+      form.addView(this)
+    }
+    val text = field(R.string.work_search)
+    val chat = field(R.string.flow_chat, true)
+    if (current > 0) chat.setText(current.toString())
+    val sender = field(R.string.work_sender, true)
+    val from = field(R.string.flow_from)
+    val until = field(R.string.flow_until)
+    val filter = android.widget.Spinner(host).apply {
+      adapter = android.widget.ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, filters.values.map { host.getString(it) })
+      form.addView(this)
+    }
+    fun date(field: EditText): Long {
+      val value = field.text.toString().trim()
+      if (value.isEmpty()) return 0
+      val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).apply { isLenient = false }
+      return format.parse(value)?.also { require(format.format(it) == value) }?.time ?: error("Invalid date")
+    }
+    display(AlertDialog.Builder(host).setTitle(R.string.flow_advanced)
+      .setView(android.widget.ScrollView(host).apply { addView(form) })
+      .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.confirm) { _, _ ->
+        runCatching {
+          search(query = text.text.toString(), sender = sender.text.toString().ifEmpty { "0" }.toInt(),
+            chat = chat.text.toString().ifEmpty { "0" }.toLong(), from = date(from), until = date(until),
+            view = filters.keys.elementAt(filter.selectedItemPosition))
+        }.onFailure { failed() }
+      })
+  }
+
+  fun mark(chat: Long, id: Long, kind: String, enabled: Boolean = true) {
+    presenter.request({ presenter.workspace.mark(it, chat, id, kind, enabled) }, ::failed) { ok() }
+  }
+
+  fun forward(chat: Long, ids: List<Long>, done: () -> Unit) {
+    if (ids.size !in 1..20) return failed()
+    presenter.request({ presenter.conversations.getConversations(100) }, ::failed) { rows ->
+      if (!visible()) return@request
+      if (rows.isEmpty()) return@request failed()
+      val options = rows.map { "${it.displayName.orEmpty()} #${it.conversationId}" }.toTypedArray()
+      display(AlertDialog.Builder(host).setTitle(R.string.flow_forward).setItems(options) { _, index ->
+        val target = rows[index].conversationId.toLong()
+        choose(R.string.flow_forward, listOf(R.string.flow_separate, R.string.flow_merged)) { mode ->
+          val batch = kotlin.random.Random.nextLong(1, Long.MAX_VALUE - 20)
+          fun send() {
+            presenter.request({ presenter.workspace.forward(it, chat, ids, target, mode == R.string.flow_merged, batch) },
+              { if (visible()) confirm(R.string.flow_forward, host.getString(R.string.flow_forward_note), ::send) }) { done(); ok() }
+          }
+          send()
+        }
+      }.setNegativeButton(R.string.cancel, null))
+    }
+  }
+
+  private fun settings() {
+    presenter.request({ presenter.workspace.settings(it) }, ::failed) { current ->
+      if (!visible()) return@request
+      val keywords = EditText(host).apply {
+        isSaveEnabled = false
+        filters = arrayOf(InputFilter.LengthFilter(256))
+        setHint(R.string.flow_keywords)
+        setText(current.keywords)
+      }
+      val share = CheckBox(host).apply {
+        setText(R.string.flow_sharing)
+        isChecked = current.sharing
+      }
+      val form = android.widget.LinearLayout(host).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        addView(keywords)
+        addView(share)
+      }
+      display(AlertDialog.Builder(host).setTitle(R.string.flow_preferences).setView(form)
+        .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.confirm) { _, _ ->
+          val edit = current.copy(keywords = keywords.text.toString(), sharing = share.isChecked)
+          presenter.request({ presenter.workspace.settings(it, edit) }, ::failed) { ok() }
+        })
+    }
+  }
+
+  private fun presence(peer: Int) {
+    presenter.request({ presenter.workspace.presence(it, peer) }, ::failed) { info ->
+      host.notice(when {
+        !info.visible -> host.getString(R.string.flow_private)
+        info.online -> host.getString(R.string.flow_online)
+        info.seen > 0 -> host.getString(R.string.flow_seen, DateFormat.getDateTimeInstance().format(Date(info.seen)))
+        else -> host.getString(R.string.flow_offline)
+      })
+    }
+  }
+
+  private fun invite(group: Int, revoke: Boolean) {
+    presenter.request({ presenter.workspace.invite(it, group, revoke) }, ::failed) { token ->
+      if (!visible()) return@request
+      if (revoke) return@request ok()
+      val url = "kerynex://join/$token"
+      val size = 384
+      val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size)
+      val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+      val qr = android.widget.ImageView(host).apply {
+        setImageBitmap(android.graphics.Bitmap.createBitmap(pixels, size, size, android.graphics.Bitmap.Config.ARGB_8888))
+        adjustViewBounds = true
+      }
+      display(AlertDialog.Builder(host).setTitle(R.string.flow_invite).setView(qr).setMessage(url)
+        .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.chat_action_copy) { _, _ ->
+          val clip = android.content.ClipData.newPlainText(null, url)
+          clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+          host.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+        })
+    }
+  }
+
+  fun join(link: String) {
+    if (!Regex("kerynex://join/[a-zA-Z0-9_-]{43}").matches(link)) return failed()
+    confirm(R.string.flow_join, link) {
+      presenter.request({ presenter.workspace.join(it, link.substringAfterLast('/')) }, ::failed) { ok() }
+    }
+  }
+
+  fun draft(chat: Long, root: Long, text: String, anchor: Long, use: (String, Long) -> Unit, jump: (Long) -> Unit) {
+    presenter.request({ presenter.workspace.state(it, chat, root) }, ::failed) { saved ->
+      if (!visible()) return@request
+      val actions = buildList {
+        add(R.string.flow_upload)
+        if (saved.text.isNotEmpty()) {
+          add(R.string.flow_download)
+          add(R.string.flow_clear)
+        }
+        if (saved.anchor > 0) add(R.string.flow_resume)
+      }
+      val preview = host.getString(R.string.flow_draft_note) + "\n" + saved.text.take(100)
+      display(AlertDialog.Builder(host).setTitle(preview)
+        .setItems(actions.map { host.getString(it) }.toTypedArray()) { _, index ->
+          when (actions[index]) {
+            R.string.flow_download -> use(saved.text, saved.version)
+            R.string.flow_resume -> jump(saved.anchor)
+            else -> {
+              val clear = actions[index] == R.string.flow_clear
+              val edit = saved.copy(text = if (clear) "" else text, anchor = anchor)
+              presenter.request({ presenter.workspace.state(it, chat, root, edit) }, ::failed) { result ->
+                if (result.conflict) host.notice(host.getString(R.string.flow_conflict))
+                else {
+                  if (!clear) use(text, result.version)
+                  ok()
+                }
+              }
+            }
+          }
+        }.setNegativeButton(R.string.cancel, null))
+    }
+  }
+
   private fun workspace() {
     val options = listOf(R.string.work_search, R.string.work_unread, R.string.work_files,
-      R.string.work_sender, R.string.work_thread, R.string.work_history, R.string.work_memory)
+      R.string.work_sender, R.string.work_thread, R.string.work_history, R.string.work_memory, R.string.flow_organize)
     display(AlertDialog.Builder(host).setTitle(R.string.work_title)
       .setItems(options.map { host.getString(it) }.toTypedArray()) { _, index ->
         when (index) {
@@ -201,24 +410,33 @@ internal class SafetyDialogs(
             value.toLongOrNull()?.takeIf { it > 0 }?.let { history(it) } ?: failed()
           }
           6 -> memories()
+          7 -> organize()
         }
       }.setNegativeButton(R.string.cancel, null))
   }
 
   private fun search(query: String = "", unread: Boolean = false, files: Boolean = false,
-    sender: Int = 0, chat: Long = 0, root: Long = 0) {
-    presenter.request({ presenter.workspace.search(it, query, unread, files, sender, chat, root) }, ::failed) { page ->
+    sender: Int = 0, chat: Long = 0, root: Long = 0, view: String = "",
+    from: Long = 0, until: Long = 0, before: Long = 0) {
+    presenter.request({ presenter.workspace.search(it, query, unread, files, sender, chat, root, view, from, until, before) }, ::failed) { page ->
       if (!visible()) return@request
       val builder = AlertDialog.Builder(host).setTitle(if (page.truncated) R.string.work_partial else R.string.work_title)
         .setNegativeButton(R.string.cancel, null)
       if (page.hits.isEmpty()) builder.setMessage(R.string.safety_empty)
       else builder.setItems(page.hits.map { "#${it.sender} · ${it.chat}/${it.id}\n${it.excerpt}" }.toTypedArray()) { _, index ->
         val row = page.hits[index]
-        locate(row.chat, row.id)
+        if (view in setOf("saved", "later", "pin")) {
+          choose(R.string.flow_organize, listOf(R.string.flow_locate, R.string.flow_remove)) {
+            if (it == R.string.flow_locate) locate(row.chat, row.id) else mark(row.chat, row.id, view, false)
+          }
+        } else locate(row.chat, row.id)
+      }
+      if (page.next > 0) builder.setPositiveButton(R.string.flow_older) { _, _ ->
+        search(query, unread, files, sender, chat, root, view, from, until, page.next)
       }
       val dialog = display(builder)
       val observer = presenter.observeWorkspace({ visible() && dialog.isShowing }, {
-        presenter.workspace.search(it, query, unread, files, sender, chat, root) == page
+        presenter.workspace.search(it, query, unread, files, sender, chat, root, view, from, until, before) == page
       }) { dialog.dismiss() }
       dialog.setOnDismissListener { observer.cancel() }
     }

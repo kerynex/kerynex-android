@@ -223,7 +223,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       .putExtra(QrScannerActivity.EXTRA_FROM_HOME, true)
     host.launch(this, intent) { result ->
       val value = result?.getStringExtra(QrScannerActivity.RESULT_QR_DATA) ?: return@launch
-      showScanResult(value)
+      if (value.startsWith("kerynex://join/")) safety.join(value) else showScanResult(value)
     }
   }
 

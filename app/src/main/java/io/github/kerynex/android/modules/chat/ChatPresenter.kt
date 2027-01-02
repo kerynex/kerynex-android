@@ -538,7 +538,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     return _uiState.value.messages.any { it is ChatMessageItem.Remote && it.data.messageId == target && !it.recalled }
   }
 
-  fun sendMessage(text: String, replyToMessageId: Long? = null, entities: List<TextEntityData> = emptyList()) {
+  fun sendMessage(text: String, replyToMessageId: Long? = null, entities: List<TextEntityData> = emptyList(), draftVersion: Long = 0) {
     if (text.isBlank()) {
       return
     }
@@ -550,7 +550,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     } else {
       messageManager.prepareTextMessage(id, sender, text, replyToMessageId ?: threadRoot, entities)
     }
-    sendPrepared(message, newMessage = true)
+    sendPrepared(message, newMessage = true, draftVersion = draftVersion)
   }
 
   private fun stage(message: LocalMessageData, newMessage: Boolean, source: String? = null) {
@@ -576,9 +576,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  private fun sendPrepared(message: LocalMessageData, newMessage: Boolean = false) {
+  private fun sendPrepared(message: LocalMessageData, newMessage: Boolean = false, draftVersion: Long = 0) {
     stage(message, newMessage)
-    val saved = messageSendScheduler.persistAndEnqueue(message)
+    val saved = messageSendScheduler.persistAndEnqueue(message, threadRoot ?: 0, draftVersion)
     scope.launch {
       try {
         saved.await()

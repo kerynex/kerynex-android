@@ -38,6 +38,7 @@ enum class MemberRole(val number: Int) {
   MEMBER_ROLE_UNSPECIFIED(0),
   MEMBER_ROLE_OWNER(1),
   MEMBER_ROLE_MEMBER(2),
+  MEMBER_ROLE_ADMIN(3),
   UNRECOGNIZED(-1);
 
   companion object {
