@@ -168,6 +168,11 @@ internal class ChatActivity(
         blink()
       }
     }
+    watch(presenter.removals) { event ->
+      if (event.conversation == conversationID.toLong() && event.owner == presenter.uiState.value.currentUserId) {
+        history.remove(event.ids)
+      }
+    }
     list.post {
       if (list.isAttachedToWindow && !deferUntilTransitionEnds(history::showLoading)) {
         history.showLoading()
@@ -875,6 +880,7 @@ internal class ChatActivity(
   }
 
   override fun onStop() {
+    history.stopBursts()
     input.removeCallbacks(leaveGroup)
     voicePlayback.stop()
     if (!presenter.groupExited.value) {

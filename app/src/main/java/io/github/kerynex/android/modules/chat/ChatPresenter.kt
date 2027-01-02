@@ -157,6 +157,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     fun create(conversationId: String, threadRoot: Long? = null): ChatPresenter
   }
 
+  internal val removals = appEventBus.liveRemovals
   internal val signals = ChatActivitySignals(activity, conversationId.toLong(), threadRoot ?: 0L, scope)
   val groupExited = appEventBus.watchGroupExit(scope, conversationId.toLongOrNull())
   private var visible = false
@@ -652,7 +653,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
       val convId = conversationId.toLongOrNull() ?: return@launch
       _uiState.update { it.copy(pendingMessageActionId = messageId, error = null) }
       runCatching {
-        messageManager.recallMessage(convId, messageId)
+        val owner = checkNotNull(historyOwner.await())
+        messageManager.recallMessage(convId, messageId, owner)
+        appEventBus.removed(owner.owner, convId, listOf(messageId))
       }
         .onSuccess {
           _uiState.update { it.copy(pendingMessageActionId = null) }
@@ -708,7 +711,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     scope.launch {
       try {
         withContext(Dispatchers.IO) {
-          messageManager.deleteMessages(conversationId.toLong(), ids.toList(), checkNotNull(historyOwner.await()))
+          val owner = checkNotNull(historyOwner.await())
+          messageManager.deleteMessages(conversationId.toLong(), ids.toList(), owner)
+          appEventBus.removed(owner.owner, conversationId.toLong(), ids.toList())
         }
         currentSelection.value = ChatSelection()
         loadMessages()

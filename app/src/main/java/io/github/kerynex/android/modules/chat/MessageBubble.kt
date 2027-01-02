@@ -18,6 +18,7 @@ internal class MessageBubble(context: Context, attrs: AttributeSet?, style: Int,
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
+  var remoteId: Long? = null
   val body: LinearLayout = context.column()
   private var receipt: View? = null
   private var inset = 0

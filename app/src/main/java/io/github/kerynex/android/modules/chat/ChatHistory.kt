@@ -42,6 +42,7 @@ internal class ChatHistory(
     // by opposite amounts, while IME motion moves the bottom along with the composer.
     override fun isAutoMeasureEnabled() = false
   }
+  private val bursts = BubbleBursts(list)
   private val arrivals = ChatItemAnimator()
   private val adapter = ChatRowsAdapter(scope, presenter::toggleSelection)
   private var ids = emptyList<Long?>()
@@ -376,7 +377,36 @@ internal class ChatHistory(
     }
   }
 
+  fun remove(confirmed: List<Long>) {
+    if (closed || !shown || !list.isShown) return
+    val removed = confirmed.toHashSet()
+    for (index in 0 until list.childCount) {
+      // A committed diff can change adapter positions before the next layout.
+      val bubble = list.getChildAt(index).messageBubble() ?: continue
+      val id = bubble.remoteId ?: continue
+      if (id !in removed) continue
+      if (list.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+        bubble.visibility = View.INVISIBLE
+        continue
+      }
+      val colors = list.context.colors
+      val background = bubble.background as? android.graphics.drawable.GradientDrawable
+      bursts.remove(bubble, background?.color?.defaultColor ?: colors.surface, colors.primary)
+    }
+  }
+
+  private fun View.messageBubble(): MessageBubble? {
+    if (this is MessageBubble) return this
+    if (this is android.view.ViewGroup) {
+      for (i in 0 until childCount) getChildAt(i).messageBubble()?.let { return it }
+    }
+    return null
+  }
+
+  fun stopBursts() = bursts.cancel()
+
   override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+    if (dx != 0 || dy != 0 && !layingOut) bursts.cancel()
     latest.isVisible = view.canScrollVertically(1)
     if (layingOut || submitted || locating) {
       return
@@ -394,12 +424,14 @@ internal class ChatHistory(
   }
 
   override fun onScrollStateChanged(view: RecyclerView, newState: Int) {
+    if (newState != RecyclerView.SCROLL_STATE_IDLE) bursts.cancel()
     if (RecyclerView.SCROLL_STATE_IDLE == newState) {
       save()
     }
   }
 
   fun destroy() {
+    bursts.cancel()
     if (pendingSave && !presenter.groupExited.value) {
       presenter.remember(keep)
     }

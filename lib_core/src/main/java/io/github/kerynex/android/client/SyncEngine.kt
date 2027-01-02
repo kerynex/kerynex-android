@@ -119,7 +119,15 @@ class SyncEngine @Inject constructor(
         val incoming = classified.payload
         when (applySnUpdate(incoming, session, update, allowGap = true)) {
           SyncSequenceDecision.IGNORE    -> return@withLock
-          SyncSequenceDecision.APPLY     -> Unit
+          SyncSequenceDecision.APPLY     -> {
+            if (incoming.hasMessageDeleted()) {
+              val deletion = incoming.messageDeleted
+              appEventBus.removed(session.owner, deletion.conversationId, deletion.messageIdsList)
+            } else if (incoming.hasMessageEnvelope() && incoming.messageEnvelope.body.hasRecalled()) {
+              val message = incoming.messageEnvelope
+              appEventBus.removed(session.owner, message.conversationId, listOf(message.messageId))
+            }
+          }
           SyncSequenceDecision.FETCH_GAP -> {
             // GetDifference omits the related users and groups. Join them only to the matching SN.
             if (fetchDifferenceLocked(session, update) || stateStore.getLocalSn() < incoming.sn) {
@@ -193,6 +201,7 @@ class SyncEngine @Inject constructor(
       NonSnUpdate.UpdateCase.MESSAGE_ENVELOPE   -> {
         val message = update.messageEnvelope.toMessageData()
         cachePayload(owner, raw, message)
+        if (message.recalled) appEventBus.removed(owner, update.messageEnvelope.conversationId, listOf(message.messageId))
         appEventBus.emitMessagesUpdated(message.conversationId)
         appEventBus.emitConversationsUpdated()
       }

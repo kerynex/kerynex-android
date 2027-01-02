@@ -52,8 +52,18 @@ sealed class AppEvent {
   ) : AppEvent()
 }
 
+data class MessageRemoval(val owner: Int, val conversation: Long, val ids: List<Long>)
+
 @Singleton
 class AppEventBus @Inject constructor() {
+
+  // Transient UI signal only. Never replay a deletion when reopening history.
+  private val removals = MutableSharedFlow<MessageRemoval>(extraBufferCapacity = 16)
+  val liveRemovals = removals.asSharedFlow()
+
+  fun removed(owner: Int, conversation: Long, ids: List<Long>) {
+    if (ids.isNotEmpty()) removals.tryEmit(MessageRemoval(owner, conversation, ids))
+  }
 
   private val _events = MutableSharedFlow<AppEvent>(extraBufferCapacity = 64)
   val events: SharedFlow<AppEvent> = _events.asSharedFlow()

@@ -26,6 +26,47 @@ import org.junit.Test
 
 class ChatInteractionTest {
   @Test
+  fun liveRemovalTargetsOnlyVisibleBubblesInTheActiveAccountAndConversation() = onHost {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val storage = SecureStorage(context)
+    check(!storage.hasTokens())
+    val db = LocalDataStore(context)
+    val owner = storage.getUserId()
+    val id = 920001000011L
+    val samples = listOf(
+      MessageContent.Text("Sample"), MessageContent.Audio("audio", 1200),
+      MessageContent.File("file", "sample.txt", 128), MessageContent.Image("photo", 36, 36)
+    )
+    val messages = samples.mapIndexed { index, content ->
+      MessageData(id.toString(), 101L + index, 7, content, null, null, 1700000000000L + index, false, false)
+    }
+    val ids = messages.map { it.messageId }
+    fun LauncherActivity.visible() = front.tree().filterIsInstance<MessageBubble>()
+      .filter { it.remoteId in ids && it.isShown }.toList()
+    try {
+      db.upsertMessages(messages)
+      onActivity { host ->
+        host.events.get().removed(owner, id, ids)
+        host.navigate(Routes.chatRoute(id.toString()))
+      }
+      awaitView("four bubbles without replay") { visible().size == ids.size && history.alpha == 1f }
+      onActivity { host ->
+        host.events.get().removed(owner + 1, id, ids)
+        host.events.get().removed(owner, id + 1, ids)
+      }
+      onActivity { host ->
+        assertEquals(ids.size, host.visible().size)
+        host.events.get().removed(owner, id, ids.drop(1))
+      }
+      awaitView("only untouched text remains") { visible().map { it.remoteId } == ids.take(1) }
+      onActivity { host -> host.events.get().removed(owner, id, ids) }
+      awaitView("all originals hidden") { visible().isEmpty() }
+    } finally {
+      db.deleteHistory(id, ids.last())
+    }
+  }
+
+  @Test
   fun threadOpensFromReplyAndReturnsToTheSameConversation() = onHost {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     check(!SecureStorage(context).hasTokens())
