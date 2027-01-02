@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
 import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.modules.theme.colors
+import io.github.kerynex.android.modules.theme.isNightMode
 import io.github.kerynex.android.widgets.ACTION_BAR_ELEVATION
 import io.github.kerynex.android.widgets.Actionbar
 import io.github.kerynex.android.widgets.grow
@@ -96,7 +97,8 @@ internal class HomeSearchLayout(
       return
     }
     accent = amount
-    bar.setBackgroundColor(ColorUtils.blendARGB(palette.searchSurface, revealSurface, amount))
+    bar.setBackgroundColor(if (editor.context.isNightMode) palette.elevatedSurface
+      else ColorUtils.blendARGB(palette.searchSurface, revealSurface, amount))
     val ink = ColorUtils.blendARGB(palette.onSurfaceVariant, palette.onSurface, amount)
     editor.setHintTextColor(ink)
   }

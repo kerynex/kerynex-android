@@ -12,7 +12,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 class ContactsPresenter @Inject constructor(
   contactManager: ContactManager,
@@ -22,13 +21,6 @@ class ContactsPresenter @Inject constructor(
 ) : Presenter() {
   private val directory = DirectoryRefresh(scope, appEventBus, storage)
   private val groupRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-
-  // Each flow is collected by the visible Home page. Only the badge is needed before the directory is opened.
-  internal val pendingCount = combine(
-    contactManager.observePendingCount(),
-    directory.refreshes(directory.peopleUpdates, contactManager::refreshPendingRequests)
-  ) { count, _ -> count }
-    .distinctUntilChanged()
 
   internal val contacts: Flow<DirectoryState<ContactData>> = combine(
     contactManager.observeContacts(),

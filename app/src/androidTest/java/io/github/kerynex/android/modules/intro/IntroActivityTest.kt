@@ -34,7 +34,7 @@ class IntroActivityTest {
       onActivity { pager.setCurrentItem(index, true) }
       awaitView("intro page $index") {
         ViewPager2.SCROLL_STATE_IDLE == pager.scrollState && index.toFloat() == artwork.position &&
-          null != front.text(getString(IntroPage.entries[index].title))
+          null != front.text(getString(IntroStep.entries[index].title))
       }
       onActivity { host ->
         assertSame(artwork, host.front.tree().filterIsInstance<IntroArtwork>().single())
@@ -60,7 +60,7 @@ class IntroActivityTest {
       return bitmap
     }
 
-    for (page in 0 until IntroPage.entries.lastIndex) {
+    for (page in 0 until IntroStep.entries.lastIndex) {
       val before = frame(page.toFloat())
       val during = frame(page + .5f)
       val after = frame(page + 1f)
@@ -69,7 +69,7 @@ class IntroActivityTest {
       assertTrue(during.sameAs(frame(page + .5f)))
       assertTrue(before.sameAs(frame(page.toFloat())))
     }
-    val agent = frame(IntroPage.AGENTS.ordinal.toFloat())
+    val agent = frame(IntroStep.AGENTS.ordinal.toFloat())
     val palette = context.colors
     // The sparkle has pointed arms and curved cut-ins, while the eyes and smile remain intact.
     assertEquals(palette.primary, agent.getPixel(112, 44))

@@ -25,6 +25,39 @@ class ConversationListLiveTest {
   )
 
   @Test
+  fun chatsUseNormalNavigationAndReturnToTheSameList() = onHost {
+    val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+    check(!SecureStorage(context).hasTokens())
+    val db = io.github.kerynex.android.local.LocalDataStore(context)
+    val id = "920001000015"
+    val home = HomeActivity()
+    try {
+      db.upsertConversation(conversation(id).copy(lastMessageTime = System.currentTimeMillis()))
+      onActivity { it.stack.replaceRoot(home, emptyList(), true) }
+      repeat(2) {
+        awaitView("conversation ready") { stack.currentActivity === home && front.text("Chat $id")?.isShown == true }
+        onActivity { host ->
+          var row: View = checkNotNull(host.front.text("Chat $id"))
+          while (!row.isClickable) row = row.parent as View
+          assertTrue(row.performClick())
+        }
+        awaitView("chat presented") {
+          stack.currentActivity is io.github.kerynex.android.modules.chat.ChatActivity && front.isLaidOut
+        }
+        onActivity { host ->
+          val chat = checkNotNull(host.stack.currentActivity)
+          assertNull(chat.origin)
+          assertNull(chat.originReady)
+          host.onBackPressedDispatcher.onBackPressed()
+        }
+        awaitView("same list restored") { stack.currentActivity === home && front.text("Chat $id")?.isShown == true }
+      }
+    } finally {
+      db.deleteHistory(id.toLong(), 1L)
+    }
+  }
+
+  @Test
   fun draftPendingAndFailureAreLocalized() = onMain { context ->
     val chat = conversation("100")
     val message = LocalMessageData(1, "100", null, 7, MessageContent.Text("hi"), null, 2, MessageSendState.SENDING)
@@ -178,7 +211,7 @@ class ConversationListLiveTest {
         val groups = R.string.contacts_group_chats
         val contacts = R.string.contacts_section_contacts
         fun branch(title: Int, expanded: Boolean, toggle: Boolean = false) {
-          val key = if (groups == title) "groups" else "contacts"
+          val key = "section-$title"
           awaitView("directory $key expanded=$expanded") {
             val list = front.tree()
               .filterIsInstance<RecyclerListView>()
@@ -199,9 +232,9 @@ class ConversationListLiveTest {
             }
             val row = item.text(getString(title))?.parent as? View ?: return@awaitView false
             val state = if (expanded) R.string.contacts_expanded else R.string.contacts_collapsed
-            val create = groups == title && list.tree()
-              .any { getString(R.string.group_chats_create) == it.contentDescription && it.isShown }
-            if (getString(state) != ViewCompat.getStateDescription(row) || (groups == title && expanded != create)) {
+            assertTrue(front.tree().any { getString(R.string.group_chats_create) == it.contentDescription && it.isShown })
+            assertFalse(list.tree().any { it is android.widget.EditText })
+            if (getString(state) != ViewCompat.getStateDescription(row)) {
               return@awaitView false
             }
             assertEquals(1, front.tree()
@@ -212,6 +245,8 @@ class ConversationListLiveTest {
             true
           }
         }
+        branch(R.string.contacts_new_friends, expanded = false, toggle = true)
+        branch(R.string.contacts_new_friends, expanded = true)
         branch(contacts, expanded = true)
         branch(groups, expanded = false, toggle = true)
         branch(groups, expanded = true)

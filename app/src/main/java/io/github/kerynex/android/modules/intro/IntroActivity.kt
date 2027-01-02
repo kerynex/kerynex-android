@@ -22,7 +22,7 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
   private lateinit var art: IntroArtwork
   private lateinit var startButton: ProgressButton
   private val dots = mutableListOf<View>()
-  private val last = IntroPage.entries.lastIndex
+  private val last = IntroStep.entries.lastIndex
   val selectedPage get() = pager.currentItem
 
   private val scroll = object : ViewPager2.OnPageChangeCallback() {
@@ -48,7 +48,7 @@ internal class IntroActivity(private val initialPage: Int = 0) : BaseActivity(Ro
         this.addView(pager, MATCH_PARENT, MATCH_PARENT)
       }
     val steps = row()
-    IntroPage.entries.forEachIndexed { index, page ->
+    IntroStep.entries.forEachIndexed { index, page ->
       val dot = View(host)
         .apply { this.background = box(colors.primary, 4) }
       dots.add(dot)

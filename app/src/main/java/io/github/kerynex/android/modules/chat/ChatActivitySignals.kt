@@ -3,10 +3,27 @@ package io.github.kerynex.android.modules.chat
 import android.os.SystemClock
 import io.github.kerynex.android.client.*
 import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.isRetryableBackgroundRpcError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal fun refreshReceipts(
+  previous: Map<Long, Receipt>,
+  ids: List<Long>,
+  result: Result<ReceiptBatch>,
+  sameLogin: Boolean
+): Map<Long, Receipt> {
+  if (!sameLogin) return emptyMap()
+  return result.fold(
+    onSuccess = { it.values },
+    onFailure = {
+      // A transport failure is not a new receipt. Never reuse data on access denial.
+      if (it.isRetryableBackgroundRpcError()) previous.filterKeys(ids.toSet()::contains) else emptyMap()
+    }
+  )
+}
 
 internal class ChatActivitySignals(
   private val api: ActivityApi, private val chat: Long, private val root: Long,
@@ -53,8 +70,11 @@ internal class ChatActivitySignals(
         }
         val ids = visibleIds
         if (ids.isNotEmpty()) {
-          val results = runCatching { api.receipts(owner, chat, ids) }.getOrNull()
-          if (isActive && ids == visibleIds) summaries.value = results?.values.orEmpty()
+          val results = runCatching { api.receipts(owner, chat, ids) }
+          if (isActive && ids == visibleIds) {
+            val sameLogin = results.isSuccess || api.session()?.id == owner.id
+            summaries.value = refreshReceipts(summaries.value, ids, results, sameLogin)
+          }
         }
         withTimeoutOrNull(if (chat ushr 32 == 0L) 6000L else 20000L) { refresh.receive() }
       }
@@ -64,6 +84,7 @@ internal class ChatActivitySignals(
   fun hidden() {
     edit(false)
     session = null
+    summaries.value = emptyMap()
     active?.cancel()
     active = null
     labels.value = emptyList()

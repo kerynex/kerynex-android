@@ -23,7 +23,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LoginMotionTest {
-  private class Page : VirtualActivity() {
+  private class TestActivity : VirtualActivity() {
     override val route = "test"
     override fun onCreate() = FrameLayout(context)
   }
@@ -77,7 +77,7 @@ class LoginMotionTest {
       assertEquals(0f, login.translationY, 0f)
       assertEquals(0f, login.translationX, 0f)
       assertEquals(listOf(Routes.LOGIN), host.stack.routes)
-      host.stack.replaceRoot(Page(), emptyList(), true)
+      host.stack.replaceRoot(TestActivity(), emptyList(), true)
       assertEquals(listOf("test"), host.stack.routes)
       host.stack.afterPageMotion { exited = true }
     }

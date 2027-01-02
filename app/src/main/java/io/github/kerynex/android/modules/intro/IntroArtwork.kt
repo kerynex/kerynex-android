@@ -135,10 +135,10 @@ internal class IntroArtwork(context: Context, attrs: AttributeSet?, style: Int, 
     path.close()
 
     val phase = first + t
-    val quiet = weight(phase, IntroPage.QUIET)
-    val reliable = ((weight(phase, IntroPage.RELIABLE) - .30f) / .70f).coerceAtLeast(0f)
-    val connected = weight(phase, IntroPage.CONNECTED)
-    val agent = weight(phase, IntroPage.AGENTS)
+    val quiet = weight(phase, IntroStep.QUIET)
+    val reliable = ((weight(phase, IntroStep.RELIABLE) - .30f) / .70f).coerceAtLeast(0f)
+    val connected = weight(phase, IntroStep.CONNECTED)
+    val agent = weight(phase, IntroStep.AGENTS)
     star(canvas, 46f + 6f * swing, 64f, 8f)
     star(canvas, 206f, 174f - 8f * swing, 6f)
     canvas.drawCircle(54f, 184f, 4f, accent)
@@ -211,7 +211,7 @@ internal class IntroArtwork(context: Context, attrs: AttributeSet?, style: Int, 
     canvas.restoreToCount(checkpoint)
   }
 
-  private fun weight(phase: Float, page: IntroPage) = (1f - abs(phase - page.ordinal)).coerceAtLeast(0f)
+  private fun weight(phase: Float, page: IntroStep) = (1f - abs(phase - page.ordinal)).coerceAtLeast(0f)
 
   private fun star(canvas: Canvas, x: Float, y: Float, size: Float, paint: Paint = accent) {
     detail.rewind()

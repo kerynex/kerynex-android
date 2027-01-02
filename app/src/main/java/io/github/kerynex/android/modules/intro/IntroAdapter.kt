@@ -14,7 +14,7 @@ import io.github.kerynex.android.ktv.dpi
 import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.widgets.*
 
-internal enum class IntroPage(val title: Int, val body: Int) {
+internal enum class IntroStep(val title: Int, val body: Int) {
   QUIET(R.string.intro_quiet, R.string.intro_quiet_body),
   RELIABLE(R.string.intro_reliable, R.string.intro_reliable_body),
   CONNECTED(R.string.intro_connected, R.string.intro_connected_body),
@@ -39,7 +39,7 @@ internal fun Context.introLayout(art: View, copy: View) = with(resources.configu
 internal class IntroAdapter : RecyclerView.Adapter<IntroAdapter.Holder>() {
   class Holder(root: View, val title: TextView, val body: TextView) : RecyclerView.ViewHolder(root)
 
-  override fun getItemCount() = IntroPage.entries.size
+  override fun getItemCount() = IntroStep.entries.size
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = with(parent.context) {
     val title = label(size = 32, bold = true).center()
@@ -63,7 +63,7 @@ internal class IntroAdapter : RecyclerView.Adapter<IntroAdapter.Holder>() {
   }
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
-    val page = IntroPage.entries[position]
+    val page = IntroStep.entries[position]
     holder.title.bind(page.title)
     holder.body.bind(page.body)
   }

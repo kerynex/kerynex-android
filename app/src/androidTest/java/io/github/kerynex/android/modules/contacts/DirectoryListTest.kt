@@ -1,127 +1,88 @@
 package io.github.kerynex.android.modules.contacts
 
-import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.ProgressBar
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import io.github.kerynex.android.ktv.dpi
+import androidx.recyclerview.widget.LinearLayoutManager
+import io.github.kerynex.android.*
 import io.github.kerynex.android.R
-import io.github.kerynex.android.onMain
-import io.github.kerynex.android.text
-import io.github.kerynex.android.widgets.ListRow
-import io.github.kerynex.android.widgets.label
+import io.github.kerynex.android.core.PendingFriendRequest
+import io.github.kerynex.android.core.PendingRequestData
+import io.github.kerynex.android.modules.friends.FriendRequestState
+import io.github.kerynex.android.modules.friends.IgnoredRequests
+import io.github.kerynex.android.ktv.dpi
+import io.github.kerynex.android.widgets.Glyph
+import io.github.kerynex.android.widgets.RecyclerListView
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class DirectoryListTest {
   @Test
-  fun contactsAndGroupsKeepLoadingBehindTheRefreshLayout() = onMain { context ->
-    for (icon in listOf(R.drawable.ic_ms_contacts, R.drawable.ic_ms_groups)) {
-      val page = DirectoryList(context, icon, R.string.contacts_empty, loadingBackground = true) {}
-      try {
-        val refresh = page.list.parent as SwipeRefreshLayout
-        val frame = refresh.parent as FrameLayout
-        val spinner = frame.getChildAt(0) as ProgressBar
-        assertSame(refresh, frame.getChildAt(1))
-        assertEquals(View.VISIBLE, spinner.visibility)
-        assertEquals(context.getString(R.string.loading), page.list.contentDescription)
-        page.status(DirectoryPhase.FAILED, true)
-        assertEquals(View.GONE, spinner.visibility)
-        assertTrue(page.list.isClickable)
-        page.status(DirectoryPhase.LOADING, true)
-        assertEquals(View.VISIBLE, spinner.visibility)
-        assertFalse(page.list.isClickable)
-        page.status(DirectoryPhase.LOADING, true, noMatch = true)
-        assertEquals(View.GONE, spinner.visibility)
-        page.status(DirectoryPhase.READY, true)
-        assertEquals(View.GONE, spinner.visibility)
-      } finally {
-        page.close()
-      }
+  fun countsReserveFiveDigitsBeforeTheIcon() = onMain { context ->
+    val section = DirectorySection(context, R.string.contacts_new_friends, Glyph.ADD_FRIEND, false) {}
+    val root = section.root
+    val label = root.getChildAt(0) as android.widget.TextView
+    val icon = root.getChildAt(1)
+    val offsets = listOf(0, 1, 99999).map {
+      section.count(it)
+      root.measure(View.MeasureSpec.makeMeasureSpec(360.dpi, View.MeasureSpec.EXACTLY), 0)
+      root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+      assertEquals(it.toString(), label.text.toString())
+      assertTrue(label.width >= label.paint.measureText("99999"))
+      assertEquals(8.dpi, icon.left - label.right)
+      icon.left
     }
+    assertEquals(1, offsets.distinct().size)
   }
 
   @Test
-  fun onlyATapOnTheCurrentErrorCanRetry() = onMain { context ->
-    var attempts = 0
-    val page = DirectoryList(context, R.drawable.ic_ms_contacts, R.string.contacts_empty, loadingBackground = true) { ++attempts }
-    try {
-      val list = page.list
-      val width = 320.dpi
-      val height = 420.dpi
-      list.measure(
-        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
-      )
-      list.layout(0, 0, width, height)
-      val start = SystemClock.uptimeMillis()
-      fun send(action: Int, time: Long, dy: Int = 0) {
-        val event = MotionEvent.obtain(start, start + time, action, width / 2f, height / 2f + dy, 0)
-        try {
-          list.dispatchTouchEvent(event)
-        } finally {
-          event.recycle()
-        }
-      }
-      page.status(DirectoryPhase.FAILED, true)
-      send(MotionEvent.ACTION_DOWN, 0L)
-      send(MotionEvent.ACTION_MOVE, 12L, -100.dpi)
-      send(MotionEvent.ACTION_UP, 28L, -100.dpi)
-      assertEquals(0, attempts)
-      send(MotionEvent.ACTION_DOWN, 64L)
-      page.status(DirectoryPhase.LOADING, true)
-      send(MotionEvent.ACTION_UP, 80L)
-      assertEquals(0, attempts)
-      page.status(DirectoryPhase.FAILED, true)
-      send(MotionEvent.ACTION_DOWN, 100L)
-      send(MotionEvent.ACTION_UP, 120L)
-      assertEquals(1, attempts)
-    } finally {
-      page.close()
-    }
+  fun ignoreSurvivesRestartButDoesNotCrossAccountsRequestsOrServices() = onMain { context ->
+    val server = "test-${System.nanoTime()}"
+    runBlocking { IgnoredRequests(context, server, 1).add(11) }
+    assertEquals(setOf(11L), IgnoredRequests(context, server, 1).ids.value)
+    assertTrue(IgnoredRequests(context, server, 2).ids.value.isEmpty())
+    assertTrue(IgnoredRequests(context, "other", 1).ids.value.isEmpty())
   }
 
   @Test
-  fun contactsGroupsAndInboxOfferRetryWithoutRemovingCachedRows() = onMain { context ->
-    val pages = listOf(
-      R.drawable.ic_ms_contacts to R.string.contacts_empty,
-      R.drawable.ic_ms_groups to R.string.contacts_groups_empty,
-      R.drawable.ic_ms_person_add to R.string.friend_requests_empty
-    )
-    for ((icon, title) in pages) {
-      var attempts = 0
-      val page = DirectoryList(context, icon, title) { ++attempts }
-      try {
-        page.status(DirectoryPhase.LOADING, true)
-        assertEquals(context.getString(R.string.loading), page.list.contentDescription)
-        assertNull(page.root.text(context.getString(R.string.loading)))
-        assertFalse(page.list.isClickable)
-
-        page.status(DirectoryPhase.FAILED, true)
-        assertTrue(page.list.performClick())
-        assertEquals(1, attempts)
-
-        page.status(DirectoryPhase.READY, true)
-        assertEquals(context.getString(title), page.list.contentDescription)
-        assertFalse(page.list.isClickable)
-
-        val row = ListRow("cached", Unit) { context.label() }
-        page.rows.submitRows(listOf(row))
-        page.status(DirectoryPhase.LOADING, false)
-        assertNull(page.list.contentDescription)
-        page.status(DirectoryPhase.FAILED, false)
-        assertSame(row, page.rows.currentList.single())
-        val retry = checkNotNull(page.root.text(context.getString(R.string.retry)))
-        assertEquals(View.VISIBLE, (retry.parent as View).visibility)
-        assertTrue(retry.performClick())
-        assertEquals(2, attempts)
-        page.status(DirectoryPhase.READY, false)
-        assertEquals(View.GONE, (retry.parent as View).visibility)
-      } finally {
-        page.close()
+  fun inlineRequestsPinAtTheTopAndCollapseWithoutNavigation() = onHost {
+    lateinit var directory: ContactsActivity
+    lateinit var list: RecyclerListView
+    lateinit var cleanup: () -> Unit
+    onActivity { host ->
+      val contacts = host.providers.contacts.get()
+      val inbox = host.providers.friendRequests.get()
+      directory = ContactsActivity(host, contacts, inbox, {}, { _, _ -> }, DirectoryExpansion(requests = true))
+      list = directory.root.tree().filterIsInstance<RecyclerListView>().first()
+      host.addContentView(directory.root, android.view.ViewGroup.LayoutParams(-1, -1))
+      cleanup = {
+        directory.close()
+        contacts.close()
+        inbox.close()
       }
+      directory.requests(FriendRequestState((1L..80L).map {
+        PendingFriendRequest(PendingRequestData(it, 7, 1, null, 1, it), null)
+      }, DirectoryPhase.READY))
     }
+    awaitView("inline actions") {
+      list.adapter?.itemCount == 83 && list.text(getString(R.string.friend_requests_ignore)) != null
+    }
+    onActivity { host ->
+      val ignore = checkNotNull(list.text(host.getString(R.string.friend_requests_ignore)))
+      val actions = ignore.parent as android.view.ViewGroup
+      assertSame(ignore, actions.getChildAt(0))
+      assertEquals(host.getString(R.string.friend_requests_reject), actions.getChildAt(1).contentDescription)
+      assertEquals(host.getString(R.string.friend_requests_accept), actions.getChildAt(2).contentDescription)
+      (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(42, 0)
+    }
+    awaitView("pinned New Friends") {
+      list.text(getString(R.string.contacts_new_friends)) == null &&
+        directory.root.text(getString(R.string.contacts_new_friends))?.isShown == true
+    }
+    onActivity { host ->
+      val title = checkNotNull(directory.root.text(host.getString(R.string.contacts_new_friends)))
+      assertTrue((title.parent as View).performClick())
+    }
+    awaitView("three headers after collapse") { list.adapter?.itemCount == 3 }
+    onActivity { cleanup() }
   }
 }

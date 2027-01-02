@@ -1,6 +1,7 @@
 package io.github.kerynex.android.modules.search
 
 import android.animation.ValueAnimator
+import io.github.kerynex.android.modules.theme.isNightMode
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.view.View
@@ -75,7 +76,7 @@ class SearchTransitionTest {
         }
         val color = (bar.background as ColorDrawable).color
         assertTrue(3.0 <= ColorUtils.calculateContrast(editor.currentHintTextColor, color))
-        when (elapsed) {
+        if (context.isNightMode) assertEquals(context.colors.elevatedSurface, color) else when (elapsed) {
           90, 180  -> assertEquals(revealed, color)
           210      -> assertTrue(revealed != color && context.colors.searchSurface != color)
           280, 620 -> assertEquals(context.colors.searchSurface, color)

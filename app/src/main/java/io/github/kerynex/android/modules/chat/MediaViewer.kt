@@ -40,11 +40,11 @@ internal class MediaViewer(viewport: View?, private val open: (BaseActivity) -> 
   }
 
   fun play(resolve: suspend () -> String) {
-    open(PreviewPage(PreviewKind.AUDIO, resolve))
+    open(PreviewActivity(PreviewKind.AUDIO, resolve))
   }
 
   fun show(source: View?, video: Boolean, resolve: suspend () -> String) {
-    val page = PreviewPage(if (video) PreviewKind.VIDEO else PreviewKind.IMAGE, resolve)
+    val page = PreviewActivity(if (video) PreviewKind.VIDEO else PreviewKind.IMAGE, resolve)
     val content = viewport
     // Decide before the keyboard closes. A clipped opening must also return normally.
     if (null != source && source.canShare(content)) {
@@ -78,7 +78,7 @@ private fun View.canShare(viewport: WeakReference<View>?): Boolean {
 
 private enum class PreviewKind { IMAGE, VIDEO, AUDIO }
 
-private class PreviewPage(private val kind: PreviewKind, private val resolve: suspend () -> String) : BaseActivity("preview") {
+private class PreviewActivity(private val kind: PreviewKind, private val resolve: suspend () -> String) : BaseActivity("preview") {
   override val fullscreen = PreviewKind.AUDIO != kind
   private var player: ExoPlayer? = null
   private var ticker: Job? = null

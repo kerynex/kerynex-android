@@ -41,6 +41,8 @@ jobs:
           repository: kerynex/kerynex-proto
           ref: 1d6e06450aeecd791eeaaf7f7b98bc5c04629b17
           path: kerynex-proto
+      - name: Check Kotlin UI structure
+        run: python3 scripts/check-ui-structure.py
       - name: Verify bundled protocol sources
         run: |
           for item in api shared buf.yaml buf.lock; do

@@ -23,7 +23,7 @@ import io.github.kerynex.android.modules.theme.colors
 import io.github.kerynex.android.modules.theme.isNightMode
 import io.github.kerynex.android.widgets.*
 
-internal class MePage(
+internal class MeActivity(
   private val context: Context,
   private val logout: ProgressButton,
   private val navigate: (String) -> Unit,

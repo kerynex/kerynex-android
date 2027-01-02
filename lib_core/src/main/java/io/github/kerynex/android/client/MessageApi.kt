@@ -125,7 +125,7 @@ class MessageApi @Inject constructor(
       .requireMessage()
   }
 
-  suspend fun recallMessage(conversationId: Long, messageId: Long) {
+  suspend fun recallMessage(conversationId: Long, messageId: Long, session: NotificationSession) {
     apiClientFactory.createClients()
       .messages
       .recallMessage(
@@ -133,7 +133,7 @@ class MessageApi @Inject constructor(
           .setConversationId(conversationId)
           .setMessageId(messageId)
           .build(),
-        headers = headers.current()
+        headers = headers.forSession(session)
       )
       .requireMessage()
   }

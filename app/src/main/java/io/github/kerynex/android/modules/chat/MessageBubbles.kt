@@ -217,6 +217,7 @@ internal class MessageBubbles(
     }
     val own = appearance.own
     val shell = MessageBubble(host)
+    if (remote != null && !remote.recalled) shell.remoteId = remote.data.messageId
     val bubble = shell.body
     item.replyToMessageId?.let { id ->
       val preview = item.replyPreview

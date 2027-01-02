@@ -292,9 +292,17 @@ class MessageManager @Inject constructor(
     localDataStore.editMessage(conversationId, messageId, text, resolved)
   }
 
-  suspend fun recallMessage(conversationId: Long, messageId: Long) {
-    messageApi.recallMessage(conversationId, messageId)
-    localDataStore.recallMessage(conversationId, messageId)
+  suspend fun recallMessage(
+    conversationId: Long,
+    messageId: Long,
+    session: NotificationSession = checkNotNull(NotificationSession.current(secureStorage))
+  ) {
+    messageApi.recallMessage(conversationId, messageId, session)
+    currentCoroutineContext().ensureActive()
+    synchronized(secureStorage) {
+      check(session.matches(secureStorage))
+      localDataStore.recallMessage(conversationId, messageId)
+    }
   }
 
   suspend fun deleteMessages(

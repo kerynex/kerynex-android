@@ -7,7 +7,6 @@ import androidx.core.view.ViewCompat
 import io.github.kerynex.android.R
 import io.github.kerynex.android.ktv.dpf
 import io.github.kerynex.android.onMain
-import io.github.kerynex.android.text
 import io.github.kerynex.android.tree
 import io.github.kerynex.android.widgets.ACTION_BAR_ELEVATION
 import org.junit.Assert.*
@@ -15,33 +14,22 @@ import org.junit.Test
 
 class ContactsBarTest {
   @Test
-  fun inboxBadgeUsesOverflowAndClearsAlongsideTheHomeDot() = onMain { context ->
-    var opened = false
+  fun countsStayLeftAlignedAndTheBadgeTracksTheFilteredInbox() = onMain { context ->
     val tab = TextView(context)
     val dot = ContactsDot(tab)
-    dot.update(100)
-    val header = ContactsBar(context, { opened = true }, {})
-    header.requests(dot.count)
-    assertNotNull(header.root.text(context.getString(R.string.unread_overflow)))
-    val inbox = header.root.tree()
-      .filterIsInstance<ImageButton>()
-      .first { context.getString(R.string.contacts_friend_requests) == it.contentDescription }
-    for (count in listOf(1, 99, 100, 0)) {
-      dot.update(count)
-      header.requests(count)
-      assertEquals(count, dot.count)
-      assertEquals(ViewCompat.getStateDescription(tab), ViewCompat.getStateDescription(inbox))
-      if (0 < count) {
-        val label = if (99 < count) { context.getString(R.string.unread_overflow) } else { count.toString() }
-        assertEquals(context.getString(R.string.contacts_pending_count, count), ViewCompat.getStateDescription(inbox))
-        assertEquals(View.VISIBLE, checkNotNull(header.root.text(label)).visibility)
-      } else {
-        assertNull(ViewCompat.getStateDescription(inbox))
-        assertNull(header.root.text(context.getString(R.string.unread_overflow)))
-      }
+    val section = DirectorySection(context, R.string.contacts_new_friends,
+      io.github.kerynex.android.widgets.Glyph.ADD_FRIEND, false) {}
+    val count = section.root.getChildAt(0) as TextView
+    for (n in listOf(0, 1, 99999)) {
+      section.count(n)
+      dot.update(n)
+      assertEquals(n.toString(), count.text.toString())
+      assertEquals(n, dot.count)
+      assertEquals(n == 0, ViewCompat.getStateDescription(tab) == null)
+      assertTrue(count.minWidth >= count.paint.measureText("99999"))
     }
-    assertTrue(inbox.performClick())
-    assertTrue(opened)
+    assertTrue(section.root.performClick())
+    assertTrue(section.expanded)
     dot.close()
   }
 
@@ -58,6 +46,7 @@ class ContactsBarTest {
       .filterIsInstance<ImageButton>()
       .toList()
     assertEquals(2, buttons.size)
+    assertTrue(buttons.any { context.getString(R.string.group_chats_create) == it.contentDescription })
     val action = buttons.single { context.getString(R.string.contacts_add_friend) == it.contentDescription }
     assertTrue(action.performClick())
     assertTrue(added)

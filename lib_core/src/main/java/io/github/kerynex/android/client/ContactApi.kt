@@ -19,7 +19,7 @@ import io.github.kerynex.android.core.AccountType
 import io.github.kerynex.android.core.ContactData
 import io.github.kerynex.android.core.NotificationSession
 import io.github.kerynex.android.core.PendingRequestData
-import io.github.kerynex.android.core.PendingRequestPage
+import io.github.kerynex.android.core.PendingRequestBatch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -158,7 +158,7 @@ class ContactApi @Inject constructor(
       .requireMessage()
   }
 
-  internal suspend fun listPendingRequests(beforeTime: Long?, limit: Int, session: NotificationSession): PendingRequestPage {
+  internal suspend fun listPendingRequests(beforeTime: Long?, limit: Int, session: NotificationSession): PendingRequestBatch {
     val response = apiClientFactory.createClients()
       .contacts
       .listPendingRequests(
@@ -171,7 +171,7 @@ class ContactApi @Inject constructor(
         headers = headers.forSession(session)
       )
       .requireMessage()
-    return PendingRequestPage(
+    return PendingRequestBatch(
       items = response.itemsList.map { it.toData() },
       users = response.usersList.map { it.toRelatedContactData() },
       hasMore = response.hasMore

@@ -4,7 +4,7 @@ import com.api.v1.*
 import io.github.kerynex.android.client.*
 import io.github.kerynex.android.core.ReactionConfig
 import io.github.kerynex.android.core.Reactor
-import io.github.kerynex.android.core.ReactorPage
+import io.github.kerynex.android.core.ReactorBatch
 import io.github.kerynex.android.local.LocalDataStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,7 +47,7 @@ class ReactionManager @Inject constructor(
     }
   }
 
-  suspend fun reactors(conversationId: Long, messageId: Long, emoji: String, after: Int = 0): ReactorPage {
+  suspend fun reactors(conversationId: Long, messageId: Long, emoji: String, after: Int = 0): ReactorBatch {
     val request = ListMessageReactorsRequest.newBuilder()
       .setConversationId(conversationId)
       .setMessageId(messageId)
@@ -59,7 +59,7 @@ class ReactionManager @Inject constructor(
       .messages
       .listMessageReactors(request, headers.current())
       .requireMessage()
-    return ReactorPage(
+    return ReactorBatch(
       result.usersList.map { Reactor(it.userId, it.username, it.nickname) },
       result.nextUserId,
       result.hasMore

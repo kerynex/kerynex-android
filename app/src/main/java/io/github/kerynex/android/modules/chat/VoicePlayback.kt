@@ -27,7 +27,7 @@ internal class VoicePlayback(
         val playing = active?.view === view
         stop()
         if (!playing && view.isAttachedToWindow && scope.isActive && prepare()) {
-          val session = Session(view, audio)
+          val session = Session(this, view, audio)
           active = session
           session.job.start()
         }
@@ -57,25 +57,29 @@ internal class VoicePlayback(
   }
 
   // Each request owns its player. A late download cannot take over a newly selected bubble.
-  private inner class Session(val view: VoiceMessageView, private val audio: MessageContent.Audio) {
+  private class Session(playback: VoicePlayback, target: VoiceMessageView, private val audio: MessageContent.Audio) {
+    private val owner = java.lang.ref.WeakReference(playback)
+    private val bubble = java.lang.ref.WeakReference(target)
+    val view get() = bubble.get()
     private var player: ExoPlayer? = null
     private var seeking = false
     private var duration = audio.durationMs.coerceAtLeast(1)
 
-    val job = scope.launch(start = CoroutineStart.LAZY) {
+    val job = playback.scope.launch(start = CoroutineStart.LAZY) {
       var failed = false
       val loading = launch {
         delay(140.milliseconds)
-        view.loading()
+        view?.loading()
       }
       try {
-        val uri = resolve(audio.fileId)
+        val uri = owner.get()?.resolve?.invoke(audio.fileId) ?: return@launch
         ensureActive()
         val attributes = AudioAttributes.Builder()
           .setUsage(C.USAGE_MEDIA)
           .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
           .build()
-        val voice = ExoPlayer.Builder(view.context.applicationContext)
+        val context = view?.context?.applicationContext ?: return@launch
+        val voice = ExoPlayer.Builder(context)
           .setAudioAttributes(attributes, true)
           .setHandleAudioBecomingNoisy(true)
           .build()
@@ -99,7 +103,7 @@ internal class VoicePlayback(
             if (voice.duration in 1L..Int.MAX_VALUE.toLong()) {
               duration = voice.duration.toInt()
             }
-            view.playing(voice.currentPosition.toInt(), duration)
+            view?.playing(voice.currentPosition.toInt(), duration) ?: break
           }
           delay(80.milliseconds)
         }
@@ -121,7 +125,7 @@ internal class VoicePlayback(
     fun seek(position: Int) {
       val voice = player ?: return
       if (position >= duration) {
-        stop()
+        owner.get()?.stop()
         return
       }
       seeking = false
@@ -130,13 +134,12 @@ internal class VoicePlayback(
     }
 
     fun finish(failed: Boolean) {
-      if (active !== this) {
-        return
-      }
-      active = null
       player?.release()
       player = null
-      view.reset(failed)
+      val playback = owner.get() ?: return
+      if (playback.active !== this) return
+      playback.active = null
+      view?.reset(failed)
     }
   }
 }

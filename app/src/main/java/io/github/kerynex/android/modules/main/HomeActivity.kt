@@ -27,7 +27,7 @@ import io.github.kerynex.android.core.*
 import io.github.kerynex.android.modules.agents.AgentList
 import io.github.kerynex.android.modules.agents.AgentsPresenter
 import io.github.kerynex.android.modules.contacts.ContactsDot
-import io.github.kerynex.android.modules.contacts.ContactsPage
+import io.github.kerynex.android.modules.contacts.ContactsActivity
 import io.github.kerynex.android.modules.contacts.DirectoryExpansion
 import io.github.kerynex.android.modules.conversations.*
 import io.github.kerynex.android.modules.profile.ProfilePresenter
@@ -51,10 +51,12 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
   private val directory by lazy { own(providers.contacts.get()) }
+  private val inbox by lazy { own(providers.friendRequests.get()) }
+  private var pending = io.github.kerynex.android.modules.friends.FriendRequestState()
   private lateinit var contactsDot: ContactsDot
-  private var contactsPage: ContactsPage? = null
-  private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection)
-  private var me: MePage? = null
+  private var contactsPage: ContactsActivity? = null
+  private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection, requests = Routes.FRIEND_REQUESTS == restoredSection)
+  private var me: MeActivity? = null
   private var preview: Pair<Context, String>? = null
   private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
   private var cacheBytes: Long? = null
@@ -121,20 +123,21 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       }
     }
     // The bottom bar is visible before the directory page is ever inflated.
-    watch(directory.pendingCount) { count ->
-      contactsDot.update(count)
-      contactsPage?.requests(count)
+    watch(inbox.decisionFailures) { notice(getString(it)) }
+    watch(inbox.uiState) { state ->
+      pending = state
+      contactsDot.update(state.items.size)
+      contactsPage?.requests(state)
     }
     val pages = listOf(
       lazy {
-        Chats()
-          .create()
+        createChats()
       },
       lazy {
-        val page = ContactsPage(host, directory, ::navigateTo, ::presentActivity, directoryExpansion)
+        val page = ContactsActivity(host, directory, inbox, ::navigateTo, ::presentActivity, directoryExpansion)
         contactsPage = page
         page.retainControls(::retainControl)
-        page.requests(contactsDot.count)
+        page.requests(pending)
         watch(directory.contacts, page::contacts)
         watch(directory.groups, page::groups)
         page.root
@@ -147,7 +150,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     pager.adapter = TabAdapter(pages)
     pager.registerOnPageChangeCallback(selection)
     val initial = restoredTab ?: when (restoredSection) {
-      Routes.GROUP_CHATS -> 1
+      Routes.GROUP_CHATS, Routes.FRIEND_REQUESTS -> 1
       Routes.AGENT_SEARCH,
       Routes.AGENT_ADMIN -> 2
       Routes.SETTINGS    -> 3
@@ -162,6 +165,12 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
         this.grow(stage)
         this.put(bar)
       }
+  }
+
+  fun openRequests() {
+    directoryExpansion = directoryExpansion.copy(requests = true)
+    switchTo(1)
+    contactsPage?.showRequests()
   }
 
   private fun switchTo(index: Int) {
@@ -271,157 +280,148 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     }
   }
 
-  private inner class Chats {
-    private val rows = RowsAdapter()
-
-    fun create() = with(host) {
-      val presenter = own(providers.conversationList.get())
-      watch(presenter.deleteFailures) { notice(getString(it)) }
-      val list = items()
-        .apply { this.adapter = rows }
-      retainControl(R.id.home_chats_list, list)
-      list.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
-        override fun onScrollStateChanged(recyclerView: androidx.recyclerview.widget.RecyclerView, newState: Int) {
-          if (androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE != newState) {
-            swipes.close()
-          }
+  private fun createChats() = with(host) {
+    val rows = RowsAdapter()
+    val presenter = own(providers.conversationList.get())
+    watch(presenter.deleteFailures) { notice(getString(it)) }
+    val list = items()
+      .apply { this.adapter = rows }
+    retainControl(R.id.home_chats_list, list)
+    list.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+      override fun onScrollStateChanged(recyclerView: androidx.recyclerview.widget.RecyclerView, newState: Int) {
+        if (androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE != newState) {
+          swipes.close()
+        }
+      }
+    })
+    val refresh = MessageRefreshLayout(host)
+      .apply {
+        this.setColorSchemeColors(colors.primary)
+        this.setOnRefreshListener(presenter::refresh)
+        this.addView(list)
+      }
+    val body = list.withLoadingBackground(refresh)
+    list.showLoading(true)
+    val title = searchTitle(R.string.app_name)
+    val header = searchBar(title, list, R.string.search_placeholder) { SearchActivity(usersOnly = false) }
+    watch(own(providers.connection.get()).connectionStatus) { value ->
+      val key = when (value) {
+        ConnectionStatus.CONNECTING   -> R.string.status_connecting
+        ConnectionStatus.RECONNECTING -> R.string.status_reconnecting
+        ConnectionStatus.DISCONNECTED -> R.string.status_disconnected
+        else                          -> R.string.app_name
+      }
+      val caption = caption(key)
+      title.run {
+        setTag(R.id.localized_text, caption)
+        text = caption
+      }
+    }
+    watch(presenter.uiState) { state ->
+      val phase = resolveConversationListPhase(state)
+      refresh.isRefreshing = state.isPullRefreshing && state.conversations.isNotEmpty()
+      list.showLoading(ConversationListPhase.LOADING == phase)
+      when (phase) {
+        ConversationListPhase.ERROR -> list.emptyState(
+          R.drawable.ic_ms_forum, R.string.conversations_refresh_failed, R.string.retry, action = presenter::refresh
+        )
+        ConversationListPhase.EMPTY -> list.emptyState(
+          R.drawable.ic_ms_forum, R.string.conversations_empty, R.string.conversations_empty_desc
+        ) {
+          open(Routes.searchRoute(Routes.SEARCH_TAB_USERS))
+        }
+        else                        -> Unit
+      }
+      rows.submitRows(buildList {
+        if (null != state.error && state.conversations.isNotEmpty()) {
+          add(ListRow("retry", state.error) {
+            entry(caption(R.string.conversations_refresh_failed), suffix = action(caption(R.string.retry), click = presenter::refresh))
+          })
+        }
+        state.conversations.forEach { item ->
+          add(ListRow(item.conversationId, item) { conversation(item, presenter) })
+        }
+        if (state.conversations.isNotEmpty() && state.hasMore) {
+          add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
+            if (state.isLoadingMore) {
+              FrameLayout(host)
+                .apply { this.addView(loadingIndicator(), FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER)) }
+            } else {
+              val label = if (state.loadMoreFailed) R.string.conversations_load_more_retry else R.string.conversations_load_more
+              action(caption(label), click = presenter::loadMore)
+            }
+          })
         }
       })
-      val refresh = MessageRefreshLayout(host)
-        .apply {
-          this.setColorSchemeColors(colors.primary)
-          this.setOnRefreshListener(presenter::refresh)
-          this.addView(list)
-        }
-      val body = list.withLoadingBackground(refresh)
-      list.showLoading(true)
-      val title = searchTitle(R.string.app_name)
-      val header = searchBar(title, list, R.string.search_placeholder) { SearchActivity(usersOnly = false) }
-      watch(own(providers.connection.get()).connectionStatus) { value ->
-        val key = when (value) {
-          ConnectionStatus.CONNECTING   -> R.string.status_connecting
-          ConnectionStatus.RECONNECTING -> R.string.status_reconnecting
-          ConnectionStatus.DISCONNECTED -> R.string.status_disconnected
-          else                          -> R.string.app_name
-        }
-        val caption = caption(key)
-        title.run {
-          setTag(R.id.localized_text, caption)
-          text = caption
-        }
-      }
-      watch(presenter.uiState) { state ->
-        val phase = resolveConversationListPhase(state)
-        refresh.isRefreshing = state.isPullRefreshing && state.conversations.isNotEmpty()
-        list.showLoading(ConversationListPhase.LOADING == phase)
-        when (phase) {
-          ConversationListPhase.ERROR -> list.emptyState(
-            R.drawable.ic_ms_forum, R.string.conversations_refresh_failed, R.string.retry, action = presenter::refresh
-          )
-          ConversationListPhase.EMPTY -> list.emptyState(
-            R.drawable.ic_ms_forum, R.string.conversations_empty, R.string.conversations_empty_desc
-          ) {
-            open(Routes.searchRoute(Routes.SEARCH_TAB_USERS))
-          }
-          else                        -> Unit
-        }
-        rows.submitRows(buildList {
-          if (null != state.error && state.conversations.isNotEmpty()) {
-            add(ListRow("retry", state.error) {
-              entry(caption(R.string.conversations_refresh_failed), suffix = action(caption(R.string.retry), click = presenter::refresh))
-            })
-          }
-          state.conversations.forEach { item ->
-            add(ListRow(item.conversationId, item) { conversation(item, list, presenter) })
-          }
-          if (state.conversations.isNotEmpty() && state.hasMore) {
-            add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
-              if (state.isLoadingMore) {
-                FrameLayout(host)
-                  .apply { this.addView(loadingIndicator(), FrameLayout.LayoutParams(40.dpi, 40.dpi, Gravity.CENTER)) }
-              } else {
-                val label = if (state.loadMoreFailed) R.string.conversations_load_more_retry else R.string.conversations_load_more
-                action(caption(label), click = presenter::loadMore)
-              }
-            })
-          }
-        })
-      }
-      list.setPadding(0, 0, 0, 88.dpi)
-      column()
-        .apply {
-          this.put(header)
-          this.grow(body
-            .apply {
-              this@HomeActivity.menu = FloatingMenu(
-                stage, this, list, ::scan,
-                onFriend = { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) },
-                onGroup = { open(Routes.CREATE_GROUP) }
-              )
-              refresh.menu = menu
-            })
-        }
     }
+    list.setPadding(0, 0, 0, 88.dpi)
+    column()
+      .apply {
+        this.put(header)
+        this.grow(body
+          .apply {
+            this@HomeActivity.menu = FloatingMenu(
+              stage, this, list, ::scan,
+              onFriend = { open(Routes.searchRoute(Routes.SEARCH_TAB_USERS)) },
+              onGroup = { open(Routes.CREATE_GROUP) }
+            )
+            refresh.menu = menu
+          })
+      }
+  }
 
-    private fun conversation(item: ConversationData, list: RecyclerListView, presenter: ConversationListPresenter) = with(host) {
-      val title = item.displayTitle(host)
-      val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
-      val end = column()
-        .apply {
-          this.gravity = Gravity.END
-          this.put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
-          if (0 < item.unreadCount) {
-            val count = if (99 < item.unreadCount) getString(R.string.unread_overflow) else item.unreadCount.toString()
-            this.put(label(count, 12, colors.onPrimary, true)
-              .center()
-              .apply {
-                this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
-                this.minWidth = 22.dpi
-                this.pad(6, 4)
-              }, WRAP_CONTENT, gap = 4)
-          } else if (item.isMuted) {
-            this.put(label(caption(R.string.conversations_muted), 12, colors.secondary), gap = 4)
-          }
-        }
-      val conversationId = item.conversationId
-      val swipe = ConversationSwipeRow(host)
-        .apply { this.tag = conversationId }
-      val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end, renderEmoji = true)
-        .apply {
-          this.press(colors.surface, 0) {
-            // Start with the title and avatar already on screen while the local chat opens.
-            val chat = ChatActivity(conversationId, 0L, title, item.avatarURL)
-              .apply {
-                this.originReady = { rows.ready(list) }
-                this.origin = { rows.attachedRow(list, conversationId) }
-              }
-            presentActivity(chat, swipe)
-          }
-        }
-      swipe.bind(row, swipes) {
-        if (isCurrentPage() && swipe.isAttachedToWindow) {
-          val clear = CheckBox(host)
-            .apply { this.setText(R.string.conversation_delete_clear) }
-          show(
-            AlertDialog.Builder(host)
-              .setTitle(getString(R.string.conversation_delete_title, title))
-              .setMessage(R.string.conversation_delete_note)
-              .setView(column()
-                .apply {
-                  this.pad(20, 4)
-                  this.put(clear)
-                })
-              .setNegativeButton(R.string.cancel, null)
-              .setPositiveButton(R.string.chat_action_delete) { _, _ ->
-                if (isCurrentPage()) {
-                  presenter.deleteConversation(conversationId, clear.isChecked)
-                }
-              }
-          )
+  private fun conversation(item: ConversationData, presenter: ConversationListPresenter) = with(host) {
+    val title = item.displayTitle(host)
+    val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
+    val end = column()
+      .apply {
+        this.gravity = Gravity.END
+        this.put(label(time, 12, colors.onSurfaceVariant), WRAP_CONTENT)
+        if (0 < item.unreadCount) {
+          val count = if (99 < item.unreadCount) getString(R.string.unread_overflow) else item.unreadCount.toString()
+          this.put(label(count, 12, colors.onPrimary, true)
+            .center()
+            .apply {
+              this.background = box(if (item.isMuted) colors.secondary else colors.primary, 18)
+              this.minWidth = 22.dpi
+              this.pad(6, 4)
+            }, WRAP_CONTENT, gap = 4)
+        } else if (item.isMuted) {
+          this.put(label(caption(R.string.conversations_muted), 12, colors.secondary), gap = 4)
         }
       }
-      swipe
+    val conversationId = item.conversationId
+    val swipe = ConversationSwipeRow(host)
+      .apply { this.tag = conversationId }
+    val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end, renderEmoji = true)
+      .apply {
+        this.press(colors.surface, 0) {
+          presentActivity(ChatActivity(conversationId, 0L, title, item.avatarURL))
+        }
+      }
+    swipe.bind(row, swipes) {
+      if (isCurrentPage() && swipe.isAttachedToWindow) {
+        val clear = CheckBox(host)
+          .apply { this.setText(R.string.conversation_delete_clear) }
+        show(
+          AlertDialog.Builder(host)
+            .setTitle(getString(R.string.conversation_delete_title, title))
+            .setMessage(R.string.conversation_delete_note)
+            .setView(column()
+              .apply {
+                this.pad(20, 4)
+                this.put(clear)
+              })
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.chat_action_delete) { _, _ ->
+              if (isCurrentPage()) {
+                presenter.deleteConversation(conversationId, clear.isChecked)
+              }
+            }
+        )
+      }
     }
+    swipe
   }
 
   private fun createDiscover(): View = with(host) {
@@ -474,7 +474,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private fun createMe(): View {
     val account = own(providers.profile.get())
     profile = account
-    val page = MePage(
+    val page = MeActivity(
       host,
       logoutButton(allDevices = false),
       navigate = ::navigateTo,
@@ -522,7 +522,6 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     preview = null
     bar.refreshTranslations()
     contactsDot.update(contactsDot.count)
-    contactsPage?.requests(contactsDot.count)
     contactsPage?.translate()
     updateMe()
   }

@@ -1,5 +1,7 @@
 package io.github.kerynex.android.modules.friends
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.kerynex.android.R
 import io.github.kerynex.android.base.Presenter
 import io.github.kerynex.android.core.AppEventBus
@@ -10,75 +12,76 @@ import io.github.kerynex.android.modules.contacts.DirectoryPhase
 import io.github.kerynex.android.modules.contacts.DirectoryRefresh
 import io.github.kerynex.android.widgets.businessErrorResource
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class RequestPage(
-  val next: Long? = null,
-  val phase: DirectoryPhase = DirectoryPhase.READY
-)
+// Ignore is local to one service, account and request, including after a restart.
+internal class IgnoredRequests(context: Context, server: String, owner: Int) {
+  private val prefs = context.getSharedPreferences("ignored_requests", Context.MODE_PRIVATE)
+  private val key = "$server#$owner"
+  private val lock = Mutex()
+  val ids = MutableStateFlow(prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet())
+
+  suspend fun add(id: Long) = lock.withLock {
+    val next = ids.value + id
+    check(prefs.edit().putStringSet(key, next.map { it.toString() }.toSet()).commit())
+    ids.value = next
+  }
+}
 
 internal data class FriendRequestState(
-  val items: List<PendingFriendRequest>,
-  val phase: DirectoryPhase,
-  val page: RequestPage,
-  val answering: Set<Long>
+  val items: List<PendingFriendRequest> = emptyList(),
+  val phase: DirectoryPhase = DirectoryPhase.LOADING,
+  val answering: Set<Long> = emptySet()
 )
 
 class FriendRequestsPresenter @Inject constructor(
   private val contactManager: ContactManager,
   appEventBus: AppEventBus,
+  @ApplicationContext context: Context,
   storage: SecureStorage
 ) : Presenter() {
   private val directory = DirectoryRefresh(scope, appEventBus, storage)
   private val failures = Channel<Int>(Channel.CONFLATED)
   internal val decisionFailures = failures.receiveAsFlow()
   private val answering = MutableStateFlow(emptySet<Long>())
-  private val pagination = Mutex()
-  private val page = MutableStateFlow(RequestPage())
+  private val ignored = scope.async(Dispatchers.IO) {
+    IgnoredRequests(context, storage.getApiBaseURL().orEmpty(), storage.getUserId())
+  }
   private val refreshes = directory.refreshes(directory.peopleUpdates) { session ->
-    pagination.withLock {
-      val next = contactManager.fetchPendingPage(session)
-      val shown = page.value.next
-      // A new request at the top must not collapse older pages while the user reads them.
-      page.value = RequestPage(if (null != next && null != shown) minOf(next, shown) else next)
-    }
+    // Follow the exclusive cursor to count the entire inbox, even while folded.
+    var before: Long? = null
+    do {
+      before = contactManager.fetchPendingPage(session, before)
+    } while (before != null)
   }
 
-  // The inbox and Home badge use the same committed snapshot, including when offline.
   internal val uiState = combine(
-    contactManager.observePendingInbox(), refreshes, page, answering
-  ) { requests, phase, current, busy ->
-    val cursor = current.next
-    val visible = if (null == cursor) requests else requests.takeWhile { it.request.createdAt >= cursor }
-    FriendRequestState(visible, phase, current, busy)
+    contactManager.observePendingInbox(), refreshes, flow { emitAll(ignored.await().ids) }, answering
+  ) { requests, phase, hidden, busy ->
+    FriendRequestState(requests.filterNot { it.request.requestId in hidden }, phase, busy)
   }
 
-  fun loadRequests() {
-    directory.refreshContacts()
-  }
+  fun loadRequests() = directory.refreshContacts()
 
-  fun loadMore() {
-    val before = page.value.next ?: return
-    if (DirectoryPhase.LOADING == page.value.phase) {
-      return
-    }
+  fun ignoreRequest(id: Long) {
+    if (id in answering.value) return
+    answering.value += id
     scope.launch {
-      pagination.withLock {
-        if (before != page.value.next) {
-          return@withLock
-        }
-        page.value = RequestPage(before, DirectoryPhase.LOADING)
-        var next: Long? = null
-        val result = directory.execute { session ->
-          next = contactManager.fetchPendingPage(session, before)
-        }
-        page.value = if (DirectoryPhase.READY == result) RequestPage(next) else RequestPage(before, result)
+      try {
+        val result = directory.execute { ignored.await().add(id) }
+        if (result != DirectoryPhase.READY) failures.send(R.string.request_error)
+      } finally {
+        answering.value -= id
       }
     }
   }

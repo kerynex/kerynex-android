@@ -2,7 +2,7 @@ package io.github.kerynex.android.core
 
 data class PendingFriendRequest(val request: PendingRequestData, val sender: ContactData?)
 
-internal data class PendingRequestPage(
+internal data class PendingRequestBatch(
   val items: List<PendingRequestData>,
   val users: List<ContactData>,
   val hasMore: Boolean

@@ -181,7 +181,7 @@ class GatewayClient @Inject constructor(
       return
     }
     try {
-      val callback = RouteObserver(manager.activeNetwork)
+      val callback = RouteObserver(this, manager.activeNetwork)
       manager.registerDefaultNetworkCallback(callback)
       observer = callback
     } catch (x: Throwable) {
@@ -189,22 +189,26 @@ class GatewayClient @Inject constructor(
     }
   }
 
-  private inner class RouteObserver(initial: Network?) : ConnectivityManager.NetworkCallback() {
+  private class RouteObserver(client: GatewayClient, initial: Network?) : ConnectivityManager.NetworkCallback() {
+    private val owner = java.lang.ref.WeakReference(client)
     private val route = GatewayRoute(initial)
 
     override fun onLost(network: Network) {
-      synchronized(this@GatewayClient) {
-        if (observer === this) {
+      val client = owner.get() ?: return
+      synchronized(client) {
+        if (client.observer === this) {
           route.lost(network)
         }
       }
     }
 
     override fun onAvailable(network: Network) {
-      synchronized(this@GatewayClient) {
-        if (observer === this && route.available(network)) {
-          scope.launch { apiClientFactory.discardIdleConnections() }
-          replace(true)
+      val client = owner.get() ?: return
+      synchronized(client) {
+        if (client.observer === this && route.available(network)) {
+          val factory = client.apiClientFactory
+          client.scope.launch { factory.discardIdleConnections() }
+          client.replace(true)
         }
       }
     }

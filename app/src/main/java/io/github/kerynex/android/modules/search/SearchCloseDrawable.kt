@@ -44,44 +44,43 @@ internal class SearchCloseDrawable(ink: Int) : Drawable() {
   }
 
   private fun rebuild() {
-    // Work along the handle. The two halves of the lens open at the opposite rim
-    // and straighten into one diagonal while the handle grows through their joint.
-    val remaining = 1f - progress
-    val reach = 1f - progress * progress
-    val joint = 1.96f * reach
+    // In handle coordinates the lens splits at A. Its opposite rim stays
+    // continuous and moves towards M. Recenter the handle as it grows.
+    val t = progress
     val arm = 8.17f
-    val chord = arm + (11.3f - arm) * remaining * remaining
-    val angle = remaining * (Math.PI / 2)
-    val sine = sin(angle)
-      .toFloat()
-    val cosine = cos(angle)
-      .toFloat()
-
-    // Two equal cubic arcs per half. Chord coordinates keep the control points
-    // finite even as the radius tends to infinity at the straight end of the morph.
-    val middleX = joint - chord * sine / (2f * (1f + cosine))
-    val middleY = chord / 2f
-    val tipX = joint - chord * sine
-    val tipY = chord * cosine
+    val a = 1.96f
+    val end = 11.15f
+    val midpoint = (a + end) / 2f
+    val center = midpoint * (1f - t)
+    val halfHandle = (end - a) / 2f * (1f - t) + arm * t
+    val chord = 11.3f * (1f - t) + arm * t
+    val back = center - (midpoint - a + 11.3f) * (1f - t)
+    val angle = (1f - t) * Math.PI / 2
+    val sine = sin(angle).toFloat()
+    val cosine = cos(angle).toFloat()
     val tangent = 2f * chord / (3f * (1f + cosine + sqrt(2f + 2f * cosine)))
+    val midX = back + chord * sine / (2f * (1f + cosine))
+    val midY = chord / 2f
+    val tipX = back + chord * sine
+    val tipY = chord * cosine
     fun half(side: Float) {
-      outline.moveTo(joint, 0f)
+      outline.moveTo(back, 0f)
       outline.cubicTo(
-        joint, side * tangent,
-        middleX + tangent * sine, side * (middleY - tangent * cosine),
-        middleX, side * middleY
+        back, side * tangent,
+        midX - tangent * sine, side * (midY - tangent * cosine),
+        midX, side * midY
       )
       outline.cubicTo(
-        middleX - tangent * sine, side * (middleY + tangent * cosine),
-        tipX + 2f * tangent * sine * cosine, side * (tipY - tangent * (cosine * cosine - sine * sine)),
+        midX + tangent * sine, side * (midY + tangent * cosine),
+        tipX - 2f * tangent * sine * cosine, side * (tipY - tangent * (cosine * cosine - sine * sine)),
         tipX, side * tipY
       )
     }
     outline.rewind()
     half(-1f)
     half(1f)
-    outline.moveTo(joint - arm * progress, 0f)
-    outline.lineTo(arm + (11.15f - arm) * reach, 0f)
+    outline.moveTo(center - halfHandle, 0f)
+    outline.lineTo(center + halfHandle, 0f)
   }
 
   override fun draw(canvas: Canvas) {
