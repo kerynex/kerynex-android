@@ -33,7 +33,6 @@ import io.github.kerynex.android.core.managers.UserManager
 import io.github.kerynex.android.ktv.widget.ActivityLayout
 import io.github.kerynex.android.modules.agents.AgentAdminActivity
 import io.github.kerynex.android.modules.chat.ChatActivity
-import io.github.kerynex.android.modules.friends.FriendRequestsActivity
 import io.github.kerynex.android.modules.groups.*
 import io.github.kerynex.android.modules.intro.IntroActivity
 import io.github.kerynex.android.modules.login.LoginActivity
@@ -350,6 +349,7 @@ class LauncherActivity : AppCompatActivity() {
     val section = when (stack.firstOrNull()) {
       Routes.AGENT_SEARCH   -> Routes.AGENT_SEARCH
       Routes.GROUP_CHATS    -> Routes.GROUP_CHATS
+      Routes.FRIEND_REQUESTS -> Routes.FRIEND_REQUESTS
       Routes.SETTINGS,
       Routes.ACCOUNT_SECURITY,
       Routes.DEVICES,
@@ -428,7 +428,10 @@ class LauncherActivity : AppCompatActivity() {
       .toIntOrNull()
       ?.let(::GroupDetailActivity)
     "search"               -> SearchActivity(route.endsWith("=users"))
-    Routes.FRIEND_REQUESTS -> FriendRequestsActivity()
+    Routes.FRIEND_REQUESTS -> {
+      if (caller is HomeActivity && caller === pages.currentActivity) caller.openRequests()
+      null
+    }
     Routes.CREATE_GROUP    -> CreateGroupActivity()
     Routes.AGENT_ADMIN     -> route.substringAfter('/')
       .toIntOrNull()

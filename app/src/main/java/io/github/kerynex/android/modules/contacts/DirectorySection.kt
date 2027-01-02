@@ -12,21 +12,35 @@ import io.github.kerynex.android.widgets.*
 
 internal class DirectorySection(
   context: Context,
-  title: Int,
-  icon: Glyph,
+  val title: Int,
+  val icon: Glyph,
   initiallyExpanded: Boolean,
-  private val changed: () -> Unit
+  private val changed: (DirectorySection) -> Unit
 ) {
   var expanded = initiallyExpanded
     private set
   private val chevron = FolderChevronDrawable(context.colors.onSurfaceVariant, expanded)
+  private val count = context.label("0", 14, context.colors.onSurfaceVariant)
+    .apply {
+      typeface = android.graphics.Typeface.MONOSPACE
+      gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+      setSingleLine()
+      minWidth = kotlin.math.ceil(paint.measureText("99999")).toInt()
+    }
+
+  fun count(value: Int) {
+    val label = value.toString()
+    if (count.text.toString() != label) count.text = label
+  }
+
   val root = context.row()
     .apply {
       this.minimumHeight = 56.dpi
       this.pad(16, 8)
       this.press(context.colors.surface, 0) { toggle() }
+      this.put(count)
       this.put(ImageView(context)
-        .apply { this.setImageDrawable(context.symbol(icon, context.colors.primary)) }, 24.dpi, 24.dpi)
+        .apply { this.setImageDrawable(context.symbol(icon, context.colors.primary)) }, 24.dpi, 24.dpi, gap = 8)
       this.grow(context.label(context.caption(title), 16, context.colors.primary, true)
         .single()
         .apply { this.setPaddingRelative(12.dpi, 0, 12.dpi, 0) })
@@ -43,11 +57,11 @@ internal class DirectorySection(
     translate()
   }
 
-  private fun toggle() {
+  fun toggle() {
     expanded = !expanded
     chevron.setExpanded(expanded, animate = true)
     translate()
-    changed()
+    changed(this)
   }
 
   fun translate() {

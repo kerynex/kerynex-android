@@ -178,7 +178,7 @@ class ConversationListLiveTest {
         val groups = R.string.contacts_group_chats
         val contacts = R.string.contacts_section_contacts
         fun branch(title: Int, expanded: Boolean, toggle: Boolean = false) {
-          val key = if (groups == title) "groups" else "contacts"
+          val key = "section-$title"
           awaitView("directory $key expanded=$expanded") {
             val list = front.tree()
               .filterIsInstance<RecyclerListView>()
@@ -199,9 +199,9 @@ class ConversationListLiveTest {
             }
             val row = item.text(getString(title))?.parent as? View ?: return@awaitView false
             val state = if (expanded) R.string.contacts_expanded else R.string.contacts_collapsed
-            val create = groups == title && list.tree()
-              .any { getString(R.string.group_chats_create) == it.contentDescription && it.isShown }
-            if (getString(state) != ViewCompat.getStateDescription(row) || (groups == title && expanded != create)) {
+            assertTrue(front.tree().any { getString(R.string.group_chats_create) == it.contentDescription && it.isShown })
+            assertFalse(list.tree().any { it is android.widget.EditText })
+            if (getString(state) != ViewCompat.getStateDescription(row)) {
               return@awaitView false
             }
             assertEquals(1, front.tree()
@@ -212,6 +212,8 @@ class ConversationListLiveTest {
             true
           }
         }
+        branch(R.string.contacts_new_friends, expanded = false, toggle = true)
+        branch(R.string.contacts_new_friends, expanded = true)
         branch(contacts, expanded = true)
         branch(groups, expanded = false, toggle = true)
         branch(groups, expanded = true)

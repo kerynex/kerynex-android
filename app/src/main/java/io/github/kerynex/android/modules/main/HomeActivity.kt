@@ -51,9 +51,11 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
   private lateinit var pager: ViewPager2
   private lateinit var bar: LinearLayout
   private val directory by lazy { own(providers.contacts.get()) }
+  private val inbox by lazy { own(providers.friendRequests.get()) }
+  private var pending = io.github.kerynex.android.modules.friends.FriendRequestState()
   private lateinit var contactsDot: ContactsDot
   private var contactsPage: ContactsActivity? = null
-  private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection)
+  private var directoryExpansion = DirectoryExpansion(groups = Routes.GROUP_CHATS == restoredSection, requests = Routes.FRIEND_REQUESTS == restoredSection)
   private var me: MeActivity? = null
   private var preview: Pair<Context, String>? = null
   private var language = io.github.kerynex.android.util.LocaleManager.SYSTEM
@@ -121,19 +123,21 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       }
     }
     // The bottom bar is visible before the directory page is ever inflated.
-    watch(directory.pendingCount) { count ->
-      contactsDot.update(count)
-      contactsPage?.requests(count)
+    watch(inbox.decisionFailures) { notice(getString(it)) }
+    watch(inbox.uiState) { state ->
+      pending = state
+      contactsDot.update(state.items.size)
+      contactsPage?.requests(state)
     }
     val pages = listOf(
       lazy {
         createChats()
       },
       lazy {
-        val page = ContactsActivity(host, directory, ::navigateTo, ::presentActivity, directoryExpansion)
+        val page = ContactsActivity(host, directory, inbox, ::navigateTo, ::presentActivity, directoryExpansion)
         contactsPage = page
         page.retainControls(::retainControl)
-        page.requests(contactsDot.count)
+        page.requests(pending)
         watch(directory.contacts, page::contacts)
         watch(directory.groups, page::groups)
         page.root
@@ -146,7 +150,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     pager.adapter = TabAdapter(pages)
     pager.registerOnPageChangeCallback(selection)
     val initial = restoredTab ?: when (restoredSection) {
-      Routes.GROUP_CHATS -> 1
+      Routes.GROUP_CHATS, Routes.FRIEND_REQUESTS -> 1
       Routes.AGENT_SEARCH,
       Routes.AGENT_ADMIN -> 2
       Routes.SETTINGS    -> 3
@@ -161,6 +165,12 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
         this.grow(stage)
         this.put(bar)
       }
+  }
+
+  fun openRequests() {
+    directoryExpansion = directoryExpansion.copy(requests = true)
+    switchTo(1)
+    contactsPage?.showRequests()
   }
 
   private fun switchTo(index: Int) {
@@ -512,7 +522,6 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     preview = null
     bar.refreshTranslations()
     contactsDot.update(contactsDot.count)
-    contactsPage?.requests(contactsDot.count)
     contactsPage?.translate()
     updateMe()
   }

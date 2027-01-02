@@ -24,6 +24,7 @@ internal enum class Glyph(val resource: Int) {
   KEYBOARD(R.drawable.ic_ms_keyboard),
   MIC(R.drawable.ic_ms_mic),
   SEND(R.drawable.ic_ms_send),
+  ACCEPT(R.drawable.ic_request_accept),
   CLOSE(R.drawable.ic_ms_close),
   DOWN(R.drawable.ic_ms_keyboard_arrow_down),
   MORE(R.drawable.ic_ms_more_vert),
