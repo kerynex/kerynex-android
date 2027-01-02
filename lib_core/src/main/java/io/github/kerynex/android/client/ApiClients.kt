@@ -6,6 +6,7 @@ internal class ApiClients(baseURL: String) {
   private val rpc = Rpc(baseURL)
   val safety = rpc
   val tasks = rpc
+  val activity = rpc
   val workspace = rpc
   val auth = AuthServiceCalls(rpc)
   val conversations = ConversationServiceCalls(rpc)

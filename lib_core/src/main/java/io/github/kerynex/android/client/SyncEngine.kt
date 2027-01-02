@@ -23,6 +23,7 @@ import org.json.JSONObject
 class SyncEngine @Inject constructor(
   private val apiClientFactory: ApiClientFactory,
   private val headers: RpcHeaders,
+  private val activity: ActivityApi,
   private val stateStore: SyncStateStore,
   private val updateDecoder: GatewayUpdateDecoder,
   private val localDataStore: LocalDataStore,
@@ -163,6 +164,10 @@ class SyncEngine @Inject constructor(
       commitSn = { stateStore.setLocalSn(it, session.id) }
     )
     if (SyncSequenceDecision.APPLY == decision && session.matches(secureStorage)) {
+      if (update.hasMessageEnvelope()) {
+        val msg = update.messageEnvelope
+        if (msg.senderId > 0 && msg.senderId != session.owner) activity.delivered(session, msg.conversationId, msg.messageId)
+      }
       // The flow may suspend. Keep that outside the credential lock.
       when (update.updateCase) {
         SnUpdate.UpdateCase.REMOVED_FROM_GROUP -> appEventBus.emitGroupExit(update.removedFromGroup.groupId)
@@ -204,6 +209,10 @@ class SyncEngine @Inject constructor(
           )
         }
       }
+      NonSnUpdate.UpdateCase.TYPING -> update.typing.run {
+        activity.hint(ActivityHint(owner, conversationId, threadRootId, userId, name, revision, expiresAt))
+      }
+      NonSnUpdate.UpdateCase.RECEIPTS_CHANGED -> activity.hint(ActivityHint(owner, update.receiptsChanged.conversationId))
       NonSnUpdate.UpdateCase.CARD_ACTION        -> Unit
       NonSnUpdate.UpdateCase.UPDATE_NOT_SET     -> Unit
     }

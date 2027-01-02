@@ -1,0 +1,9 @@
+<resources>
+  <string name="chat_typing">%1$s 正在输入…</string>
+  <string name="chat_delivered">已送达</string>
+  <string name="chat_read_by">已读</string>
+  <string name="chat_read_count">%1$d 人已读</string>
+  <string name="chat_more_readers">更多已读成员</string>
+  <string name="activity_share_typing">分享输入状态</string>
+  <string name="activity_share_read">分享已读回执</string>
+</resources>

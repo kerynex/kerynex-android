@@ -107,6 +107,39 @@ internal class NotificationSettingsActivity : BaseActivity(Routes.NOTIFICATION_S
     option(R.string.notification_preview_setting, AppSettings::notificationPreview, presenter::setPreview, R.string.notification_preview_desc)
     option(R.string.notification_friends_setting, AppSettings::notificationFriends, presenter::setFriends)
     option(R.string.notification_reactions_setting, AppSettings::notificationReactions, presenter::setReactions)
+    val api = providers.activity.get()
+    val session = api.session()
+    if (session != null) {
+      val typing = androidx.appcompat.widget.SwitchCompat(host)
+      val read = androidx.appcompat.widget.SwitchCompat(host)
+      fun save(t: Boolean? = null, r: Boolean? = null) {
+        typing.isEnabled = false
+        read.isEnabled = false
+        lifetime.launch {
+          val state = runCatching { api.settings(session, t, r) }.getOrNull()
+          if (state != null) {
+            typing.isChecked = state.typing
+            read.isChecked = state.read
+          } else {
+            if (t != null) typing.isChecked = !t
+            if (r != null) read.isChecked = !r
+            notice(getString(R.string.request_error))
+          }
+          typing.isEnabled = state != null || t != null || r != null
+          read.isEnabled = typing.isEnabled
+        }
+      }
+      typing.setOnClickListener { save(t = typing.isChecked) }
+      read.setOnClickListener { save(r = read.isChecked) }
+      for ((name, button) in listOf(R.string.activity_share_typing to typing, R.string.activity_share_read to read)) {
+        button.contentDescription = getString(name)
+        options.add(ListRow(name.toString(), name) {
+          (button.parent as? android.view.ViewGroup)?.removeView(button)
+          entry(caption(name), suffix = button) { if (button.isEnabled) button.performClick() }
+        })
+      }
+      save()
+    }
     body.showRows(options)
     val note = pushNote(configured)
     watch(client.get().features) { note.isVisible = !(it?.push ?: false) || !configured }
