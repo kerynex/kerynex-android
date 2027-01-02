@@ -26,18 +26,12 @@ import io.noties.markwon.ext.tables.TablePlugin
 import io.noties.markwon.image.ImagesPlugin
 import kotlinx.coroutines.*
 
-internal fun Context.sendReceipt(started: Long?) = ImageView(this).apply {
-  val sending = null != started
-  val description = if (sending) R.string.chat_send_state_sending else R.string.chat_send_state_sent
-  this.contentDescription = context.getString(description)
-  this.setTag(R.id.localized_description, description)
-  this.setPadding(0, 2.dpi, 0, 0)
-  if (null != started) {
-    this.setImageDrawable(SendingClockDrawable(started))
-  } else {
-    this.setImageResource(R.drawable.ic_chat_sent)
-  }
-  this.setColorFilter(context.colors.onSurfaceVariant)
+internal fun Context.sendingClock(started: Long) = ImageView(this).apply {
+  contentDescription = context.getString(R.string.chat_send_state_sending)
+  setTag(R.id.localized_description, R.string.chat_send_state_sending)
+  setPadding(0, 2.dpi, 0, 0)
+  setImageDrawable(SendingClockDrawable(started))
+  setColorFilter(context.colors.onSurfaceVariant)
 }
 
 internal fun Context.openLink(url: String) {
@@ -143,6 +137,54 @@ internal class MessageBubbles(
       .build()
   }
   private val cards = android.util.LruCache<String, CardModel>(32)
+  private val indicators = java.util.WeakHashMap<TextView, Long>()
+  var showReaders: ((Long) -> Unit)? = null
+
+  fun applyReceipts(items: Map<Long, io.github.kerynex.android.client.Receipt>) {
+    indicators.toMap().forEach { (view, id) -> paintReceipt(view, id, items[id]) }
+  }
+
+  internal fun paintReceipt(view: TextView, id: Long, receipt: io.github.kerynex.android.client.Receipt?) {
+    val read = (receipt?.readers ?: 0) > 0
+    val group = presenter.conversationId.toLong() ushr 32 == 0L
+    view.text = if (group && read) host.getString(R.string.chat_read_count, receipt?.readers) else ""
+    view.setCompoundDrawablesWithIntrinsicBounds(when {
+      group -> 0
+      read -> R.drawable.ic_chat_read
+      receipt?.delivered == true -> R.drawable.ic_chat_sent
+      else -> 0
+    }, 0, 0, 0)
+    view.compoundDrawables[0]?.mutate()?.setTint(host.colors.onSurfaceVariant)
+    view.contentDescription = when {
+      group && read -> view.text
+      read -> host.getString(R.string.chat_read_by)
+      receipt?.delivered == true -> host.getString(R.string.chat_delivered)
+      else -> host.getString(R.string.chat_send_state_sent)
+    }
+    view.setOnClickListener(null)
+    view.isClickable = false
+    if (group && read) view.setOnClickListener { showReaders?.invoke(id) }
+  }
+
+  private fun indicator(id: Long): View {
+    val view = host.label("", 12, host.colors.secondary)
+    paintReceipt(view, id, presenter.signals.receipts.value[id])
+    view.minWidth = 18.dpi
+    view.minHeight = 16.dpi
+    view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(v: View) {
+        indicators[view] = id
+        paintReceipt(view, id, presenter.signals.receipts.value[id])
+        presenter.signals.rows(indicators.values.toList())
+      }
+      override fun onViewDetachedFromWindow(v: View) {
+        indicators.remove(view)
+        presenter.signals.rows(indicators.values.toList())
+      }
+    })
+    return view
+  }
+
   private val clocks = android.util.LruCache<String, Long>(64)
 
   fun key(row: ChatTimelineItem.Message, state: ChatUiState): MessageRowKey {
@@ -295,7 +337,12 @@ internal class MessageBubbles(
       } else {
         null
       }
-      status.put(sendReceipt(started), gap = if (item.edited) 4 else 0)
+      val view = when {
+        started != null -> sendingClock(started)
+        item is ChatMessageItem.Remote && !item.recalled -> indicator(item.data.messageId)
+        else -> null
+      }
+      if (view != null) status.put(view, gap = if (item.edited) 4 else 0)
     }
     if (item.content is MessageContent.Image) {
       status.run {

@@ -24,6 +24,7 @@ import javax.inject.Inject
 import javax.inject.Provider
 
 class Providers @Inject constructor(
+  val activity: Provider<io.github.kerynex.android.client.ActivityApi>,
   val agentAdmin: AgentAdminPresenter.Factory,
   val agents: Provider<AgentsPresenter>,
   val chat: ChatPresenter.Factory,

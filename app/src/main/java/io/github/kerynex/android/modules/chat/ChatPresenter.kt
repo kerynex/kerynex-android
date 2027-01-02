@@ -134,6 +134,7 @@ internal suspend fun StateFlow<ChatUiState>.awaitScrollTarget(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatPresenter @dagger.assisted.AssistedInject constructor(
+  activity: io.github.kerynex.android.client.ActivityApi,
   private val positions: ReadingPositions,
   storage: SecureStorage,
   private val conversationManager: ConversationManager,
@@ -156,6 +157,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     fun create(conversationId: String, threadRoot: Long? = null): ChatPresenter
   }
 
+  internal val signals = ChatActivitySignals(activity, conversationId.toLong(), threadRoot ?: 0L, scope)
   val groupExited = appEventBus.watchGroupExit(scope, conversationId.toLongOrNull())
   private var visible = false
   private var entryReported = false
@@ -257,7 +259,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun visible() {
+    signals.visible()
     visible = true
+    if (threadRoot == null) scope.launch { signals.entry(entry.await()?.lastMessageId ?: 0) }
     if (threadRoot != null) return
     syncManager.activeConversationId = conversationId
     if (!entryReported) {
@@ -270,6 +274,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
   }
 
   fun hidden() {
+    signals.hidden()
     visible = false
     if (threadRoot != null) return
     if (syncManager.activeConversationId == conversationId) {
@@ -495,6 +500,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
 
   private fun scheduleMarkRead(messages: List<MessageData>) {
     if (!visible || threadRoot != null || messages.isEmpty()) return
+    signals.entry(messages.maxOf { it.messageId })
     markReadJob?.cancel()
     markReadJob = scope.launch(Dispatchers.IO) {
       val snapshot = entry.await()

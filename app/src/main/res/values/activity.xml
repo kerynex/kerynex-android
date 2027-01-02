@@ -1,0 +1,9 @@
+<resources>
+  <string name="chat_typing">%1$s typing…</string>
+  <string name="chat_delivered">Delivered</string>
+  <string name="chat_read_by">Read</string>
+  <string name="chat_read_count">%1$d read</string>
+  <string name="chat_more_readers">More readers</string>
+  <string name="activity_share_typing">Share typing</string>
+  <string name="activity_share_read">Share read receipts</string>
+</resources>

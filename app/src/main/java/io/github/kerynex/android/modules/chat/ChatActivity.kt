@@ -160,6 +160,9 @@ internal class ChatActivity(
     val bubbles = MessageBubbles(host, lifetime, presenter, reactions, media, voicePlayback, ::actions, ::export, ::mini, ::showSenderProfile, ::openThread) { id ->
       safety.source(conversationID.toLong(), id) { presenter.revealMessage(it.messageId) }
     }
+    bubbles.showReaders = { id -> showReaders(id, 0) }
+    watch(presenter.signals.receipts, bubbles::applyReceipts)
+    watch(presenter.signals.typing) { renderTitle(presenter.uiState.value.header) }
     history = ChatHistory(list, presenter, latest, loading, bubbles, lifetime) { blink ->
       if (isCurrentPage() && !deferUntilTransitionEnds(blink)) {
         blink()
@@ -229,6 +232,8 @@ internal class ChatActivity(
       val text = it.toString()
       entities = adjustTextEntities(before, text, entities)
       before = text
+      if (text.isBlank()) presenter.signals.edit(false)
+      else if (draftReady && input.hasFocus() && isCurrentPage()) presenter.signals.edit(true)
       changed = true
       refreshInput()
     }
@@ -400,7 +405,12 @@ internal class ChatActivity(
         else     -> getString(R.string.chat_conversation_fallback, conversationID)
       }
     }
-    chatTitle.emoji(if (threadRoot == null) title else getString(R.string.chat_thread_title, title))
+    val people = presenter.signals.typing.value
+    chatTitle.emoji(when {
+      people.isNotEmpty() -> getString(R.string.chat_typing, people.take(2).joinToString(", ") + if (people.size > 2) " +${people.size - 2}" else "")
+      threadRoot == null -> title
+      else -> getString(R.string.chat_thread_title, title)
+    })
     chatTitle.contentDescription = if (group) getString(R.string.chat_group_details_hint) else title
     if (!group) {
       val url = user?.avatarURL ?: state.avatarURL ?: initialAvatarURL
@@ -410,6 +420,21 @@ internal class ChatActivity(
         face.removeAllViews()
         face.addView(avatar(title, url, 40), MATCH_PARENT, MATCH_PARENT)
       }
+    }
+  }
+
+  private fun showReaders(id: Long, after: Int) {
+    lifetime.launch {
+      val page = runCatching { presenter.signals.readers(id, after) }.getOrNull()
+      if (!isCurrentPage()) return@launch
+      if (page == null) {
+        host.notice(host.getString(R.string.request_error))
+        return@launch
+      }
+      val dialog = AlertDialog.Builder(host).setTitle(R.string.chat_read_by)
+        .setMessage(page.names.joinToString("\n")).setNegativeButton(android.R.string.ok, null)
+      if (page.next > 0) dialog.setPositiveButton(R.string.chat_more_readers) { _, _ -> showReaders(id, page.next) }
+      show(dialog)
     }
   }
 
@@ -535,6 +560,7 @@ internal class ChatActivity(
       presenter.saveDraft("")
     }
     resetMode()
+    presenter.signals.edit(false)
   }
 
   private fun resetMode() {

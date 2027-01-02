@@ -191,18 +191,48 @@ class MessageBubbleTest {
       assertEquals(3, commits)
       assertEquals(listOf(second, first, old), adapter.currentList)
 
-      val clock = context.sendReceipt(android.os.SystemClock.uptimeMillis())
-      val check = context.sendReceipt(null)
+      val clock = context.sendingClock(android.os.SystemClock.uptimeMillis())
+      val check = checkNotNull(context.getDrawable(R.drawable.ic_chat_sent))
       assertTrue(clock.drawable is SendingClockDrawable)
-      assertFalse(check.drawable is SendingClockDrawable)
+      assertFalse(check is SendingClockDrawable)
       assertEquals(18.dpi, clock.drawable.intrinsicWidth)
       assertEquals(14.dpi, clock.drawable.intrinsicHeight)
-      assertEquals(clock.drawable.intrinsicWidth, check.drawable.intrinsicWidth)
-      assertEquals(clock.drawable.intrinsicHeight, check.drawable.intrinsicHeight)
+      assertEquals(clock.drawable.intrinsicWidth, check.intrinsicWidth)
+      assertEquals(clock.drawable.intrinsicHeight, check.intrinsicHeight)
       assertEquals(context.getString(R.string.chat_send_state_sending), clock.contentDescription)
-      assertEquals(context.getString(R.string.chat_send_state_sent), check.contentDescription)
     } finally {
       job.cancel()
+    }
+  }
+
+  @Test
+  fun privateDeliveryNeedsDeviceEvidenceAndReadHasPrecedence() = onHost {
+    onActivity { host ->
+      val presenter = host.providers.chat.create("920001000009")
+      val reactions = host.providers.reactions.get()
+      val job = kotlinx.coroutines.SupervisorJob()
+      val scope = kotlinx.coroutines.CoroutineScope(job + kotlinx.coroutines.Dispatchers.Main.immediate)
+      try {
+        val renderer = MessageBubbles(
+          host, scope, presenter, reactions, MediaViewer {}, VoicePlayback(scope, presenter::localMedia) { true },
+          {}, {}, { _, _ -> }, { _, _ -> }
+        )
+        val indicator = TextView(host)
+        renderer.paintReceipt(indicator, 12, null)
+        assertNull(indicator.compoundDrawables[0])
+        renderer.paintReceipt(indicator, 12, io.github.kerynex.android.client.Receipt(true, 0))
+        assertNotNull(indicator.compoundDrawables[0])
+        assertEquals(host.getString(R.string.chat_delivered), indicator.contentDescription)
+        for (delivered in listOf(false, true)) {
+          renderer.paintReceipt(indicator, 12, io.github.kerynex.android.client.Receipt(delivered, 1))
+          assertNotNull(indicator.compoundDrawables[0])
+          assertEquals(host.getString(R.string.chat_read_by), indicator.contentDescription)
+        }
+      } finally {
+        job.cancel()
+        reactions.close()
+        presenter.close()
+      }
     }
   }
 
@@ -245,8 +275,17 @@ class MessageBubbleTest {
           .single())
         val mine = renderer.create(row.copy(showTime = false), group.copy(currentUserId = 7))
         assertNull(mine.findViewWithTag<View>(key))
-        assertTrue(mine.tree()
-          .any { it.contentDescription == host.getString(R.string.chat_send_state_sent) })
+        val indicator = mine.tree().filterIsInstance<TextView>()
+          .single { it.contentDescription == host.getString(R.string.chat_send_state_sent) }
+        assertNull(indicator.compoundDrawables[0])
+        var tapped = 0L
+        renderer.showReaders = { tapped = it }
+        renderer.paintReceipt(indicator, 12, io.github.kerynex.android.client.Receipt(false, 2))
+        assertEquals(host.getString(R.string.chat_read_count, 2), indicator.text)
+        assertTrue(indicator.performClick())
+        assertEquals(12L, tapped)
+        renderer.paintReceipt(indicator, 12, null)
+        assertFalse(indicator.isClickable)
       } finally {
         job.cancel()
         reactions.close()
