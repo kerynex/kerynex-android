@@ -32,7 +32,19 @@ class SyncScopeTest {
         .getLocalSn())
       assertEquals(true, first.matches(storage))
       org.junit.Assert.assertNotEquals(original, headers.forNotification(first))
-      storage.saveTokens("next", "second", 60, 21, newLogin = true)
+      var sent = 0
+      val stale = kotlinx.coroutines.runBlocking {
+        runCatching {
+          retryWorkspace {
+            headers.forSession(first)
+            sent++
+            storage.saveTokens("next", "second", 60, 21, newLogin = true)
+            throw io.github.kerynex.android.core.CoreException(io.github.kerynex.android.core.CoreCode.UNAVAILABLE, null)
+          }
+        }
+      }
+      assertEquals(true, stale.exceptionOrNull() is IllegalStateException)
+      assertEquals(1, sent)
       assertEquals(false, first.matches(storage))
       org.junit.Assert.assertNull(headers.forNotification(first))
       state.setLocalSn(76, first.id)

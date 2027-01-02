@@ -638,6 +638,7 @@ internal class ChatActivity(
       add(R.string.flow_saved) { safety.mark(conversationID.toLong(), key, "saved") }
       add(R.string.flow_pin) { safety.mark(conversationID.toLong(), key, "pin") }
       add(R.string.flow_later) { safety.mark(conversationID.toLong(), key, "later") }
+      add(R.string.fu_add) { safety.follow(conversationID.toLong(), key) }
       if (message.senderId == state.currentUserId) {
         add(R.string.safety_share) { safety.share(message) }
         add(R.string.task_title) { safety.tasks(message) }

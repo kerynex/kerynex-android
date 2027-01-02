@@ -50,7 +50,7 @@ class SafetyApi @Inject constructor(
   suspend fun agent(id: Int) = checkNotNull(agents.getAgentInfo(id)).also { check(it.userId == id) }
 
   suspend fun source(session: NotificationSession, chat: Long, id: Long) =
-    messages.getMessage(chat, id, session).also {
+    retryWorkspace { messages.getMessage(chat, id, session) }.also {
       check(it.conversationId == chat.toString() && it.messageId == id && !it.recalled)
     }
 

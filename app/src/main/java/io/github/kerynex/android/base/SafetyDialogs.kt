@@ -1,6 +1,7 @@
 package io.github.kerynex.android.base
 
 import android.app.AlertDialog
+import io.github.kerynex.android.client.FollowItem
 import io.github.kerynex.android.client.Preference
 import io.github.kerynex.android.client.ActionReview
 import io.github.kerynex.android.client.RunStatus
@@ -18,10 +19,22 @@ import io.github.kerynex.android.widgets.notice
 import java.text.DateFormat
 import java.util.Date
 
+internal fun reminderMillis(time: java.time.LocalDateTime, zone: java.time.ZoneId, now: Long): Long? {
+  val offset = zone.rules.getValidOffsets(time).singleOrNull() ?: return null
+  return time.toInstant(offset).toEpochMilli().takeIf { it > now }
+}
+
+internal fun reminderRoute(item: FollowItem, chat: String, id: Long, root: Long?, recalled: Boolean): String? {
+  if (recalled || chat != item.chat.toString() || id != item.message || (root ?: id) != item.root) return null
+  if (item.root !in 1..id) return null
+  return Routes.chatRoute(chat, id, item.root)
+}
+
 internal class SafetyDialogs(
   private val host: LauncherActivity,
   private val presenter: SafetyPresenter,
   private val display: (AlertDialog.Builder) -> AlertDialog,
+  private val picker: (AlertDialog) -> Unit,
   private val visible: () -> Boolean
 ) {
   private fun failed() = host.notice(host.getString(R.string.safety_failed))
@@ -205,6 +218,7 @@ internal class SafetyDialogs(
   fun organize(chat: Long = 0, group: Int = 0, peer: Int = 0) {
     val choices = buildList {
       add(R.string.flow_advanced)
+      add(R.string.fu_title)
       addAll(filters.values)
       add(R.string.flow_preferences)
       if (peer > 0) add(R.string.flow_presence)
@@ -218,6 +232,9 @@ internal class SafetyDialogs(
     }
     choose(R.string.flow_organize, choices) { action ->
       when (action) {
+        R.string.fu_title -> choose(action, followViews.values.toList()) { choice ->
+          followList(chat, followViews.entries.first { it.value == choice }.key)
+        }
         R.string.flow_advanced -> advanced(chat)
         R.string.flow_preferences -> settings()
         R.string.flow_presence -> presence(peer)
@@ -231,6 +248,155 @@ internal class SafetyDialogs(
         else -> search(chat = chat, view = filters.entries.first { it.value == action }.key)
       }
     }
+  }
+
+  private val followViews = linkedMapOf(
+    "open" to R.string.fu_open, "due" to R.string.fu_due,
+    "inbox" to R.string.fu_inbox, "completed" to R.string.fu_done
+  )
+
+  fun follow(chat: Long, id: Long) = changeFollow(FollowItem(chat, id), "create")
+
+  private fun changeFollow(item: FollowItem, action: String, due: Long = 0, grant: Long = 0) {
+    if (!visible()) return
+    val request = java.util.UUID.randomUUID().toString()
+    presenter.request({ presenter.workspace.changeFollowUp(it, item, action, due, grant, request) }, ::failed) {
+      if (visible()) {
+        if (!it) host.notice(host.getString(R.string.fu_conflict))
+        followList(item.chat, if (action == "complete") "completed" else "open")
+      }
+    }
+  }
+
+  private fun followList(chat: Long, view: String, cursor: Long = 0) {
+    presenter.loadFollowUps(chat, view, cursor, { offline ->
+      if (visible() && offline) {
+        val dialog = display(AlertDialog.Builder(host).setTitle(followViews.getValue(view))
+          .setMessage(R.string.fu_reconnecting)
+          .setPositiveButton(R.string.task_refresh) { _, _ -> followList(chat, view, cursor) }
+          .setNegativeButton(R.string.cancel, null))
+        val retry = presenter.observeFollowUps({ visible() && dialog.isShowing }, { false }, { dialog.dismiss() }) {
+          dialog.dismiss()
+          followList(chat, view, cursor)
+        }
+        dialog.setOnDismissListener { retry.cancel() }
+      } else if (visible()) failed()
+    }) { page ->
+      if (!visible()) return@loadFollowUps
+      val builder = AlertDialog.Builder(host).setTitle(followViews.getValue(view))
+        .setNegativeButton(R.string.cancel, null)
+      if (page.items.isEmpty()) builder.setMessage(R.string.safety_empty)
+      else builder.setItems(page.items.map {
+        val due = if (it.due > 0) DateFormat.getDateTimeInstance().format(Date(it.due)) else ""
+        val delivery = when {
+          it.pending -> host.getString(R.string.fu_pending)
+          it.published > 0 -> host.getString(R.string.fu_sent, it.published)
+          else -> ""
+        }
+        "#${it.chat}/${it.message}  $due\n${it.text}" + if (delivery.isBlank()) "" else "\n$delivery"
+      }.toTypedArray()) { _, i -> followActions(page.items[i]) }
+      if (page.next > 0) builder.setPositiveButton(R.string.flow_older) { _, _ -> followList(chat, view, page.next) }
+      val dialog = display(builder)
+      val watch = presenter.observeFollowUps({ visible() && dialog.isShowing }, {
+        presenter.workspace.followUps(it, chat, view, cursor) == page
+      }, { dialog.dismiss() }) {
+        dialog.dismiss()
+        if (visible()) followList(chat, view, cursor)
+      }
+      dialog.setOnDismissListener { watch.cancel() }
+    }
+  }
+
+  private fun followActions(item: FollowItem) {
+    val choices = buildList {
+      add(R.string.fu_source)
+      if (item.task > 0) {
+        add(R.string.fu_review)
+        if (item.published > 0) add(R.string.fu_open_reply)
+        else if (!item.completed && !item.pending) add(R.string.fu_publish)
+      }
+      if (item.completed) add(R.string.fu_reopen)
+      else {
+        add(R.string.fu_change)
+        if (item.due > 0) add(R.string.fu_clear)
+        add(R.string.fu_complete)
+        if (item.task == 0L) add(R.string.fu_delegate)
+      }
+      add(R.string.fu_delete)
+    }
+    choose(R.string.fu_title, choices) { action ->
+      when (action) {
+        R.string.fu_source -> source(item.chat, item.message) { message ->
+          val route = reminderRoute(item, message.conversationId, message.messageId, message.threadRootId, message.recalled)
+          if (route != null) host.navigate(route) else host.notice(host.getString(R.string.chat_search_locate_missing))
+        }
+        R.string.fu_open_reply -> locate(item.chat, item.published)
+        R.string.fu_review -> review(item.task)
+        R.string.fu_publish -> previewPublication(item)
+        R.string.fu_reopen -> changeFollow(item, "reopen")
+        R.string.fu_complete -> changeFollow(item, "complete")
+        R.string.fu_clear -> changeFollow(item, "reschedule")
+        R.string.fu_delete -> confirm(action, host.getString(R.string.fu_delete_note)) { changeFollow(item, "delete") }
+        R.string.fu_delegate -> delegate(item)
+        R.string.fu_change -> schedule(item)
+      }
+    }
+  }
+
+  private fun previewPublication(item: FollowItem) {
+    presenter.request({ presenter.reviews.load(it, item.task) }, ::failed) { task ->
+      if (!visible()) return@request
+      if (task.status != RunStatus.SUCCEEDED || task.content.isBlank()) {
+        showReview(task)
+        return@request
+      }
+      val prompt = host.getString(R.string.fu_preview, item.chat, item.message) + "\n\n" + task.content
+      confirm(R.string.fu_publish, prompt) {
+        presenter.request({ presenter.workspace.publishFollowUp(it, item, task) }, ::failed) { id ->
+          if (visible()) {
+            if (id > 0) locate(item.chat, id) else followList(item.chat, "open")
+          }
+        }
+      }
+    }
+  }
+
+  private fun delegate(item: FollowItem, before: Long = 0) {
+    presenter.request({ grants(it, before) }, ::failed) { page ->
+      if (!visible()) return@request
+      val rows = page.filter { it.chat == item.chat && it.message == item.message && it.expiry > System.currentTimeMillis() }
+      val builder = AlertDialog.Builder(host).setTitle(R.string.fu_delegate).setNegativeButton(R.string.cancel, null)
+      if (rows.isEmpty()) builder.setMessage(R.string.fu_none)
+      else builder.setItems(rows.map { row ->
+        host.getString(R.string.safety_until, row.agent, row.chat, row.message, DateFormat.getDateTimeInstance().format(Date(row.expiry))) +
+          if (row.file) " · " + host.getString(R.string.safety_attachment) else ""
+      }.toTypedArray()) { _, index ->
+        val row = rows[index]
+        confirm(R.string.fu_delegate, host.getString(R.string.fu_ask, row.agent) + "\n" + item.text) {
+          changeFollow(item, "delegate", grant = row.id)
+        }
+      }
+      if (page.isNotEmpty()) builder.setPositiveButton(R.string.flow_older) { _, _ -> delegate(item, page.last().id) }
+      display(builder)
+    }
+  }
+
+  private fun schedule(item: FollowItem) {
+    val zone = java.time.ZoneId.systemDefault()
+    val start = java.time.ZonedDateTime.now(zone).plusHours(1)
+    picker(android.app.DatePickerDialog(host, { _, year, month, day ->
+      if (visible()) picker(android.app.TimePickerDialog(host, { _, hour, minute ->
+        val time = java.time.LocalDateTime.of(year, month + 1, day, hour, minute)
+        val due = reminderMillis(time, zone, System.currentTimeMillis())
+        if (visible()) {
+          if (due == null) {
+            host.notice(host.getString(R.string.fu_now))
+          } else confirm(R.string.fu_change, DateFormat.getDateTimeInstance().format(Date(due))) {
+            changeFollow(item, "reschedule", due)
+          }
+        }
+      }, start.hour, start.minute, android.text.format.DateFormat.is24HourFormat(host)))
+    }, start.year, start.monthValue - 1, start.dayOfMonth))
   }
 
   private fun advanced(current: Long) {
@@ -422,12 +588,17 @@ internal class SafetyDialogs(
       if (!visible()) return@request
       val builder = AlertDialog.Builder(host).setTitle(if (page.truncated) R.string.work_partial else R.string.work_title)
         .setNegativeButton(R.string.cancel, null)
+      if (view == "inbox") builder.setNeutralButton(R.string.fu_inbox) { _, _ -> followList(chat, "inbox") }
       if (page.hits.isEmpty()) builder.setMessage(R.string.safety_empty)
       else builder.setItems(page.hits.map { "#${it.sender} · ${it.chat}/${it.id}\n${it.excerpt}" }.toTypedArray()) { _, index ->
         val row = page.hits[index]
         if (view in setOf("saved", "later", "pin")) {
-          choose(R.string.flow_organize, listOf(R.string.flow_locate, R.string.flow_remove)) {
-            if (it == R.string.flow_locate) locate(row.chat, row.id) else mark(row.chat, row.id, view, false)
+          choose(R.string.flow_organize, listOf(R.string.flow_locate, R.string.flow_remove, R.string.fu_add)) {
+            when (it) {
+              R.string.flow_locate -> locate(row.chat, row.id)
+              R.string.fu_add -> follow(row.chat, row.id)
+              else -> mark(row.chat, row.id, view, false)
+            }
           }
         } else locate(row.chat, row.id)
       }
