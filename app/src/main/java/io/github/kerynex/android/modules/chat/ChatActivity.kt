@@ -581,13 +581,10 @@ internal class ChatActivity(
         return
       }
       history.sent()
-      presenter.sendMessage(text, reply?.data?.messageId, entities)
+      presenter.sendMessage(text, reply?.data?.messageId, entities, syncedVersion)
       replace(TextFieldValue(), emptyList())
       presenter.saveDraft("")
-      if (syncedVersion > 0) {
-        presenter.clearSyncedDraft(syncedVersion)
-        syncedVersion = 0
-      }
+      syncedVersion = 0
     }
     resetMode()
     presenter.signals.edit(false)

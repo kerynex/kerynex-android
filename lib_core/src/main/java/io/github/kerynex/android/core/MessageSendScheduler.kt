@@ -29,20 +29,25 @@ class MessageSendScheduler @Inject constructor(
   private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
   // Leaving chat must not cancel the handoff from the optimistic bubble to WorkManager.
-  fun persistAndEnqueue(message: LocalMessageData) = writer.async {
+  fun persistAndEnqueue(message: LocalMessageData, thread: Long, draftVersion: Long) = writer.async {
     check(0 < message.senderId && message.senderId == secure.getUserId())
     localDataStore.upsertLocalMessage(message)
     try {
-      enqueue(message.clientMessageId)
+      enqueue(message.clientMessageId, message.conversationId.toLong(), thread, draftVersion)
     } catch (x: Throwable) {
       localDataStore.markLocalMessageFailed(message.clientMessageId)
       throw x
     }
   }
 
-  fun enqueue(clientMessageId: Long) {
+  fun enqueue(clientMessageId: Long) = enqueue(clientMessageId, 0, 0, 0)
+
+  private fun enqueue(clientMessageId: Long, chat: Long, thread: Long, version: Long) {
     val data = Data.Builder()
       .putLong(MessageSendWorker.CLIENT_MESSAGE_ID, clientMessageId)
+      .putLong("draft_chat", chat)
+      .putLong("draft_thread", thread)
+      .putLong("draft_version", version)
       .putInt("recipient_id", secure.getUserId())
       .putString("session", secure.notificationSession())
       .build()

@@ -136,8 +136,7 @@ internal suspend fun StateFlow<ChatUiState>.awaitScrollTarget(
 class ChatPresenter @dagger.assisted.AssistedInject constructor(
   activity: io.github.kerynex.android.client.ActivityApi,
   private val positions: ReadingPositions,
-  private val storage: SecureStorage,
-  private val workspace: io.github.kerynex.android.client.WorkspaceApi,
+  storage: SecureStorage,
   private val conversationManager: ConversationManager,
   private val messageManager: MessageManager,
   private val mediaManager: MediaManager,
@@ -281,17 +280,6 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     if (threadRoot != null) return
     if (syncManager.activeConversationId == conversationId) {
       syncManager.activeConversationId = null
-    }
-  }
-
-  fun clearSyncedDraft(version: Long) {
-    scope.launch(Dispatchers.IO) {
-      val owner = historyOwner.await() ?: return@launch
-      if (!owner.matches(storage)) return@launch
-      runCatching {
-        workspace.state(owner, conversationId.toLong(), threadRoot ?: 0,
-          io.github.kerynex.android.client.SyncedDraft("", 0, version, false))
-      }.onFailure { Log.w("KerynexChat", "Draft clear unavailable") }
     }
   }
 
@@ -550,7 +538,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     return _uiState.value.messages.any { it is ChatMessageItem.Remote && it.data.messageId == target && !it.recalled }
   }
 
-  fun sendMessage(text: String, replyToMessageId: Long? = null, entities: List<TextEntityData> = emptyList()) {
+  fun sendMessage(text: String, replyToMessageId: Long? = null, entities: List<TextEntityData> = emptyList(), draftVersion: Long = 0) {
     if (text.isBlank()) {
       return
     }
@@ -562,7 +550,7 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     } else {
       messageManager.prepareTextMessage(id, sender, text, replyToMessageId ?: threadRoot, entities)
     }
-    sendPrepared(message, newMessage = true)
+    sendPrepared(message, newMessage = true, draftVersion = draftVersion)
   }
 
   private fun stage(message: LocalMessageData, newMessage: Boolean, source: String? = null) {
@@ -588,9 +576,9 @@ class ChatPresenter @dagger.assisted.AssistedInject constructor(
     }
   }
 
-  private fun sendPrepared(message: LocalMessageData, newMessage: Boolean = false) {
+  private fun sendPrepared(message: LocalMessageData, newMessage: Boolean = false, draftVersion: Long = 0) {
     stage(message, newMessage)
-    val saved = messageSendScheduler.persistAndEnqueue(message)
+    val saved = messageSendScheduler.persistAndEnqueue(message, threadRoot ?: 0, draftVersion)
     scope.launch {
       try {
         saved.await()
