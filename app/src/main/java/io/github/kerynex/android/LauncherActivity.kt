@@ -487,7 +487,17 @@ class LauncherActivity : AppCompatActivity() {
     mountedNight = isNightMode
     enableEdgeToEdge()
     window.setBackgroundDrawable(ColorDrawable(colors.background))
-    pages.setBackgroundColor(colors.background)
+    val stage = pages
+    val palette = colors
+    stage.background = if (!mountedNight) ColorDrawable(palette.background) else object : ColorDrawable(palette.background) {
+      private val bar = android.graphics.Paint().apply { color = palette.elevatedSurface }
+
+      override fun draw(canvas: android.graphics.Canvas) {
+        super.draw(canvas)
+        // The fullscreen controller removes the top inset for media.
+        canvas.drawRect(0f, 0f, bounds.width().toFloat(), stage.paddingTop.toFloat(), bar)
+      }
+    }
   }
 
   private fun refreshNightMode() {

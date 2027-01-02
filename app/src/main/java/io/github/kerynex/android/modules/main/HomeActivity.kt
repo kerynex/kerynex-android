@@ -329,7 +329,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
           })
         }
         state.conversations.forEach { item ->
-          add(ListRow(item.conversationId, item) { conversation(item, list, presenter, rows) })
+          add(ListRow(item.conversationId, item) { conversation(item, presenter) })
         }
         if (state.conversations.isNotEmpty() && state.hasMore) {
           add(ListRow("more", state.isLoadingMore to state.loadMoreFailed) {
@@ -360,7 +360,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
       }
   }
 
-  private fun conversation(item: ConversationData, list: RecyclerListView, presenter: ConversationListPresenter, rows: RowsAdapter) = with(host) {
+  private fun conversation(item: ConversationData, presenter: ConversationListPresenter) = with(host) {
     val title = item.displayTitle(host)
     val time = formatConversationTime(item.activityTime, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault(), getString(R.string.conversations_yesterday))
     val end = column()
@@ -386,13 +386,7 @@ internal class HomeActivity(private val restoredSection: String? = null) : BaseA
     val row = entry(title, item.localizedPreviewText(host), avatar(title, item.avatarURL, 50), end, renderEmoji = true)
       .apply {
         this.press(colors.surface, 0) {
-          // Start with the title and avatar already on screen while the local chat opens.
-          val chat = ChatActivity(conversationId, 0L, title, item.avatarURL)
-            .apply {
-              this.originReady = { rows.ready(list) }
-              this.origin = { rows.attachedRow(list, conversationId) }
-            }
-          presentActivity(chat, swipe)
+          presentActivity(ChatActivity(conversationId, 0L, title, item.avatarURL))
         }
       }
     swipe.bind(row, swipes) {

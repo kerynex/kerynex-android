@@ -67,6 +67,12 @@ class ThemeSwitchTest {
           val bar = checkNotNull(host.toggle()).parent as View
           assertEquals(host.colors.elevatedSurface, (bar.background as ColorDrawable).color)
           if (dark) {
+            val stage = host.stack
+            assertTrue(stage.paddingTop > 0)
+            val pixels = android.graphics.Bitmap.createBitmap(2, stage.paddingTop, android.graphics.Bitmap.Config.ARGB_8888)
+            stage.background.draw(android.graphics.Canvas(pixels))
+            assertEquals((bar.background as ColorDrawable).color, pixels.getPixel(1, stage.paddingTop - 1))
+            pixels.recycle()
             assertTrue(android.graphics.Color.luminance(host.colors.elevatedSurface) >
               android.graphics.Color.luminance(host.colors.surfaceVariant))
           } else {
