@@ -69,9 +69,10 @@ class ActivityVisualTest {
       repeat(6) { index ->
         val bubble = MessageBubble(host)
         viewport.addView(bubble)
-        bubble.layout(10, 10, 130, 90)
+        bubble.layout(0, 0, viewport.width, viewport.height)
         repeat(2) { bursts.remove(bubble, Color.BLACK, Color.WHITE) }
         assertEquals(View.INVISIBLE, bubble.visibility)
+        assertTrue(bursts.particles <= 64)
         assertEquals(if (ValueAnimator.areAnimatorsEnabled()) minOf(index + 1, 4) else 0, bursts.size)
       }
       bursts.cancel()

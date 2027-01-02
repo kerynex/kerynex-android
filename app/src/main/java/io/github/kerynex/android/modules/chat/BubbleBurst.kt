@@ -22,6 +22,7 @@ import kotlin.random.Random
 internal class BubbleBursts(private val viewport: ViewGroup) {
   private val active = mutableSetOf<Foam>()
   internal val size get() = active.size
+  internal val particles get() = active.sumOf { it.count }
 
   fun remove(bubble: MessageBubble, fill: Int, edge: Int) {
     if (bubble.visibility != View.VISIBLE) return
@@ -30,9 +31,13 @@ internal class BubbleBursts(private val viewport: ViewGroup) {
     bubble.visibility = View.INVISIBLE
     if (active.size >= 4 || !ValueAnimator.areAnimatorsEnabled() || !viewport.isShown ||
       !area.intersect(0, 0, viewport.width, viewport.height)) return
-    val foam = Foam(area, fill, edge)
+    // Bound work across the entire viewport. Never spawn new particles mid-flight.
+    val budget = 64 / (active.size + 1)
+    active.forEach { it.limit(budget) }
+    val foam = Foam(area, fill, edge, budget)
     active.add(foam)
-    foam.setBounds(0, 0, viewport.width, viewport.height)
+    val reach = 80.dpf.toInt()
+    foam.setBounds(area.left - reach, area.top - reach - 32.dpf.toInt(), area.right + reach, area.bottom + reach)
     viewport.overlay.add(foam)
     foam.start {
       active.remove(foam)
@@ -45,13 +50,17 @@ internal class BubbleBursts(private val viewport: ViewGroup) {
   }
 }
 
-private class Foam(area: Rect, private val fill: Int, private val rim: Int) : Drawable() {
+private class Foam(area: Rect, fill: Int, rim: Int, budget: Int) : Drawable() {
   private class Drop(val x: Float, val y: Float, val vx: Float, val vy: Float, val radius: Float, val delay: Float)
 
-  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val inside = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
+  private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = rim
+    style = Paint.Style.STROKE
+  }
   private val clock = ValueAnimator.ofFloat(0f, 1f)
   private val density = 1.dpf
-  private val drops = Array((area.width() * area.height() / (180f * density * density)).toInt().coerceIn(16, 72)) {
+  private val drops = Array((area.width() * area.height() / (180f * density * density)).toInt().coerceIn(16, budget)) {
     val x = Random.nextFloat()
     val y = Random.nextFloat()
     val angle = Random.nextFloat() * 6.283185f
@@ -61,8 +70,14 @@ private class Foam(area: Rect, private val fill: Int, private val rim: Int) : Dr
       (y - .5f) * 24.dpf + sin(angle) * speed - 42.dpf,
       (2f + Random.nextFloat() * 6f) * density, .22f * x)
   }
+  var count = drops.size
+    private set
   private var fraction = 0f
   private var opacity = 255
+
+  fun limit(maximum: Int) {
+    count = minOf(count, maximum)
+  }
 
   fun start(done: () -> Unit) {
     clock.duration = 440L
@@ -84,25 +99,25 @@ private class Foam(area: Rect, private val fill: Int, private val rim: Int) : Dr
   fun cancel() = clock.cancel()
 
   override fun draw(canvas: Canvas) {
-    for (drop in drops) {
+    for (i in 0 until count) {
+      val drop = drops[i]
       val t = ((fraction - drop.delay) / (1f - drop.delay)).coerceIn(0f, 1f)
       val x = drop.x + drop.vx * t
-      val y = drop.y + drop.vy * t + 24.dpf * t * t
+      val y = drop.y + drop.vy * t + 24f * density * t * t
       val radius = drop.radius * (1f + .5f * sin(t * 3.141593f)) * (1f - t * t)
-      paint.style = Paint.Style.FILL
-      paint.color = fill
-      paint.alpha = (opacity * (1f - t) * (1f - t)).roundToInt()
-      canvas.drawCircle(x, y, radius, paint)
-      paint.style = Paint.Style.STROKE
-      paint.strokeWidth = density * (1f - .6f * t)
-      paint.color = rim
-      paint.alpha = (opacity * .6f * (1f - t)).roundToInt()
-      canvas.drawCircle(x, y, radius, paint)
+      inside.alpha = (opacity * (1f - t) * (1f - t)).roundToInt()
+      canvas.drawCircle(x, y, radius, inside)
+      ring.strokeWidth = density * (1f - .6f * t)
+      ring.alpha = (opacity * .6f * (1f - t)).roundToInt()
+      canvas.drawCircle(x, y, radius, ring)
     }
   }
 
   override fun setAlpha(alpha: Int) { opacity = alpha }
-  override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+  override fun setColorFilter(colorFilter: ColorFilter?) {
+    inside.colorFilter = colorFilter
+    ring.colorFilter = colorFilter
+  }
   @Deprecated("Deprecated in Android")
   override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
