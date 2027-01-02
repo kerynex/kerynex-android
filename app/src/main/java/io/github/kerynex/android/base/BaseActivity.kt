@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 internal abstract class BaseActivity(final override val route: String) : VirtualActivity() {
   protected val host get() = context as LauncherActivity
   protected val providers get() = host.providers
-  protected val safety by lazy { SafetyDialogs(host, own(providers.safety.get()), ::show) { visible != null } }
+  protected val safety by lazy { SafetyDialogs(host, own(providers.safety.get()), ::show, ::showPicker) { visible != null } }
   protected val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val presentations = mutableListOf<Presenter>()
   private val bindings = mutableListOf<CoroutineScope.() -> Unit>()
@@ -83,6 +83,12 @@ internal abstract class BaseActivity(final override val route: String) : Virtual
   protected fun back() {
     host.currentFocus?.hideIme()
     finish()
+  }
+
+  private fun showPicker(picker: AlertDialog) {
+    dialog?.dismiss()
+    dialog = picker
+    picker.show()
   }
 
   protected fun show(builder: AlertDialog.Builder): AlertDialog {

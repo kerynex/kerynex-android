@@ -64,6 +64,42 @@ class SafetyPresenter @Inject constructor(
     }
   }
 
+  internal fun loadFollowUps(chat: Long, view: String, cursor: Long,
+    failed: (Boolean) -> Unit, done: (io.github.kerynex.android.client.FollowUpList) -> Unit) = scope.launch {
+    val session = login ?: return@launch
+    if (!session.matches(storage)) return@launch
+    val page = try {
+      withContext(Dispatchers.IO) { workspace.followUps(session, chat, view, cursor) }
+    } catch (error: Exception) {
+      ensureActive()
+      if (session.matches(storage)) failed(error is io.github.kerynex.android.core.CoreException &&
+        error.code in setOf(io.github.kerynex.android.core.CoreCode.UNAVAILABLE, io.github.kerynex.android.core.CoreCode.DEADLINE_EXCEEDED))
+      return@launch
+    }
+    if (session.matches(storage)) done(page)
+  }
+
+  internal fun observeFollowUps(active: () -> Boolean, unchanged: suspend (NotificationSession) -> Boolean,
+    dismiss: () -> Unit, reload: () -> Unit) = scope.launch {
+    val session = login ?: return@launch
+    while (session.matches(storage)) {
+      kotlinx.coroutines.delay(4000)
+      if (!active()) continue
+      val same = try {
+        withContext(Dispatchers.IO) { unchanged(session) }
+      } catch (_: Exception) {
+        ensureActive()
+        false
+      }
+      if (!session.matches(storage)) break
+      if (!same && active()) {
+        reload()
+        return@launch
+      }
+    }
+    dismiss()
+  }
+
   internal fun observeWorkspace(active: () -> Boolean, check: suspend (NotificationSession) -> Boolean,
     dismiss: () -> Unit) = scope.launch {
     val session = login ?: return@launch

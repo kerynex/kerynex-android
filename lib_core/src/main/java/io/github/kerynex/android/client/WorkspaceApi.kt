@@ -2,6 +2,11 @@ package io.github.kerynex.android.client
 
 import com.api.v1.*
 import io.github.kerynex.android.core.NotificationSession
+import io.github.kerynex.android.core.CoreCode
+import io.github.kerynex.android.core.CoreException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import javax.inject.Inject
 
 data class Citation(val chat: Long, val id: Long, val sender: Int, val excerpt: String)
@@ -13,7 +18,56 @@ data class Preference(val chat: Long, val agent: Int, val version: Long = 0, val
 data class Revision(val run: Int, val version: Long, val content: String, val removed: String, val added: String)
 data class DraftHistory(val chat: Long, val source: Long, val agent: Int, val revisions: List<Revision>)
 
+data class FollowItem(
+  val chat: Long, val message: Long, val version: Long = 0, val text: String = "",
+  val due: Long = 0, val completed: Boolean = false, val task: Long = 0, val notified: Boolean = false,
+  val root: Long = message, val published: Long = 0, val pending: Boolean = false
+)
+
+data class FollowUpList(val items: List<FollowItem>, val next: Long)
+
+// Only replay reads or requests with stable server-side identities.
+internal suspend fun <T> retryWorkspace(send: suspend () -> T): T {
+  for (attempt in 0..2) {
+    coroutineContext.ensureActive()
+    try {
+      return send()
+    } catch (error: CoreException) {
+      if (attempt == 2 || error.code !in setOf(CoreCode.UNAVAILABLE, CoreCode.DEADLINE_EXCEEDED)) throw error
+      delay(if (attempt == 0) 300L else 900L)
+    }
+  }
+  error("Unreachable retry state")
+}
+
 class WorkspaceApi @Inject constructor(private val factory: ApiClientFactory, private val headers: RpcHeaders) {
+  suspend fun publishFollowUp(session: NotificationSession, item: FollowItem, task: ActionReview): Long {
+    check(item.chat == task.chat && item.message == task.message && item.task == task.id && task.status == RunStatus.SUCCEEDED)
+    val request = PublishFollowUpRequest.newBuilder().setTaskId(task.id).setTaskVersion(task.version)
+      .setVersion(item.version).setConversationId(item.chat).setMessageId(item.message).setConfirm(true).build()
+    return retryWorkspace { factory.createClients().workspace.send("/api.v1.WorkspaceService/PublishFollowUp", request,
+      headers.forSession(session), PublishFollowUpResponse.parser()).requireMessage().messageId }
+  }
+
+  suspend fun followUps(session: NotificationSession, chat: Long, view: String, before: Long): FollowUpList {
+    val request = ListFollowUpsRequest.newBuilder().setConversationId(chat).setView(view).setBeforeId(before).build()
+    val result = retryWorkspace { factory.createClients().workspace.send("/api.v1.WorkspaceService/ListFollowUps", request,
+      headers.forSession(session), ListFollowUpsResponse.parser()).requireMessage() }
+    return FollowUpList(result.itemsList.map {
+      FollowItem(it.source.conversationId, it.source.messageId, it.version, it.source.excerpt, it.dueAt,
+        it.completed, it.taskId, it.notified, it.source.threadRootId, it.publishedMessageId, it.publicationPending)
+    }, result.nextBeforeId)
+  }
+
+  suspend fun changeFollowUp(session: NotificationSession, item: FollowItem, action: String,
+    due: Long, grant: Long, requestId: String): Boolean {
+    val req = ChangeFollowUpRequest.newBuilder().setConversationId(item.chat).setMessageId(item.message)
+      .setAction(action).setVersion(item.version).setGrantId(grant).setDueAt(due).setRequestId(requestId).build()
+    val result = retryWorkspace { factory.createClients().workspace.send("/api.v1.WorkspaceService/ChangeFollowUp", req,
+      headers.forSession(session), ChangeFollowUpResponse.parser()).requireMessage() }
+    return !result.conflict
+  }
+
   suspend fun search(
     session: NotificationSession, query: String, unread: Boolean, files: Boolean,
     sender: Int = 0, chat: Long = 0, root: Long = 0,
