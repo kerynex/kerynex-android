@@ -29,6 +29,25 @@ class ThemeSwitchTest {
     .filterIsInstance<ImageButton>()
     .firstOrNull { R.id.theme_toggle == it.id && it.isShown && it.isLaidOut }
 
+  private fun verifyNightPixels(host: LauncherActivity) {
+    // Read a single column of this window, never capture the display or store a screenshot.
+    val column = android.graphics.Bitmap.createBitmap(1, 2, android.graphics.Bitmap.Config.ARGB_8888)
+    val result = java.util.concurrent.CompletableFuture<Int>()
+    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val stage = host.stack
+      val position = IntArray(2)
+      stage.getLocationInWindow(position)
+      val x = position[0] + stage.width / 2
+      val y = position[1] + stage.paddingTop
+      val region = android.graphics.Rect(x, y - 1, x + 1, y + 1)
+      android.view.PixelCopy.request(host.window, region, column, { result.complete(it) }, host.window.decorView.handler)
+    }
+    assertEquals(android.view.PixelCopy.SUCCESS, result.get(4, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals(host.colors.elevatedSurface, column.getPixel(0, 0))
+    assertEquals(column.getPixel(0, 0), column.getPixel(0, 1))
+    column.recycle()
+  }
+
   @Test
   fun bothDirectionsKeepLauncherAndMeTabAndPersistMode() = onHost {
     lateinit var original: LauncherActivity
@@ -79,6 +98,7 @@ class ThemeSwitchTest {
             assertEquals(host.colors.surface, host.colors.elevatedSurface)
           }
         }
+        if (dark) verifyNightPixels(original)
         runBlocking {
           withTimeout(5.seconds) { preferences.settings.first { it.nightMode == dark } }
         }

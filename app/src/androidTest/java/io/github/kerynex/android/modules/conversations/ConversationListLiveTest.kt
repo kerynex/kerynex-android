@@ -25,6 +25,39 @@ class ConversationListLiveTest {
   )
 
   @Test
+  fun chatsUseNormalNavigationAndReturnToTheSameList() = onHost {
+    val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+    check(!SecureStorage(context).hasTokens())
+    val db = io.github.kerynex.android.local.LocalDataStore(context)
+    val id = "920001000015"
+    val home = HomeActivity()
+    try {
+      db.upsertConversation(conversation(id).copy(lastMessageTime = System.currentTimeMillis()))
+      onActivity { it.stack.replaceRoot(home, emptyList(), true) }
+      repeat(2) {
+        awaitView("conversation ready") { stack.currentActivity === home && front.text("Chat $id")?.isShown == true }
+        onActivity { host ->
+          var row: View = checkNotNull(host.front.text("Chat $id"))
+          while (!row.isClickable) row = row.parent as View
+          assertTrue(row.performClick())
+        }
+        awaitView("chat presented") {
+          stack.currentActivity is io.github.kerynex.android.modules.chat.ChatActivity && front.isLaidOut
+        }
+        onActivity { host ->
+          val chat = checkNotNull(host.stack.currentActivity)
+          assertNull(chat.origin)
+          assertNull(chat.originReady)
+          host.onBackPressedDispatcher.onBackPressed()
+        }
+        awaitView("same list restored") { stack.currentActivity === home && front.text("Chat $id")?.isShown == true }
+      }
+    } finally {
+      db.deleteHistory(id.toLong(), 1L)
+    }
+  }
+
+  @Test
   fun draftPendingAndFailureAreLocalized() = onMain { context ->
     val chat = conversation("100")
     val message = LocalMessageData(1, "100", null, 7, MessageContent.Text("hi"), null, 2, MessageSendState.SENDING)
